@@ -180,6 +180,10 @@ distribués ; supprimer le groupe aussi.
 - **Logiciels** : dans *Logiciels Windows*, renseigner le nom affiché dans Windows et la version permet de repérer les
   postes à mettre à jour. Le *Centre de logiciels* importe un logiciel avec ces informations ; *Chercher des mises à jour WinGet*
   met à jour les logiciels issus de winget, puis les postes concernés passent en orange.
+  Un installeur qui ouvre une fenêtre ne peut pas aboutir depuis un service : loco repère celui qui ne dit plus rien
+  et ne fait plus rien pendant dix minutes, l'arrête avec tout ce qu'il a lancé — sinon il garderait le verrou de
+  Windows Installer et bloquerait toutes les autres installations — et le rejoue dans la session de l'utilisateur
+  connecté. S'il reste bloqué même là, le logiciel est mis de côté avec sa raison jusqu'au changement de version.
 
 L'agent se met à jour automatiquement avec loco. Sous Windows, l'installateur pose la nouvelle version en entier avant
 de retirer l'ancienne : un poste éteint brutalement en pleine mise à jour garde un agent qui fonctionne (l'ancien ou le

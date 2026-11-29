@@ -2,6 +2,18 @@
 
 # Changelog
 
+## 2.212.1 — 2026-11-30
+
+- **Fixed: the proxy broke Windows Update instead of only relaying it (2.212.0).** Two faults, both found on a real Windows machine: the services Windows questions without ever caching them (update search, online settings) were diverted to the local cache, which does not know them and refused them; and Windows' own connectivity test was refused, so a machine could believe it was offline and give up updating without even reaching the network. The relayed domains and the cached domains are now two separate lists.
+- **Windows' connectivity test addresses are part of the redirected domains** (`www.msftconnecttest.com`, `www.msftncsi.com`), and are added once to installations that already exist.
+- **An installer waiting for a window no longer blocks the machine.** Some installers open a window during their work; started from a service, that window can never appear, so they wait for ever — holding the Windows Installer lock and blocking every other installation, including the agent's own update. loco now notices an installer that neither says nor does anything for ten minutes, stops it with everything it started, and retries it in the signed-in user's session, where the window really exists. If it stays stuck even there, the software is set aside with its reason instead of being retried for ever.
+- **The agent no longer reinstalls itself in a loop when its file is blocked.** An antivirus taking the agent for a virus prevented the service from starting, and the installation started over every thirty seconds. Attempts are now counted on disk, spaced out, and limited; the device page says the antivirus is blocking the file and which exclusion to add.
+- **A less empty top bar.** Since the server address was removed from it, the menu left a large gap next to the logo: its entries now breathe and take up the space, without moving anything. The bar tightens as before on narrower screens.
+- Fixed: the *Windows Update* page showed the proxy as "stopped" on the appliance and in a container, where it is started by supervisord — it was running.
+- Fixed: after emptying the cache, the files thrown away stayed marked as already completed and were never fetched whole again.
+- Fixed: a file completed in the background was counted as whole even when part of it had not been cached; it is now picked up again later.
+- Fixed: completing a large update file could exhaust nginx's file descriptors ("Too many open files") and cut the download in progress.
+
 ## 2.212.0 — 2026-11-29
 
 - **The devices' proxy only relays Windows Update.** The Windows Update page chooses what the proxy accepts: Windows Update only (new default), all traffic (former behaviour) or no proxy at all. In the default mode, software on a device that tries to reach the internet through loco is refused and no longer escapes your firewall's filtering; refusals are listed per device and domain on the page.

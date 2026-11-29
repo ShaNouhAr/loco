@@ -1200,10 +1200,35 @@ namespace Loco
         static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
         [DllImport("kernel32.dll", SetLastError = true)]
         static extern bool TerminateJobObject(IntPtr job, uint exitCode);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool QueryInformationJobObject(IntPtr job, int infoClass, out JobAccounting info, int length, IntPtr returned);
+
+        // Temps processeur et entrées-sorties de TOUT le groupe : de quoi distinguer un installeur qui travaille en
+        // silence (il consomme) d'un installeur planté qui attend une fenêtre (il ne consomme plus rien).
+        [StructLayout(LayoutKind.Sequential)]
+        struct JobAccounting
+        {
+            public long TotalUserTime, TotalKernelTime, ThisPeriodUserTime, ThisPeriodKernelTime;
+            public uint PageFaults, TotalProcesses, ActiveProcesses, TerminatedProcesses;
+            public ulong ReadOperations, WriteOperations, OtherOperations, ReadBytes, WrittenBytes, OtherBytes;
+        }
 
         sealed class ProcessGroup : IDisposable
         {
+            const int JobObjectBasicAndIoAccountingInformation = 8;
             IntPtr job = CreateJobObject(IntPtr.Zero, null);
+
+            internal bool Measurable { get { return job != IntPtr.Zero; } }
+
+            // Compteur d'activité du groupe, ou -1 si le groupe n'est pas mesurable.
+            internal long Activity()
+            {
+                JobAccounting info;
+                if (job == IntPtr.Zero || !QueryInformationJobObject(job, JobObjectBasicAndIoAccountingInformation, out info, Marshal.SizeOf(typeof(JobAccounting)), IntPtr.Zero))
+                    return -1;
+                return info.TotalUserTime + info.TotalKernelTime
+                     + (long)(info.ReadOperations + info.WriteOperations + info.OtherOperations);
+            }
 
             internal void Add(Process p)
             {
@@ -1900,12 +1925,12 @@ namespace Loco
 
         static int RunWingetUpgrade(string winget, string arguments, string libraries, List<string> lines, out string output)
         {
-            int code = RunCapture(winget, arguments, InstallerTimeout, out output, libraries);
+            int code = RunCapture(winget, arguments, InstallerTimeout, out output, libraries, InstallerStallSeconds);
             // Occupé : on attend que le verrou se libère vraiment (jusqu'à dix minutes) au lieu de réessayer à l'aveugle.
             for (int attempt = 0; attempt < 3 && MsiBusy(code, output); attempt++)
             {
                 if (!WaitForMsi(MsiWaitSeconds, lines)) break;
-                code = RunCapture(winget, arguments, InstallerTimeout, out output, libraries);
+                code = RunCapture(winget, arguments, InstallerTimeout, out output, libraries, InstallerStallSeconds);
             }
             return code;
         }
@@ -2013,13 +2038,20 @@ namespace Loco
                         result = unchecked((uint)code);
                     }
                 }
+                bool needsDesktop = code == InstallerStalled, retriedInSession = false;
                 if (!(code == 0 || result == 0x8A15010D || result == 0x8A150109 || result == 0x8A15010B)
-                    && output != null && (output.IndexOf("exit code: 3221", StringComparison.OrdinalIgnoreCase) >= 0 || output.IndexOf("C00004", StringComparison.OrdinalIgnoreCase) >= 0))
+                    && (needsDesktop || (output != null && (output.IndexOf("exit code: 3221", StringComparison.OrdinalIgnoreCase) >= 0 || output.IndexOf("C00004", StringComparison.OrdinalIgnoreCase) >= 0))))
                 {
-                    // L'installeur s'est terminé brutalement en session 0 (ex. Corsair iCUE : « Installer failed with exit
-                    // code: 3221226505 » = 0xC0000409, famille des exceptions fatales 0xC00004xx). Ces installeurs n'aboutissent
-                    // que dans une session interactive : rejoué en SYSTEM dans la session console active. Sans personne de
-                    // connecté, reporté à plus tard ; le résultat de la relance (succès ou échec de l'éditeur) est classé normalement.
+                    // Deux installeurs qui n'aboutissent jamais depuis un service : celui qui se termine brutalement en
+                    // session 0 (Corsair iCUE, « exit code: 3221226505 » = 0xC0000409) et celui qui reste planté sans
+                    // rien écrire parce qu'il attend une fenêtre (Epic Online Services ouvre une page d'interface dans
+                    // sa désinstallation, invisible en session 0, et tient le verrou de Windows Installer tant qu'elle
+                    // n'est pas fermée). Les deux sont rejoués en SYSTEM dans la session console active, où la fenêtre
+                    // existe vraiment. Sans personne de connecté, reporté ; le résultat de la relance est classé normalement.
+                    if (needsDesktop)
+                        lines.Add(Lang.T("  installeur bloqué (il attend une fenêtre) : arrêté, nouvel essai dans la session ouverte",
+                                         "  installer stuck (waiting for a window): stopped, retrying in the signed-in session",
+                                         "  instalador bloqueado (espera una ventana): detenido, nuevo intento en la sesión abierta"));
                     string outFile = Path.Combine(Path.GetTempPath(), "loco-session-" + Guid.NewGuid().ToString("N") + ".txt");
                     string bat = Path.ChangeExtension(outFile, ".bat");
                     try
@@ -2029,7 +2061,7 @@ namespace Loco
                         if (sc.HasValue)        // la relance a eu lieu : on prend le code de winget tel quel (succès ou échec de l'éditeur)
                         {
                             try { output = File.ReadAllText(outFile); } catch (Exception) { }
-                            code = sc.Value; result = unchecked((uint)code);
+                            code = sc.Value; result = unchecked((uint)code); retriedInSession = true;
                             lines.Add(Lang.T("  rejoué dans la session de l'utilisateur connecté", "  retried in the signed-in user's session", "  reintentado en la sesión del usuario conectado"));
                         }
                         else
@@ -2057,6 +2089,14 @@ namespace Loco
                     else
                         lines.Add(Lang.T("OK : ", "OK: ", "OK: ") + pid + (code == 0 ? "" : Lang.T(" (déjà à jour)", " (already up to date)", " (ya actualizado)")));
                     ForgetFailure(pid);
+                }
+                else if (code == InstallerStalled && retriedInSession)
+                {
+                    // Même dans une session ouverte il reste planté : winget ne le mettra jamais à jour sur ce poste.
+                    SetAside(pid, Lang.T("son installeur reste bloqué, même dans la session de l'utilisateur : à mettre à jour par son propre programme",
+                                         "its installer stays stuck, even in the signed-in session: update it with its own program",
+                                         "su instalador sigue bloqueado, incluso en la sesión del usuario: actualícelo con su propio programa"), lines, markPkg);
+                    continue;
                 }
                 else if (InteractiveInstaller.IsMatch(output ?? ""))
                 {
@@ -2284,7 +2324,13 @@ namespace Loco
             return null;
         }
 
-        static int RunCapture(string file, string arguments, int timeoutSeconds, out string output, string pathPrefix = null)
+        // Installeur qui n'écrit plus rien : il attend quelque chose qui n'arrivera jamais depuis un service (une
+        // fenêtre, une confirmation). Code rendu par RunCapture dans ce cas, distinct d'un simple dépassement de délai.
+        const int InstallerStalled = -2;
+        const int InstallerStallSeconds = 600;
+
+        static int RunCapture(string file, string arguments, int timeoutSeconds, out string output, string pathPrefix = null,
+                              int stallSeconds = 0)
         {
             var psi = new ProcessStartInfo(file, arguments)
             {
@@ -2297,18 +2343,50 @@ namespace Loco
                 psi.WorkingDirectory = Path.GetDirectoryName(file);
             }
             var text = new StringBuilder();
-            DataReceivedEventHandler collect = (sender, e) => { if (e.Data != null) lock (text) if (text.Length < OutputLimit * 2) text.AppendLine(e.Data); };
+            var lastLine = new long[] { DateTime.UtcNow.Ticks };       // instant de la dernière ligne lue
+            DataReceivedEventHandler collect = (sender, e) =>
+            {
+                if (e.Data == null) return;
+                Interlocked.Exchange(ref lastLine[0], DateTime.UtcNow.Ticks);
+                lock (text) if (text.Length < OutputLimit * 2) text.AppendLine(e.Data);
+            };
             using (var group = new ProcessGroup())
             using (var p = new Process { StartInfo = psi })
             {
                 p.OutputDataReceived += collect; p.ErrorDataReceived += collect;
                 p.Start(); group.Add(p); p.BeginOutputReadLine(); p.BeginErrorReadLine();
-                if (!p.WaitForExit(timeoutSeconds * 1000))
+                bool stalled = false;
+                var deadline = DateTime.UtcNow.AddSeconds(timeoutSeconds);
+                // Un installeur bloqué ne dit plus rien ET ne fait plus rien. Les deux conditions sont nécessaires :
+                // une grosse installation silencieuse consomme du processeur et écrit sur le disque, et on ne doit
+                // surtout pas la tuer. Sans groupe mesurable, on ne juge pas : seul le délai global s'applique.
+                long activity = group.Activity();
+                var quietSince = DateTime.UtcNow;
+                while (!p.WaitForExit(2000))
+                {
+                    if (DateTime.UtcNow >= deadline) break;
+                    if (stallSeconds <= 0 || !group.Measurable) continue;
+                    long now = group.Activity();
+                    if (now < 0) continue;            // compteurs illisibles : on ne juge pas, le délai global suffit
+                    if (now != activity || Interlocked.Read(ref lastLine[0]) > quietSince.Ticks)
+                    {
+                        activity = now;
+                        quietSince = DateTime.UtcNow;
+                        continue;
+                    }
+                    if ((DateTime.UtcNow - quietSince).TotalSeconds < stallSeconds) continue;
+                    stalled = true;        // ni sortie ni activité depuis dix minutes : il attend quelque chose
+                    break;
+                }
+                if (stalled || !p.HasExited)
                 {
                     // Avec ses enfants : un msiexec laissé derrière garderait le verrou de Windows Installer.
                     group.KillTree(p);
-                    lock (text) output = text + Lang.T("\nArrêté : pas terminé après ", "\nStopped: not finished after ", "\nDetenido: no terminó tras ") + timeoutSeconds + " s.";
-                    return -1;
+                    lock (text) output = text + (stalled
+                        ? Lang.T("\nArrêté : plus rien écrit depuis ", "\nStopped: nothing written for ", "\nDetenido: nada escrito desde hace ") + (stallSeconds / 60)
+                          + Lang.T(" min (installeur en attente d'une fenêtre ?).", " min (installer waiting for a window?).", " min (¿instalador esperando una ventana?).")
+                        : Lang.T("\nArrêté : pas terminé après ", "\nStopped: not finished after ", "\nDetenido: no terminó tras ") + timeoutSeconds + " s.");
+                    return stalled ? InstallerStalled : -1;
                 }
                 p.WaitForExit();                              // fin de la lecture asynchrone des sorties
                 lock (text) output = text.ToString().TrimEnd();
@@ -2683,10 +2761,17 @@ namespace Loco
         internal static volatile bool Rejected;
 
         // Essais de mise à jour de l'agent pour la version visée : au-delà de trois, les actions reçues ne l'attendent
-        // plus (sinon un MSI qui échoue toujours empêcherait le poste de faire quoi que ce soit).
-        static string selfUpdateTarget = "";
-        static int selfUpdateTries;
+        // plus (sinon un MSI qui échoue toujours empêcherait le poste de faire quoi que ce soit). Le compte est tenu
+        // SUR LE DISQUE : l'installation redémarre le service, un compteur en mémoire repartirait de zéro à chaque
+        // essai et l'agent réinstallerait sans fin (vu en vrai quand un antivirus bloque le binaire).
         static readonly string SelfUpdateMarker = Path.Combine(Root, "agent-update.json");
+        const int SelfUpdateTriesMax = 3;
+        const int SelfUpdateRetryMinutes = 60;      // après le dernier essai, on laisse passer du temps avant de réessayer
+
+        // Ce que l'antivirus fait au binaire fraîchement posé : le MSI rend 1920 (le service ne démarre pas) parce que
+        // Windows refuse de lancer un fichier qu'il croit infecté (erreur 225). Un faux positif courant sur un exe non
+        // signé ; le dire franchement vaut mieux que « l'agent est resté en 2.211.4 ».
+        static readonly Regex BlockedByAntivirus = new Regex(@"\b1920\b|\b225\b|virus|potentially unwanted|logiciel potentiellement", RegexOptions.IgnoreCase);
 
         // Résultat de la dernière mise à jour de l'agent qui n'a pas abouti, à remonter au serveur : visible sur la
         // fiche du poste au lieu d'un agent qui reste en retard sans explication.
@@ -2712,7 +2797,12 @@ namespace Loco
             }
             catch (Exception) { }
             if (detail.Length > 200) detail = detail.Substring(0, 200);
-            return wanted + (detail == "" ? Lang.T(" : msiexec n'a rien écrit", ": msiexec wrote nothing", ": msiexec no escribió nada") : " : " + detail);
+            string reason = detail == "" ? Lang.T("msiexec n'a rien écrit", "msiexec wrote nothing", "msiexec no escribió nada") : detail;
+            if (BlockedByAntivirus.IsMatch(detail))
+                reason += Lang.T(" — l'antivirus du poste bloque le fichier de l'agent (faux positif sur un exe non signé) : ajoutez une exception sur C:\\Program Files\\loco-client.",
+                                 " — the machine's antivirus blocks the agent file (false positive on an unsigned exe): add an exclusion for C:\\Program Files\\loco-client.",
+                                 " — el antivirus del equipo bloquea el archivo del agente (falso positivo en un exe sin firmar): añada una exclusión para C:\\Program Files\\loco-client.");
+            return wanted + " : " + reason;
         }
 
         // Nouvelle version de loco : l'agent installe le MSI servi par le serveur (empreinte vérifiée). Vrai si
@@ -2725,8 +2815,20 @@ namespace Loco
             string wanted = Str(info, "version"), sha = Str(info, "sha256").ToLowerInvariant();
             System.Version target;
             if (!System.Version.TryParse(wanted, out target) || target <= typeof(Agent).Assembly.GetName().Version || sha.Length != 64) return false;
-            if (wanted != selfUpdateTarget) { selfUpdateTarget = wanted; selfUpdateTries = 0; }
-            if (selfUpdateTries >= 3) return false;
+            // Essais déjà faits pour cette version, relus du disque : le service a pu redémarrer entre-temps.
+            var marker = ReadJson(SelfUpdateMarker);
+            int tries = 0;
+            double lastTry = 0;
+            if (marker != null && Str(marker, "version") == wanted)
+            {
+                object v;
+                if (marker.TryGetValue("tries", out v)) int.TryParse(Convert.ToString(v), out tries);
+                if (marker.TryGetValue("at", out v)) double.TryParse(Convert.ToString(v), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out lastTry);
+            }
+            double now = (DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds;
+            if (tries >= SelfUpdateTriesMax) return false;
+            if (tries > 0 && now - lastTry < SelfUpdateRetryMinutes * 60)
+                return false;          // un essai vient d'avoir lieu : on ne réinstalle pas en boucle toutes les minutes
             string path = Path.Combine(Root, "loco-client-" + wanted + ".msi");
             try
             {
@@ -2735,8 +2837,9 @@ namespace Loco
                 Download(Str(conf, "server") + "/agent/files/loco-client.msi", path);
                 if (Sha256File(path) != sha) { File.Delete(path); throw new Exception(Lang.T("empreinte du MSI incorrecte", "incorrect MSI fingerprint", "huella del MSI incorrecta")); }
                 Log(Lang.T("mise à jour de l'agent : ", "agent update: ", "actualización del agente: ") + Version + " -> " + wanted);
-                selfUpdateTries++;
-                SaveJson(SelfUpdateMarker, new Dictionary<string, object> { { "version", wanted }, { "tries", selfUpdateTries } });
+                SaveJson(SelfUpdateMarker, new Dictionary<string, object> {
+                    { "version", wanted }, { "tries", tries + 1 },
+                    { "at", now.ToString("F0", System.Globalization.CultureInfo.InvariantCulture) } });
                 // Journal écrit ligne à ligne (« ! ») : lisible même après une coupure en pleine mise à jour.
                 Detached("msiexec.exe", "/i \"" + path + "\" /qn /norestart /l*v! \"" + Path.Combine(Root, "update.log") + "\"");
                 return true;

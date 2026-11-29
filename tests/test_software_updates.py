@@ -292,6 +292,37 @@ class TestWindowsAgentSource(unittest.TestCase):
         self.assertIn("static bool SafeAppDir(string d)", self.src)
         self.assertIn("if (proc.Id == self) continue;", self.src)
 
+    def test_an_installer_waiting_for_a_window_is_stopped_then_retried_in_the_session(self):
+        """Vécu sur un vrai poste : la désinstallation d'Epic Online Services ouvre une page d'interface que
+        personne ne peut fermer en session 0. Elle reste plantée, tient le verrou de Windows Installer et bloque
+        tout le reste du poste, y compris la mise à jour de l'agent."""
+        self.assertIn("const int InstallerStalled = -2;", self.src)
+        self.assertIn("const int InstallerStallSeconds = 600;", self.src)
+        # Deux conditions, pas une : une grosse installation silencieuse travaille toujours et ne doit pas être tuée.
+        self.assertIn("long now = group.Activity();", self.src)
+        self.assertIn("if (now < 0) continue;", self.src)
+        self.assertIn("if (now != activity || Interlocked.Read(ref lastLine[0]) > quietSince.Ticks)", self.src)
+        self.assertIn("QueryInformationJobObject", self.src)
+        self.assertIn("const int JobObjectBasicAndIoAccountingInformation = 8;", self.src)
+        # Puis rejoué là où la fenêtre existe vraiment, et mis de côté s'il reste bloqué même là.
+        self.assertIn("bool needsDesktop = code == InstallerStalled, retriedInSession = false;", self.src)
+        self.assertIn("else if (code == InstallerStalled && retriedInSession)", self.src)
+        self.assertIn("RunCapture(winget, arguments, InstallerTimeout, out output, libraries, InstallerStallSeconds)", self.src)
+
+    def test_the_agent_does_not_reinstall_itself_in_a_loop_when_the_binary_is_blocked(self):
+        """Vécu : un antivirus a pris le binaire 2.212.0 pour un virus, le service refusait de démarrer et le MSI
+        se réinstallait toutes les trente secondes. Le compte des essais était en mémoire, et l'installation
+        redémarre le service : il repartait de zéro à chaque fois."""
+        self.assertIn("const int SelfUpdateTriesMax = 3;", self.src)
+        self.assertIn("const int SelfUpdateRetryMinutes = 60;", self.src)
+        self.assertIn("var marker = ReadJson(SelfUpdateMarker);", self.src)
+        self.assertIn('if (marker.TryGetValue("tries", out v)) int.TryParse(Convert.ToString(v), out tries);', self.src)
+        self.assertIn("if (tries >= SelfUpdateTriesMax) return false;", self.src)
+        self.assertIn("if (tries > 0 && now - lastTry < SelfUpdateRetryMinutes * 60)", self.src)
+        self.assertNotIn("static int selfUpdateTries;", self.src)          # plus de compteur en mémoire
+        # Et la raison est dite au lieu d'un « l'agent est resté en 2.211.4 » sans explication.
+        self.assertIn("BlockedByAntivirus", self.src)
+
     def test_winget_fallback_mechanisms(self):
         # (a) Descripteur de repli fourni par le serveur : installeur officiel téléchargé et vérifié par signature
         #     Authenticode (l'éditeur attendu) avant d'être posé — utilisé quand le fichier du manifeste a été retiré.

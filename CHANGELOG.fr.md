@@ -2,6 +2,18 @@
 
 # Journal des versions
 
+## 2.212.1 — 2026-11-30
+
+- **Corrigé : le proxy cassait Windows Update au lieu de seulement le relayer (2.212.0).** Deux défauts, trouvés sur un vrai poste Windows : les services que Windows interroge sans jamais les mettre en cache (recherche des mises à jour, réglages en ligne) étaient détournés vers le cache local, qui ne les connaît pas et les refusait ; et le test de connexion de Windows était refusé, si bien qu'un poste pouvait se croire hors ligne et renoncer à se mettre à jour sans même sortir sur le réseau. Les domaines relayés et les domaines mis en cache sont désormais deux listes distinctes.
+- **Les adresses de test de connexion de Windows font partie des domaines redirigés** (`www.msftconnecttest.com`, `www.msftncsi.com`), et sont ajoutées une fois aux installations déjà en place.
+- **Un installeur qui attend une fenêtre ne bloque plus le poste.** Certains installeurs ouvrent une fenêtre pendant leur travail ; lancés depuis un service, cette fenêtre ne peut jamais apparaître et ils attendent indéfiniment — en gardant le verrou de Windows Installer, ce qui bloque toutes les autres installations, y compris la mise à jour de l'agent. loco repère désormais un installeur qui ne dit plus rien et ne fait plus rien pendant dix minutes, l'arrête avec tout ce qu'il a lancé, et le rejoue dans la session de l'utilisateur connecté, où la fenêtre existe vraiment. S'il reste bloqué même là, le logiciel est mis de côté avec sa raison au lieu d'être réessayé sans fin.
+- **L'agent ne se réinstalle plus en boucle quand son fichier est bloqué.** Un antivirus prenant l'agent pour un virus empêchait le service de démarrer, et l'installation recommençait toutes les trente secondes. Les essais sont maintenant comptés sur le disque, espacés et limités ; la fiche du poste dit que l'antivirus bloque le fichier et quelle exception ajouter.
+- **Une barre du haut moins vide.** Depuis le retrait de l'adresse du serveur, le menu laissait un grand trou à côté du logo : ses entrées respirent désormais et occupent la place, sans rien déplacer. La barre se resserre comme avant sur les écrans étroits.
+- Corrigé : la page *Windows Update* annonçait le proxy « arrêté » sur l'appliance et en conteneur, où il est lancé par supervisord — il fonctionnait.
+- Corrigé : après un vidage du cache, les fichiers jetés restaient marqués comme déjà complétés et n'étaient plus jamais repris en entier.
+- Corrigé : un fichier complété en arrière-plan était compté comme entier même si une partie n'avait pas été mise en cache ; il est maintenant repris plus tard.
+- Corrigé : compléter un gros fichier de mise à jour pouvait épuiser les descripteurs de nginx (« Too many open files ») et couper le téléchargement en cours.
+
 ## 2.212.0 — 2026-11-29
 
 - **Le proxy des postes ne relaie plus que Windows Update.** La page Windows Update choisit ce que le proxy accepte : Windows Update seulement (nouveau défaut), tout le trafic (comme avant) ou aucun proxy. Dans le mode par défaut, un logiciel du poste qui essaie de sortir par loco reçoit un refus et n’échappe plus au filtrage de votre pare-feu ; les refus sont listés par poste et par domaine sur la page.

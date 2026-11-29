@@ -3094,6 +3094,7 @@ def cache_worker():
             try:
                 if op == "purge" and cache:
                     purge_cache(cache, req.get("id"), bool(req.get("all")), bool(req.get("incomplete")))
+                    forget_warmed(cache, req)
                     write_cache_index([cache])
                 elif op == "scan":
                     write_cache_index([cache] if cache else None)
@@ -3119,6 +3120,19 @@ WU_WARM_RETRY = 3600                                   # un objet qu'on n'a pas 
 WU_DENIED_KEEP = 24 * 3600                             # refus du proxy gardés pour la page Windows Update
 WU_DENIED_MAX = 60                                     # couples poste / domaine publiés
 WU_LOCAL = "http://127.0.0.1"                          # le cache nginx, en local (jamais Microsoft en direct)
+WU_RESET = os.path.join(AGENT_DIR, "wu-reset")         # le cache a été vidé : oublier ce qu'on croyait complété
+
+
+def forget_warmed(cache, request):
+    """Après une purge d'ensemble du cache Windows Update, les objets jetés ne sont plus « déjà complétés » :
+    sans cet oubli, le fil de fond ne les reprendrait jamais en entier."""
+    if cache != "wu" or not (request.get("all") or request.get("incomplete")):
+        return False
+    try:
+        open(WU_RESET, "w").close()
+        return True
+    except OSError:
+        return False
 
 
 def _tail_lines(path, mark):
@@ -3182,19 +3196,29 @@ def _wu_to_warm(lines, warmed, now):
 
 def _wu_warm(host, target, done):
     """Demande l'objet entier au cache local : nginx va chercher toutes ses tranches et les garde.
-    La réponse est lue puis jetée — c'est le cache qu'on remplit, pas l'agent."""
+    La réponse est lue puis jetée — c'est le cache qu'on remplit, pas l'agent.
+
+    Lire jusqu'au bout ne suffit pas à dire que c'est gagné : une lecture interrompue, ou un cache qui n'a pas pu
+    écrire toutes ses tranches, laisse un objet à trous. On compare donc à la taille annoncée, et ce qui n'est pas
+    complet est signalé comme un échec pour être repris plus tard."""
     request = urllib.request.Request(WU_LOCAL + target, headers={
         "Host": host, "User-Agent": "loco-agent (cache Windows Update)", "Accept": "*/*", "Connection": "close"})
     read = 0
     with urllib.request.urlopen(request, timeout=60) as resp:
         if resp.status not in (200, 206):
             raise OSError(f"HTTP {resp.status}")
+        try:
+            expected = int(resp.headers.get("Content-Length") or 0)
+        except ValueError:
+            expected = 0
         while read < WU_WARM_MAX_BYTES:
             chunk = resp.read(1024 * 1024)
             if not chunk:
                 break
             read += len(chunk)
     done["bytes"] = read
+    if expected and read < expected:
+        raise OSError(f"reçu {read} octets sur {expected}")
     return read
 
 
@@ -3231,6 +3255,10 @@ def wu_worker():
         time.sleep(30)
         try:
             now = time.time()
+            if os.path.exists(WU_RESET):            # une purge a eu lieu : on repart sans rien croire acquis
+                warmed = {}
+                with contextlib.suppress(OSError):
+                    os.unlink(WU_RESET)
             lines, marks["nginx"] = _tail_lines(WU_NGINX_LOG, marks.get("nginx", {}))
             wanted = _wu_to_warm(lines, warmed, now)
             for path, (host, target) in list(wanted.items())[:WU_WARM_PER_PASS]:

@@ -135,8 +135,10 @@ def sha256_of(path):
 
 
 # Conteneur : processus lancés par supervisord, reconnus à leur ligne de commande.
+# Appliance et conteneur : les services sont lancés par supervisord, pas par systemd. Sans squid ici, la page
+# Windows Update annonçait le proxy « arrêté » alors qu'il relayait les postes.
 CONTAINER_PROCESSES = {"nginx": "nginx: master", "apt-cacher-ng": "/usr/sbin/apt-cacher-ng",
-                       "loco-cron": "loco-cron"}
+                       "loco-cron": "loco-cron", "squid": "/usr/sbin/squid"}
 
 
 def process_running(marker):

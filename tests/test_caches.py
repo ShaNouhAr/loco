@@ -210,6 +210,45 @@ class TestWuWorker(unittest.TestCase):
         self.assertEqual(seen["host"], "tlu.dl.delivery.mp.microsoft.com")   # le cache choisit sa destination là-dessus
         self.assertEqual(done["bytes"], 4096)
 
+    def test_a_truncated_prefetch_is_an_error_not_a_success(self):
+        """Lire jusqu'au bout ne prouve pas que l'objet est entier : annoncer plus que ce qu'on reçoit laisse un
+        objet à trous, qui doit être repris plus tard au lieu d'être compté comme complété pendant sept jours."""
+        import http.server
+        import threading
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Length", "100000")      # annoncé
+                self.end_headers()
+                self.wfile.write(b"x" * 4096)                     # reçu
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        with mock.patch.object(locoadmin, "WU_LOCAL", "http://127.0.0.1:%d" % server.server_port):
+            with self.assertRaises(Exception):
+                locoadmin._wu_warm("tlu.dl.delivery.mp.microsoft.com", "/files/a?P1=1", {})
+
+    def test_a_purge_lets_the_thrown_away_objects_be_fetched_again(self):
+        """Jeter les objets incomplets ne doit pas les laisser marqués « déjà complétés » pendant sept jours :
+        sans ça, le fil de fond ne les reprendrait jamais en entier."""
+        marker = os.path.join(self.root, "wu-reset")
+        with mock.patch.object(locoadmin, "WU_RESET", marker):
+            self.assertTrue(locoadmin.forget_warmed("wu", {"incomplete": True}))
+            self.assertTrue(os.path.exists(marker))
+            os.unlink(marker)
+            self.assertTrue(locoadmin.forget_warmed("wu", {"all": True}))
+            os.unlink(marker)
+            # Un seul objet retiré, ou un autre cache : rien à oublier.
+            self.assertFalse(locoadmin.forget_warmed("wu", {"id": "a" * 16}))
+            self.assertFalse(locoadmin.forget_warmed("apt", {"all": True}))
+            self.assertFalse(os.path.exists(marker))
+
     def test_proxy_refusals_are_grouped_by_device_and_domain(self):
         lines = [
             "1800000000.123      0 10.208.0.20 TCP_DENIED/403 3936 GET http://www.teamviewer.com/x - HIER_NONE/- text/html",

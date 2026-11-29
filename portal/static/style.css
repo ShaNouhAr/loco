@@ -259,8 +259,10 @@ details[open]:not(.menu):not(.nav-group):not(.panel) > summary::before { transfo
 .brand b { display: inline-flex; align-items: center; gap: 9px; font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
 /* Logo : silhouette transparente teintée par la couleur d'accent (= couleur du texte du thème par défaut). */
 .brand-logo { flex: none; display: block; height: 30px; width: auto; color: var(--accent); }
-.nav { display: flex; align-items: center; height: 100%; gap: 2px; flex: 1; justify-content: center; }
-.nav > a, .nav-group > summary { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 11px; border-radius: var(--r-sm); color: var(--text-2); font-size: 14px; white-space: nowrap; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: color .12s, background .12s; }
+/* Le menu reste centré entre la marque et les actions, mais respire : serré à 11 px il laissait un grand vide
+   après la marque. L'aération n'est prise que là où il y a la place (voir l'étape à 1200 px plus bas). */
+.nav { display: flex; align-items: center; height: 100%; gap: 10px; flex: 1; justify-content: center; }
+.nav > a, .nav-group > summary { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 20px; border-radius: var(--r-sm); color: var(--text-2); font-size: 14px; white-space: nowrap; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: color .12s, background .12s; }
 .nav > a:hover, .nav-group > summary:hover, .nav-group[open] > summary { color: var(--text); background: var(--bg-2); text-decoration: none; }
 .nav > a.on, .nav-group.on > summary { color: var(--text); background: var(--bg-3); font-weight: 500; }
 .nav > a.on .nav-icon, .nav-group.on > summary .nav-icon:not(.nav-chevron) { color: var(--accent); }
@@ -2041,6 +2043,10 @@ dialog.files-preview { width: min(1120px, calc(100vw - 32px)); height: min(88vh,
   .top-in { gap: 16px; }
   .cols, .cols.w21, .cols.w12 { grid-template-columns: minmax(0, 1fr); }
   .metrics { grid-auto-flow: row; grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 1200px) {
+  .nav { gap: 4px; }
+  .nav > a, .nav-group > summary { padding: 0 12px; }
 }
 @media (max-width: 900px) {
   .top-in { padding: 8px 12px 10px; gap: 14px; height: auto; flex-wrap: wrap; }

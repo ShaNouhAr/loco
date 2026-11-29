@@ -6,6 +6,7 @@ import gzip
 import json
 import os
 import re
+import sqlite3
 import threading
 import urllib.parse
 
@@ -143,6 +144,29 @@ def read_wu_domains():
         return config.DEFAULT_WU_DOMAINS
 
 
+def fill_wu_domains():
+    """Complète une fois la liste en place avec les domaines devenus indispensables (mise à jour de loco).
+
+    Les adresses de test de connexion de Windows sont arrivées dans la liste par défaut après coup : sans elles,
+    un parc déjà installé garde une liste où elles manquent. On ne le fait qu'une fois : l'administrateur reste
+    libre de les retirer ensuite."""
+    done = "wu_domains_filled"
+    try:
+        with transaction() as conn:
+            if conn.execute("SELECT 1 FROM settings WHERE key=?", (done,)).fetchone():
+                return False
+            domains = read_wu_domains()
+            missing = [d for d in config.WU_DOMAINS_TO_ADD if d not in domains]
+            conn.execute("INSERT INTO settings (key, value) VALUES (?, ?) "
+                         "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (done, ",".join(missing)))
+        if missing:
+            with open(config.WU_DOMAINS_PATH, "w") as f:
+                f.write("\n".join(domains + missing) + "\n")
+        return bool(missing)
+    except (OSError, sqlite3.Error):            # base ou fichier pas encore là : rien à compléter
+        return False
+
+
 def wu_stats(max_bytes=20 * 1024 * 1024, recent=0):
     """Fin du journal du cache : compteurs HIT/MISS et dernières requêtes (mis en cache tant que le fichier ne change pas)."""
     try:
@@ -215,24 +239,38 @@ def proxy_mode(conn=None):
     return value if value in config.WU_PROXY_MODES else "wu"
 
 
-def proxy_domains(domains=None):
-    """Domaines que le proxy relaie : ceux du cache et les services dont Windows Update a besoin."""
-    wanted = list(domains or read_wu_domains()) + config.WU_PROXY_SERVICES
-    keep = [d for d in dict.fromkeys(wanted) if config.DOMAIN_RE.match(d)]
-    # Un domaine déjà couvert par un autre de la liste (sous-domaine) n'apporte rien à l'ACL.
+def _shortest(domains):
+    """Un domaine déjà couvert par un autre de la liste (sous-domaine) n'apporte rien à l'ACL."""
+    keep = [d for d in dict.fromkeys(domains) if config.DOMAIN_RE.match(d)]
     return [d for d in keep if not any(d != other and d.endswith("." + other) for other in keep)]
 
 
+def cache_domains(domains=None):
+    """Domaines servis par le cache : eux seuls passent par nginx, qui ne sait relayer que ceux-là."""
+    return _shortest(domains or read_wu_domains())
+
+
+def proxy_domains(domains=None):
+    """Domaines que le proxy relaie : ceux du cache et les services dont Windows Update a besoin."""
+    return _shortest(list(domains or read_wu_domains()) + config.WU_PROXY_SERVICES)
+
+
 def write_squid_destinations(domains=None, mode=None):
-    """Dépose ce que le proxy a le droit de relayer : la portée, puis un domaine par ligne.
+    """Dépose ce que le proxy a le droit de relayer, et ce qui passe par le cache.
 
     Le portail n'écrit ici que des données, jamais de la configuration squid : c'est loco-squid (root) qui les
-    relit, les revalide et génère /etc/squid/loco-destinations.conf, puis recharge le proxy. Deux décisions en
-    découlent : les requêtes HTTP de ces domaines passent toujours par le cache nginx de loco (un seul cache, quel
-    que soit le résolveur qui a répondu au serveur), et en mode « wu » le proxy ne relaie rien d'autre.
+    relit, les revalide et génère /etc/squid/loco-destinations.conf, puis recharge le proxy.
+
+    Les deux listes sont distinctes, et les confondre casse Windows Update : « cache » ne contient que les domaines
+    que nginx sait relayer (ceux de la page, servis depuis le disque), « relay » y ajoute les services que Windows
+    interroge sans jamais les mettre en cache (recherche des mises à jour, test de connexion, révocation). Envoyer
+    un service vers le cache lui vaut un refus de nginx, qui ne le connaît pas.
     """
     mode = mode if mode in config.WU_PROXY_MODES else proxy_mode()
-    body = "".join(d + "\n" for d in proxy_domains(domains))
+    # « relay » est la liste complète de ce qui est autorisé, « cache » le sous-ensemble servi par nginx. Chacune
+    # est réduite pour elle-même : squid refuse une ACL qui contient à la fois un domaine et son sous-domaine.
+    body = "".join(f"cache={d}\n" for d in cache_domains(domains))
+    body += "".join(f"relay={d}\n" for d in proxy_domains(domains))
     os.makedirs(config.SQUID_DIR, exist_ok=True)
     tmp = os.path.join(config.SQUID_DIR, ".destinations.tmp")
     with open(tmp, "w") as f:

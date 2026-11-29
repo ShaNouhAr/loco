@@ -18,7 +18,10 @@ DOMAIN='[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)
 
 mode=$(sed -n 's/^mode=\([a-z]*\)$/\1/p' "$SRC" 2>/dev/null | head -n 1)
 case "$mode" in wu | all | off) ;; *) mode="" ;; esac
-domains=$(grep -Ex "$DOMAIN" "$SRC" 2>/dev/null | tr '[:upper:]' '[:lower:]' | sort -u | head -n 200 | tr '\n' ' ')
+# Deux listes : « cache » passe par le cache nginx, « relay » est seulement autorisé à sortir par le proxy.
+list() { sed -n "s/^$1=//p" "$SRC" 2>/dev/null | grep -Ex "$DOMAIN" | tr '[:upper:]' '[:lower:]' | sort -u | head -n 200 | tr '\n' ' '; }
+cached=$(list cache)
+domains=$(list relay)
 
 tmp=$(mktemp "$(dirname "$OUT")/.loco-destinations.XXXXXX") || exit 1
 trap 'rm -f "$tmp"' EXIT
@@ -31,12 +34,13 @@ trap 'rm -f "$tmp"' EXIT
     else
         echo "# Portée du proxy : $mode."
         echo "acl loco_wu_dom dstdomain$(for d in $domains; do printf ' .%s' "$d"; done)"
-        # Un seul cache pour ces domaines : celui de nginx, atteint en local. Le CONNECT (HTTPS) est exclu : il est
-        # relayé tel quel, jamais déchiffré, et un serveur d'origine ne saurait pas le traiter.
+        echo "acl loco_cache_dom dstdomain$(for d in $cached; do printf ' .%s' "$d"; done)"
+        # Seuls les domaines du cache passent par nginx : lui seul sait les relayer. Le CONNECT (HTTPS) est exclu,
+        # il est relayé tel quel, jamais déchiffré, et un serveur d'origine ne saurait pas le traiter.
         echo "cache_peer 127.0.0.1 parent 80 0 no-query no-digest originserver name=loco_wu"
-        echo "cache_peer_access loco_wu allow loco_wu_dom !CONNECT"
+        echo "cache_peer_access loco_wu allow loco_cache_dom !CONNECT"
         echo "cache_peer_access loco_wu deny all"
-        echo "never_direct allow loco_wu_dom !CONNECT"
+        echo "never_direct allow loco_cache_dom !CONNECT"
         echo "cache deny loco_wu_dom"
         if [ "$mode" = all ]; then
             echo "# Tout le trafic des postes est relayé (réglage « Tout le trafic » de la page Windows Update)."
@@ -58,8 +62,9 @@ cat "$tmp" > "$OUT"
 # squid pas installé : le fichier est écrit, il sera relu au prochain démarrage du proxy.
 command -v squid >/dev/null 2>&1 || exit 0
 # Configuration refusée par squid : on garde l'ancienne plutôt que d'empêcher le proxy de redémarrer.
-if ! squid -k parse -f "$SQUID_CONF" >/dev/null 2>&1; then
+if ! refus=$(squid -k parse -f "$SQUID_CONF" 2>&1 >/dev/null); then
     echo "loco-squid : configuration refusée par squid, destinations inchangées" >&2
+    echo "$refus" | grep -iE "error|fatal" | head -3 >&2
     # Sans version précédente (première installation), on reste sur l'ancien comportement : relayer plutôt que
     # tout refuser, pour ne pas couper Windows Update sur une erreur de configuration.
     if [ -n "$previous" ]; then cat "$previous" > "$OUT"

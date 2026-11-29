@@ -1245,25 +1245,66 @@ class TestWuProxy(FleetTest):
     def test_the_proxy_only_relays_windows_update_by_default(self):
         data, conf = self.destinations("wu")
         self.assertIn("mode=wu\n", data)
-        listed = data.split("mode=wu\n", 1)[1].split()
+        listed = [line.split("=", 1)[1] for line in data.splitlines() if line.startswith("relay=")]
         for domain in config.DEFAULT_WU_DOMAINS + config.WU_PROXY_SERVICES:
             # Domaines du cache et services dont Windows Update a besoin, chacun couvert par la liste (un
             # sous-domaine d'un domaine déjà listé n'y est pas répété).
             self.assertTrue(any(domain == d or domain.endswith("." + d) for d in listed), domain)
+        # Seuls les domaines de la page passent par le cache : nginx ne sait relayer que ceux-là.
+        self.assertEqual([line.split("=", 1)[1] for line in data.splitlines() if line.startswith("cache=")],
+                         config.DEFAULT_WU_DOMAINS)
         self.assertIn(".windowsupdate.com", conf)
         self.assertIn("http_access allow loco_clients loco_wu_dom\n", conf)
         self.assertIn("http_access deny loco_clients\n", conf)             # le reste du trafic des postes est refusé
         # Un seul cache pour ces domaines : nginx en local, jamais en direct, et squid n'en garde pas de copie.
         self.assertIn("cache_peer 127.0.0.1 parent 80 0 no-query no-digest originserver name=loco_wu\n", conf)
-        self.assertIn("never_direct allow loco_wu_dom !CONNECT\n", conf)
+        self.assertIn("never_direct allow loco_cache_dom !CONNECT\n", conf)
         self.assertIn("cache deny loco_wu_dom\n", conf)
+        # Un service relayé mais absent du cache ne doit jamais être détourné vers nginx, qui le refuserait.
+        cache_acl = [l for l in conf.splitlines() if l.startswith("acl loco_cache_dom")][0]
+        self.assertNotIn(".update.microsoft.com", cache_acl)
+        self.assertNotIn(".settings-win.data.microsoft.com", cache_acl)
+
+    def test_the_proxy_never_cuts_what_windows_needs_to_know_it_is_online(self):
+        """Régression 2.212.0 : le proxy refusait les adresses de test de connexion de Windows. Un poste qui ne
+        peut plus les joindre se croit hors ligne et Windows Update renonce — alors que le proxy relayait bien
+        Windows Update. Ces adresses doivent passer dans tous les modes, et rester dans les domaines redirigés."""
+        for probe in ("www.msftconnecttest.com", "www.msftncsi.com"):
+            self.assertIn(probe, config.DEFAULT_WU_DOMAINS)
+        for mode in ("wu", "all"):
+            with self.subTest(mode=mode):
+                conf = self.destinations(mode)[1]
+                for probe in (".msftconnecttest.com", ".msftncsi.com"):
+                    self.assertIn(probe, conf)
+        # Et ce que le client Windows Update consulte en plus des téléchargements.
+        self.assertIn(".settings-win.data.microsoft.com", self.destinations("wu")[1])
+
+    def test_domains_that_became_necessary_are_added_once_to_an_existing_list(self):
+        from loco import wupdate
+        work = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, work, True)
+        path = os.path.join(work, "wu-domains.txt")
+        with open(path, "w") as f:
+            f.write("windowsupdate.com\ndl.delivery.mp.microsoft.com\n")       # liste d'avant la mise à jour
+        with transaction() as conn:
+            conn.execute("DELETE FROM settings WHERE key='wu_domains_filled'")
+        with mock.patch.object(config, "WU_DOMAINS_PATH", path):
+            self.assertTrue(wupdate.fill_wu_domains())
+            self.assertEqual(wupdate.read_wu_domains(),
+                             ["windowsupdate.com", "dl.delivery.mp.microsoft.com",
+                              "www.msftconnecttest.com", "www.msftncsi.com"])
+            # Une seule fois : l'administrateur reste libre de les retirer ensuite.
+            with open(path, "w") as f:
+                f.write("windowsupdate.com\n")
+            self.assertFalse(wupdate.fill_wu_domains())
+            self.assertEqual(wupdate.read_wu_domains(), ["windowsupdate.com"])
 
     def test_all_traffic_mode_keeps_the_former_behaviour(self):
         data, conf = self.destinations("all")
         self.assertIn("mode=all\n", data)
         self.assertIn("http_access allow loco_clients\n", conf)
         self.assertNotIn("http_access deny loco_clients", conf)
-        self.assertIn("never_direct allow loco_wu_dom !CONNECT\n", conf)    # le cache nginx reste le seul cache
+        self.assertIn("never_direct allow loco_cache_dom !CONNECT\n", conf)   # le cache nginx reste le seul cache
 
     def test_what_the_proxy_refused_is_shown_per_device_and_domain(self):
         from loco import wupdate

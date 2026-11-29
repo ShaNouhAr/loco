@@ -3,7 +3,7 @@
 import os
 import re
 
-VERSION = "2.212.0"
+VERSION = "2.212.1"
 
 DATA = os.environ.get("LOCO_DATA", "/srv/loco")
 STATE = os.environ.get("LOCO_STATE", "/var/lib/loco")
@@ -98,7 +98,12 @@ RPM_UPSTREAMS = {
     "epel": ("EPEL", "https://dl.fedoraproject.org/pub/epel/"),
 }
 
-DEFAULT_WU_DOMAINS = ["windowsupdate.com", "dl.delivery.mp.microsoft.com"]
+# Domaines redirigés vers le cache. Les deux adresses de test de connexion de Windows en font partie : un poste
+# qui ne peut pas les joindre se croit hors ligne, et Windows Update renonce alors sans même sortir sur le réseau.
+DEFAULT_WU_DOMAINS = ["windowsupdate.com", "dl.delivery.mp.microsoft.com",
+                      "www.msftconnecttest.com", "www.msftncsi.com"]
+# Ajoutés à la liste déjà en place lors d'une mise à jour (une seule fois, réglage « wu_domains_filled »).
+WU_DOMAINS_TO_ADD = ["www.msftconnecttest.com", "www.msftncsi.com"]
 # Dossier des morceaux de configuration de squid écrits par le portail (destinations relayées).
 SQUID_DIR = os.path.join(STATE, "squid")
 # Portée du proxy poussé aux postes : « wu » (seul Windows Update est relayé, par défaut), « all » (tout le trafic,
@@ -107,14 +112,25 @@ WU_PROXY_MODES = ("wu", "all", "off")
 # Services dont Windows Update a besoin EN PLUS des domaines du cache : recherche des mises à jour, distribution,
 # révocation des certificats. Relayés par le proxy, jamais mis en cache (HTTPS, ou contenu non immuable).
 # Liste fermée : ce qui n'est pas là passe en direct du poste (ou reçoit un refus du proxy, en mode « wu »).
+# Un poste qui passe par le proxy n'a plus d'autre chemin : ce qui n'est pas relayé ne part pas en direct. Tout ce
+# dont Windows a besoin pour se mettre à jour doit donc être ici, y compris ce qui lui sert à savoir s'il est en ligne.
 WU_PROXY_SERVICES = [
     "update.microsoft.com",             # sls, fe2cr, fe3cr : quelles mises à jour installer
     "delivery.mp.microsoft.com",        # contenu des mises à jour (aussi dans le cache)
     "do.dsp.mp.microsoft.com",          # Delivery Optimization : choix des sources
+    "tsfe.trafficshaping.dsp.mp.microsoft.com",   # Delivery Optimization : fenêtres de téléchargement
     "download.microsoft.com",           # fichiers servis hors CDN Windows Update (Defender, redistribuables)
+    "emdl.ws.microsoft.com",            # téléchargements de Windows Update servis par ce domaine
     "go.microsoft.com",                 # redirections officielles vers les fichiers ci-dessus
-    "crl.microsoft.com",                # listes de révocation
-    "oneocsp.microsoft.com",            # état des certificats (OCSP)
+    "settings-win.data.microsoft.com",  # réglages en ligne que le client Windows Update consulte
+    "msftconnecttest.com",              # test de connexion de Windows : sans lui, le poste se croit hors ligne
+    "msftncsi.com",                     # même test, ancienne adresse
+    "www.microsoft.com",                # point d'entrée officiel de certains téléchargements (Defender)
+    # Révocation des certificats : une vérification qui n'aboutit pas fait traîner ou échouer une installation
+    # signée. Ce sont des noms frères, pas des sous-domaines : chacun doit être listé.
+    "crl.microsoft.com", "crl2.microsoft.com", "crl3.microsoft.com", "crl4.microsoft.com",
+    "oneocsp.microsoft.com", "ocsp.msocsp.com",
+    "ocsp.digicert.com", "crl3.digicert.com", "crl4.digicert.com",
 ]
 
 # Arguments silencieux proposés par défaut selon le type de fichier.

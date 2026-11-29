@@ -180,6 +180,10 @@ handed out; deleting the group does too.
 - **Software**: in *Windows software*, filling in the name shown in Windows and the version lets loco spot the
   devices to update. The *Software center* imports an application with this information; *Check for WinGet updates*
   updates the applications that come from winget, then the devices concerned turn orange.
+  An installer that opens a window cannot finish from a service: loco notices one that neither says nor does
+  anything for ten minutes, stops it with everything it started — otherwise it would hold the Windows Installer
+  lock and block every other installation — and retries it in the signed-in user's session. If it stays stuck even
+  there, the software is set aside with its reason until its version changes.
 
 The agent updates itself along with loco. On Windows, the installer lays down the whole new version before
 removing the old one: a device switched off abruptly in the middle of an update keeps a working agent (the old one or the

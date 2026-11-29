@@ -2,6 +2,18 @@
 
 # Registro de cambios
 
+## 2.212.1 — 2026-11-30
+
+- **Corregido: el proxy rompía Windows Update en lugar de limitarse a retransmitirlo (2.212.0).** Dos fallos, encontrados en un equipo Windows real: los servicios que Windows consulta sin guardarlos nunca en caché (búsqueda de actualizaciones, ajustes en línea) se desviaban a la caché local, que no los conoce y los rechazaba; y la prueba de conexión de Windows era rechazada, de modo que un equipo podía creerse sin conexión y renunciar a actualizarse sin salir siquiera a la red. Los dominios retransmitidos y los dominios en caché son ahora dos listas distintas.
+- **Las direcciones de prueba de conexión de Windows forman parte de los dominios redirigidos** (`www.msftconnecttest.com`, `www.msftncsi.com`), y se añaden una vez a las instalaciones ya existentes.
+- **Un instalador que espera una ventana ya no bloquea el equipo.** Algunos instaladores abren una ventana durante su trabajo; lanzados desde un servicio, esa ventana no puede aparecer nunca y esperan indefinidamente — reteniendo el bloqueo de Windows Installer, lo que impide cualquier otra instalación, incluida la del propio agente. loco detecta ahora un instalador que no dice ni hace nada durante diez minutos, lo detiene junto con todo lo que haya lanzado y lo reintenta en la sesión del usuario conectado, donde la ventana existe de verdad. Si sigue bloqueado incluso ahí, el programa se aparta indicando el motivo en lugar de reintentarlo sin fin.
+- **El agente ya no se reinstala en bucle cuando su archivo está bloqueado.** Un antivirus que tomaba al agente por un virus impedía que el servicio arrancara, y la instalación volvía a empezar cada treinta segundos. Los intentos se cuentan ahora en disco, se espacian y se limitan; la ficha del equipo indica que el antivirus bloquea el archivo y qué exclusión añadir.
+- **Una barra superior menos vacía.** Desde que se quitó de ella la dirección del servidor, el menú dejaba un gran hueco junto al logotipo: sus entradas ahora respiran y ocupan el espacio, sin mover nada. La barra se estrecha como antes en pantallas más angostas.
+- Corregido: la página *Windows Update* mostraba el proxy «detenido» en el appliance y en contenedor, donde lo arranca supervisord — estaba funcionando.
+- Corregido: tras vaciar la caché, los archivos descartados seguían marcados como ya completados y no se volvían a descargar enteros.
+- Corregido: un archivo completado en segundo plano se contaba como entero aunque una parte no se hubiera guardado en caché; ahora se retoma más tarde.
+- Corregido: completar un archivo de actualización grande podía agotar los descriptores de nginx («Too many open files») y cortar la descarga en curso.
+
 ## 2.212.0 — 2026-11-29
 
 - **El proxy de los equipos ya solo retransmite Windows Update.** La página Windows Update elige lo que el proxy acepta: solo Windows Update (nuevo valor por defecto), todo el tráfico (como antes) o ningún proxy. En el modo por defecto, un programa del equipo que intenta salir por loco recibe un rechazo y ya no escapa al filtrado de su cortafuegos; los rechazos se listan por equipo y por dominio en la página.

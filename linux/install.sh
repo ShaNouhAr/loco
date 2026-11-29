@@ -665,7 +665,12 @@ if [ "$WU_ENABLED" = 1 ]; then
     render "$PREFIX/conf/nginx-wucache.conf" > /etc/nginx/sites-available/loco-wucache.conf
     ln -sf ../sites-available/loco-wucache.conf /etc/nginx/sites-enabled/loco-wucache.conf
     render "$PREFIX/conf/nginx-stream.conf" > /etc/nginx/modules-enabled/99-loco-stream.conf
+    # Un gros fichier de mise à jour est gardé en tranches d'un mégaoctet : nginx en ouvre beaucoup à la fois et
+    # atteignait sa limite de descripteurs (« Too many open files »), ce qui coupait le téléchargement en cours.
+    printf '# loco : descripteurs pour le cache Windows Update (fichiers en tranches).\nworker_rlimit_nofile 16384;\n' \
+        > /etc/nginx/modules-enabled/00-loco-limits.conf
 else
+    rm -f /etc/nginx/modules-enabled/00-loco-limits.conf
     rm -f /etc/nginx/sites-enabled/loco-wucache.conf /etc/nginx/sites-available/loco-wucache.conf \
           /etc/nginx/modules-enabled/99-loco-stream.conf
 fi

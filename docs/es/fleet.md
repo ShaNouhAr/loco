@@ -180,6 +180,10 @@ distribuidos; eliminar el grupo también.
 - **Programas**: en *Programas Windows*, indicar el nombre mostrado en Windows y la versión permite localizar los
   equipos que actualizar. El *Centro de software* importa un programa con esa información; *Buscar actualizaciones de WinGet*
   actualiza los programas procedentes de winget, y entonces los equipos afectados pasan a naranja.
+  Un instalador que abre una ventana no puede terminar desde un servicio: loco detecta el que no dice ni hace nada
+  durante diez minutos, lo detiene junto con todo lo que haya lanzado — de lo contrario retendría el bloqueo de
+  Windows Installer e impediría cualquier otra instalación — y lo reintenta en la sesión del usuario conectado. Si
+  sigue bloqueado incluso ahí, el programa se aparta indicando el motivo hasta que cambie su versión.
 
 El agente se actualiza automáticamente con loco. En Windows, el instalador coloca la nueva versión completa antes
 de retirar la anterior: un equipo apagado de golpe en plena actualización conserva un agente que funciona (el anterior o el

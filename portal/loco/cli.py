@@ -182,7 +182,8 @@ def main(argv):
         for key in existing:                                     # resigner seulement les dépôts déjà là (mise à jour)
             rebuild_apt(key)
     elif cmd == "write-maps":
-        from .wupdate import write_wu_maps
+        from .wupdate import fill_wu_domains, write_wu_maps
+        fill_wu_domains()           # mise à jour : domaines devenus indispensables ajoutés une fois à la liste
         write_wu_maps()
     elif cmd == "rpm-init":
         import subprocess
