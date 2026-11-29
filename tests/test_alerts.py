@@ -78,6 +78,29 @@ class TestEvaluate(AlertsTest):
         self.assertIn("security_updates", self.fired(only(alerts.defaults(), "security_updates", count=1)))
         self.assertIn("devices_offline", self.fired(only(alerts.defaults(), "devices_offline", count=1)))
 
+    def test_an_agent_that_stays_behind_while_the_device_talks_to_loco(self):
+        """Un agent se met à jour seul dès qu'il voit la version du serveur : s'il reste en retard alors que le
+        poste contacte loco, c'est que son installation échoue. Un poste éteint, lui, ne doit pas déclencher."""
+        now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        old = (datetime.datetime.now() - datetime.timedelta(days=3)).strftime("%Y-%m-%d %H:%M:%S")
+        with transaction() as conn:
+            conn.execute("INSERT INTO devices(uid,token_hash,hostname,os_family,enrolled_at,last_seen,agent_version) "
+                         "VALUES (?,?,?,?,?,?,?)", ("u1", "h", "en-retard", "windows", old, now, "2.144.0"))
+            conn.execute("INSERT INTO devices(uid,token_hash,hostname,os_family,enrolled_at,last_seen,agent_version) "
+                         "VALUES (?,?,?,?,?,?,?)", ("u2", "h", "a-jour", "windows", old, now, config.VERSION))
+            conn.execute("INSERT INTO devices(uid,token_hash,hostname,os_family,enrolled_at,last_seen,agent_version) "
+                         "VALUES (?,?,?,?,?,?,?)", ("u3", "h", "eteint", "windows", old, old, "2.144.0"))
+        with self.ctx(), transaction() as conn:
+            found = {a["key"]: a["body"] for a in alerts.evaluate(conn, only(alerts.defaults(), "agent_outdated", hours=1))}
+        self.assertIn("agent_outdated", found)
+        self.assertIn("en-retard", found["agent_outdated"])
+        self.assertNotIn("a-jour", found["agent_outdated"])
+        self.assertNotIn("eteint", found["agent_outdated"])
+        # Poste inscrit à l'instant : il n'a pas encore eu le temps de se mettre à jour.
+        with transaction() as conn:
+            conn.execute("UPDATE devices SET enrolled_at=? WHERE hostname='en-retard'", (now,))
+        self.assertNotIn("agent_outdated", self.fired(only(alerts.defaults(), "agent_outdated", hours=1)))
+
     def test_disabled_rule_never_fires(self):
         cfg = alerts.defaults()
         for key in alerts.RULES:

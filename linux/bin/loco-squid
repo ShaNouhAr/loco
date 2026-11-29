@@ -1,0 +1,89 @@
+#!/bin/sh
+# loco : applique au proxy Windows Update (squid) la politique de destinations choisie dans le portail.
+#
+# Le portail (compte loco) ne dépose que des données dans $STATE/squid/destinations : « mode=wu|all|off » puis un
+# domaine par ligne. Lui seul n'écrit aucune configuration de squid, qui est lue par root : ce script revalide tout,
+# génère /etc/squid/loco-destinations.conf, puis recharge squid. Lancé à l'installation, et à chaque changement du
+# fichier de données (loco-squid.path sous systemd, loco-cron sur l'appliance et en conteneur).
+set -u
+STATE=${LOCO_STATE:-/var/lib/loco}
+SRC="$STATE/squid/destinations"
+SQUID_CONF=${LOCO_SQUID_CONF:-/etc/squid/squid.conf}
+OUT=${LOCO_SQUID_OUT:-/etc/squid/loco-destinations.conf}
+PIDFILE=${LOCO_SQUID_PID:-/run/squid/squid-loco.pid}
+DOMAIN='[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+'
+
+# Pas de cache Windows Update sur ce serveur (--no-wu) : rien à régler.
+[ -f "$SQUID_CONF" ] || exit 0
+
+mode=$(sed -n 's/^mode=\([a-z]*\)$/\1/p' "$SRC" 2>/dev/null | head -n 1)
+case "$mode" in wu | all | off) ;; *) mode="" ;; esac
+domains=$(grep -Ex "$DOMAIN" "$SRC" 2>/dev/null | tr '[:upper:]' '[:lower:]' | sort -u | head -n 200 | tr '\n' ' ')
+
+tmp=$(mktemp "$(dirname "$OUT")/.loco-destinations.XXXXXX") || exit 1
+trap 'rm -f "$tmp"' EXIT
+{
+    echo "# Généré par loco-squid depuis $SRC, ne pas modifier."
+    if [ -z "$mode" ] || [ -z "$domains" ]; then
+        # Données absentes ou illisibles (première installation, fichier tronqué) : on ne coupe rien.
+        echo "# Portée inconnue : tout le trafic des postes est relayé, comme avant le réglage du portail."
+        echo "http_access allow loco_clients"
+    else
+        echo "# Portée du proxy : $mode."
+        echo "acl loco_wu_dom dstdomain$(for d in $domains; do printf ' .%s' "$d"; done)"
+        # Un seul cache pour ces domaines : celui de nginx, atteint en local. Le CONNECT (HTTPS) est exclu : il est
+        # relayé tel quel, jamais déchiffré, et un serveur d'origine ne saurait pas le traiter.
+        echo "cache_peer 127.0.0.1 parent 80 0 no-query no-digest originserver name=loco_wu"
+        echo "cache_peer_access loco_wu allow loco_wu_dom !CONNECT"
+        echo "cache_peer_access loco_wu deny all"
+        echo "never_direct allow loco_wu_dom !CONNECT"
+        echo "cache deny loco_wu_dom"
+        if [ "$mode" = all ]; then
+            echo "# Tout le trafic des postes est relayé (réglage « Tout le trafic » de la page Windows Update)."
+            echo "http_access allow loco_clients"
+        else
+            echo "# Seul Windows Update est relayé ; le reste reçoit un refus (TCP_DENIED dans le journal du proxy)."
+            echo "http_access allow loco_clients loco_wu_dom"
+            echo "http_access deny loco_clients"
+        fi
+    fi
+} > "$tmp"
+chmod 644 "$tmp"
+
+if [ -f "$OUT" ] && cmp -s "$tmp" "$OUT"; then exit 0; fi
+previous=""
+if [ -f "$OUT" ]; then previous=$(mktemp) && cp "$OUT" "$previous"; fi
+cat "$tmp" > "$OUT"
+
+# squid pas installé : le fichier est écrit, il sera relu au prochain démarrage du proxy.
+command -v squid >/dev/null 2>&1 || exit 0
+# Configuration refusée par squid : on garde l'ancienne plutôt que d'empêcher le proxy de redémarrer.
+if ! squid -k parse -f "$SQUID_CONF" >/dev/null 2>&1; then
+    echo "loco-squid : configuration refusée par squid, destinations inchangées" >&2
+    # Sans version précédente (première installation), on reste sur l'ancien comportement : relayer plutôt que
+    # tout refuser, pour ne pas couper Windows Update sur une erreur de configuration.
+    if [ -n "$previous" ]; then cat "$previous" > "$OUT"
+    else printf '# Repli de loco-squid : squid a refusé la politique générée.\nhttp_access allow loco_clients\n' > "$OUT"; fi
+    rm -f "$previous"
+    exit 1
+fi
+rm -f "$previous"
+# Lancé par supervisord (appliance et conteneur), squid tourne avec « -N » et n'écrit aucun fichier de PID :
+# « squid -k reconfigure » ne le trouve pas. On le signale alors directement.
+hangup_squid() {
+    found=1
+    for proc in /proc/[0-9]*; do
+        [ -r "$proc/comm" ] || continue
+        read -r comm < "$proc/comm" 2>/dev/null || continue
+        [ "$comm" = squid ] || continue
+        kill -HUP "${proc#/proc/}" 2>/dev/null && found=0
+    done
+    return $found
+}
+
+# Proxy pas encore démarré (installation) : le fichier suffit, il sera lu au démarrage.
+if ! squid -k reconfigure -f "$SQUID_CONF" 2>/dev/null && ! hangup_squid; then
+    if [ -s "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
+        echo "loco-squid : squid n'a pas pris le changement (squid -k reconfigure)" >&2
+    fi
+fi

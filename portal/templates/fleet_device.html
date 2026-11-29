@@ -258,7 +258,8 @@
       {% else %}
       <div class="empty">{{ _('Aucune mise à jour du système en attente.') if dev.last_scan else _('Inventaire en cours.') }}</div>
       {% endif %}
-      {% if windows and inv.software_note %}<p class="hint update-select-hint">{{ _("Logiciels hors catalogue : %(note)s", note=inv.software_note) }}</p>{% endif %}
+      {# Relevé des logiciels en échec : à dire franchement, sinon « aucune mise à jour » laisse croire que tout va bien. #}
+      {% if windows and inv.software_note %}<div class="note warn">{{ _("Logiciels hors catalogue : %(note)s", note=inv.software_note) }}<br><span class="small">{{ _("Tant que ce relevé échoue, loco ne sait pas quels logiciels sont installés sur ce poste : la liste ci-dessus peut être incomplète.") }}</span></div>{% endif %}
       {% if sel %}</form>{% endif %}
 
       {% if gpu_offers %}

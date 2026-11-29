@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_nav_icons.html" import titled %}
-{% from "_macros.html" import service, cmd, cache_panel %}
+{% from "_macros.html" import service, cmd, cache_panel with context %}
 {% from "_charts.html" import daily_bars %}
 {% block title %}Windows Update{% endblock %}
 {% block content %}
@@ -56,10 +56,35 @@
         <div>
           <h3 class="pick-title">{{ _("Par proxy, sans DNS") }} <span class="badge-ro">{{ _("via l'agent") }}</span></h3>
           <p class="small muted">{{ _("L'agent loco règle le proxy WinHTTP des postes Windows gérés vers <span class=\"mono\">%(proxy_host)s:%(proxy_port)s</span> : par poste, réversible, sans toucher au DNS.", proxy_host=proxy_host, proxy_port=proxy_port) }}</p>
-          {% if proxy_available %}<p class="small"><span class="st {{ 'ok' if proxy_on else '' }}">{{ _('Actif : les postes gérés sont dirigés vers le proxy') if proxy_on else _('Désactivé dans Fonctionnalités') }}</span></p>
-          {% else %}<p class="small"><span class="st">{{ _("Non disponible sur ce serveur") }}</span></p>{% endif %}
+          {% if not proxy_available %}<p class="small"><span class="st">{{ _("Non disponible sur ce serveur") }}</span></p>
+          {% elif not proxy_on %}<p class="small"><span class="st">{{ _('Désactivé dans Fonctionnalités') }}</span></p>
+          {% elif can('wu.configure') %}
+          <form class="wu-proxy-mode" method="post" action="{{ url_for('windows_update_proxy') }}" data-ajax>
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <div class="f"><span id="wu-proxy-scope">{{ _("Ce que le proxy relaie") }}</span>
+              <div class="seg" role="radiogroup" aria-labelledby="wu-proxy-scope">
+                <label><input type="radio" name="mode" value="wu" data-autosubmit {{ 'checked' if proxy_mode == 'wu' }}><span>{{ _("Windows Update") }}</span></label>
+                <label><input type="radio" name="mode" value="all" data-autosubmit {{ 'checked' if proxy_mode == 'all' }}><span>{{ _("Tout le trafic") }}</span></label>
+                <label><input type="radio" name="mode" value="off" data-autosubmit {{ 'checked' if proxy_mode == 'off' }}><span>{{ _("Aucun proxy") }}</span></label>
+              </div>
+            </div>
+            <p class="small muted">{% if proxy_mode == 'all' %}{{ _("Tout ce que les postes demandent sort par loco : leurs autres logiciels échappent au filtrage de votre pare-feu, qui ne voit que loco.") }}{% elif proxy_mode == 'off' %}{{ _("Aucun proxy n'est posé sur les postes : ils sortent en direct. Windows Update passe quand même par loco si le DNS y redirige les domaines.") }}{% else %}{{ _("Seuls les domaines de Windows Update sont relayés. Un logiciel du poste qui essaie de sortir par loco reçoit un refus : il ne repart pas en direct pour autant.") }}{% endif %}</p>
+          </form>
+          {% else %}<p class="small"><span class="st ok">{{ _("Actif : les postes gérés sont dirigés vers le proxy") }}</span></p>{% endif %}
         </div>
       </div>
+      {% if refusals and refusals.rows %}
+      <details class="set-help">
+        <summary>{{ _("Refusé par le proxy : %(n)s requêtes vers %(h)s domaines", n=refusals.total, h=refusals.hosts) }}</summary>
+        <p class="hint">{{ _("Ces postes ont demandé à loco autre chose que Windows Update. Le proxy a refusé : le logiciel concerné n'est pas sorti. Pour le laisser passer en direct, choisissez « Aucun proxy » ; pour le relayer, ajoutez son domaine aux domaines redirigés.") }}</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>{{ _("Poste") }}</th><th>{{ _("Domaine") }}</th><th class="num">{{ _("Requêtes") }}</th></tr></thead>
+            <tbody>{% for r in refusals.rows %}<tr><td class="nowrap">{% if r.name %}<span>{{ r.name }}</span><span class="sub mono">{{ r.client }}</span>{% else %}<span class="mono">{{ r.client }}</span>{% endif %}</td><td class="mono">{{ r.host[:60] }}</td><td class="num">{{ r.count }}</td></tr>{% endfor %}</tbody>
+          </table>
+        </div>
+      </details>
+      {% endif %}
       {% if not proxy_available %}
       <p class="hint">{{ _("Le proxy-cache (Squid) n'est installé qu'avec le cache Windows Update d'un serveur Linux ; ici, utilisez la redirection DNS. Aucun proxy n'est envoyé aux postes.") }}</p>
       {% else %}

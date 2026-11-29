@@ -41,6 +41,15 @@ el agente ajusta el proxy WinHTTP de los equipos Windows gestionados hacia loco 
 de estar accesible). Ambos guardan en caché los mismos archivos inmutables y retransmiten el HTTPS sin descifrarlo. También se propone
 el comando manual `netsh winhttp set proxy` (páginas *Windows Update* e *Inscripción*).
 
+El proxy es global para el equipo: todos los servicios y programas WinHTTP pasan por loco, no solo Windows
+Update. *Lo que retransmite el proxy*, en la página *Windows Update*, decide lo que acepta:
+
+| Opción | Lo que sale por loco |
+| --- | --- |
+| *Windows Update* (por defecto) | solo los dominios de la caché y los servicios de Microsoft que necesitan las actualizaciones. El resto recibe un rechazo: el programa en cuestión no sale y tampoco pasa por ello a una conexión directa. Los rechazos se listan por equipo y por dominio en la página. |
+| *Todo el tráfico* | todo lo que piden los equipos. Sus otros programas escapan entonces al filtrado de su cortafuegos, que solo ve a loco. |
+| *Sin proxy* | nada: los agentes retiran el ajuste en su próximo contacto y los equipos salen directamente. Windows Update pasa igualmente por loco si el DNS dirige los dominios hacia él. |
+
 El script de Linux lee `/etc/os-release` y selecciona el repositorio que corresponde al equipo. Si ese repositorio
 no existe, se detiene antes de sustituir la configuración. Las derivadas pueden elegir explícitamente
 `--distribution ubuntu --suite noble`. Las fuentes APT usan el formato deb822 (`loco.sources`).

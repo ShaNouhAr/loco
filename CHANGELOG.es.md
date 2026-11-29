@@ -2,6 +2,20 @@
 
 # Registro de cambios
 
+## 2.212.0 — 2026-11-29
+
+- **El proxy de los equipos ya solo retransmite Windows Update.** La página Windows Update elige lo que el proxy acepta: solo Windows Update (nuevo valor por defecto), todo el tráfico (como antes) o ningún proxy. En el modo por defecto, un programa del equipo que intenta salir por loco recibe un rechazo y ya no escapa al filtrado de su cortafuegos; los rechazos se listan por equipo y por dominio en la página.
+- **Las solicitudes de Windows Update del proxy pasan siempre por la caché de loco.** Se envían a la caché nginx local sea cual sea el resolutor que respondió al servidor: un archivo ya no se guarda dos veces ni se vuelve a descargar con otra firma.
+- **Un instalador interrumpido ya no rompe las actualizaciones de programas siguientes.** Un instalador de winget que supera su plazo ahora se detiene con todo lo que haya lanzado: no queda ningún msiexec que retenga el bloqueo de Windows Installer. Antes de cada programa, el agente espera a que ese bloqueo se libere (hasta diez minutos) y luego detiene la serie indicando qué proceso lo retiene, en lugar de encadenar diez instalaciones fallidas con MSI 1618.
+- **Los archivos de Windows Update se completan antes de que caduque su dirección.** Microsoft sirve las actualizaciones grandes mediante direcciones firmadas de duración limitada, y la caché solo guardaba los trozos que un equipo había pedido: al volver más tarde, el equipo recibía esos trozos y luego un 403, y su descarga se rompía a medias. Ahora loco va a buscar el archivo completo mientras la dirección es válida, y la página de la caché permite descartar los objetos que siguen incompletos.
+- **Un programa que winget no sabe actualizar se aparta indicando el motivo.** Tecnología de instalación cambiada, instalador que espera una confirmación o el mismo fallo tres veces seguidas: ya no se reintenta en cada actualización mientras su versión no cambie. Veeam Agent, que se actualiza desde su propia consola, ya no se propone.
+- **Un origen de winget dañado se repara en lugar de vaciar el inventario.** El agente reinicia el origen y repite el inventario; mientras falla, la ficha del equipo lo indica en lugar de mostrar que no hay programas que actualizar.
+- **El agente se actualiza antes de ejecutar lo que ha recibido.** Un equipo encendido después de una actualización de loco ya no repite una actualización pendiente con el agente anterior, e indica lo que escribió msiexec cuando la instalación no se completa.
+- **Una alerta cuando un agente se queda atrasado.** Un equipo que sigue hablando con loco mientras su agente sigue siendo más antiguo que el servidor ya no pasa desapercibido: es que su actualización falla.
+- **Una actualización de Windows fallida indica dónde mirar** (almacén de componentes dañado, disco lleno, descarga interrumpida).
+- Corregido: vaciar una caché desde el portal fallaba siempre con «token CSRF no válido»; el panel enviaba un token vacío.
+- El agente deja de llamar al servidor cada pocos segundos cuando su token es rechazado, y el proxy ya no registra las sondas de conectividad IPv6 de Windows.
+
 ## 2.211.4 — 2026-11-28
 
 - La dirección IP del servidor se oculta junto al logotipo en el encabezado y en la página de inicio de sesión.

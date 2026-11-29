@@ -41,6 +41,15 @@ l'agent règle le proxy WinHTTP des postes Windows gérés vers loco (par poste,
 injoignable). Les deux mettent en cache les mêmes fichiers immuables et relaient le HTTPS sans le déchiffrer. La
 commande manuelle `netsh winhttp set proxy` est aussi proposée (pages *Windows Update* et *Enrôlement*).
 
+Le proxy est global pour le poste : tous les services et logiciels WinHTTP passent par loco, pas seulement
+Windows Update. *Ce que le proxy relaie*, sur la page *Windows Update*, décide ce qu'il accepte :
+
+| Choix | Ce qui sort par loco |
+| --- | --- |
+| *Windows Update* (par défaut) | seulement les domaines du cache et les services Microsoft dont les mises à jour ont besoin. Le reste reçoit un refus : le logiciel concerné ne sort pas, et ne repart pas en direct pour autant. Les refus sont listés par poste et par domaine sur la page. |
+| *Tout le trafic* | tout ce que les postes demandent. Leurs autres logiciels échappent alors au filtrage de votre pare-feu, qui ne voit que loco. |
+| *Aucun proxy* | rien : les agents retirent le réglage à leur prochain contact et les postes sortent en direct. Windows Update passe quand même par loco si le DNS y redirige les domaines. |
+
 Le script Linux lit `/etc/os-release` et sélectionne le dépôt correspondant au poste. Si ce dépôt
 n'existe pas, il s'arrête avant de remplacer la configuration. Les dérivées peuvent choisir explicitement
 `--distribution ubuntu --suite noble`. Les sources APT sont au format deb822 (`loco.sources`).

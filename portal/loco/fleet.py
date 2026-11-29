@@ -120,14 +120,19 @@ def set_setting(key, value):
 
 
 # Réseaux privés laissés en accès direct (jamais via le proxy) : le proxy ne sert qu'à atteindre Internet (Windows Update).
+# Les deux sondes de connectivité IPv6 de Windows y sont ajoutées : elles n'existent qu'en IPv6, le proxy ne peut
+# rien en faire et elles encombraient son journal.
 _PROXY_BYPASS = ("<local>;10.*;192.168.*;169.254.*;"
-                 + ";".join(f"172.{n}.*" for n in range(16, 32)))
+                 + ";".join(f"172.{n}.*" for n in range(16, 32))
+                 + ";ipv6.msftconnecttest.com;ipv6.msftncsi.com")
 
 
 def wu_proxy_directive():
     """Réglage proxy WinHTTP à pousser aux postes Windows (cache WU sans DNS), ou False pour le retirer.
-    Actif par défaut ; coupé par la fonctionnalité « Proxy Windows Update » (ou le cache WU / le parc)."""
-    if "wu_proxy" in features.disabled(db()):
+    Actif par défaut ; coupé par la fonctionnalité « Proxy Windows Update » (ou le cache WU / le parc), ou par
+    le réglage « Proxy des postes » de la page Windows Update (mode « off »)."""
+    from . import wupdate
+    if "wu_proxy" in features.disabled(db()) or wupdate.proxy_mode() == "off":
         return False
     return {"host": config.HOST, "port": int(config.WU_PROXY_PORT), "bypass": config.HOST + ";" + _PROXY_BYPASS}
 
@@ -931,6 +936,30 @@ def agent_outdated(dev):
     return version_key(dev["agent_version"]) < version_key(config.VERSION)
 
 
+# Poste -> instant du premier report d'une action, le temps que son agent se mette à jour (mémoire du processus :
+# au pire la fenêtre repart après un redémarrage du portail, ce qui ne fait que reporter un peu plus).
+_AGENT_UPDATE_HOLD = {}
+# Poste -> version que son agent n'a pas réussi à installer : inutile de lui faire attendre une mise à jour qui échoue.
+_AGENT_UPDATE_FAILED = {}
+
+
+def agent_update_waits(dev):
+    """Une mise à jour du poste doit-elle attendre que son agent se mette à jour ?
+
+    Un poste resté éteint pendant une mise à jour de loco revient avec un agent ancien et une action en attente :
+    il l'exécuterait avec le code d'avant, défauts corrigés compris. L'agent Windows installe son MSI dès qu'il lit
+    la version du serveur, avant de traiter ses commandes ; l'action part donc au contact suivant. La fenêtre est
+    bornée, et l'attente abandonnée dès que l'agent dit ne pas y arriver : une action ne doit jamais rester bloquée.
+    """
+    if dev["os_family"] != "windows" or not agent_outdated(dev):
+        _AGENT_UPDATE_HOLD.pop(dev["id"], None)
+        return False
+    if _AGENT_UPDATE_FAILED.get(dev["id"]) == config.VERSION or not agent_msi()[0]:
+        return False
+    started = _AGENT_UPDATE_HOLD.setdefault(dev["id"], time.time())
+    return time.time() - started < AGENT_UPDATE_MINUTES * 60
+
+
 # Où regarder sur le poste quand son agent ne se met pas à jour.
 AGENT_UPDATE_HINTS = {
     "windows": "Sur le poste : journal de l'agent et update.log dans %ProgramData%\\loco-client.",
@@ -938,17 +967,29 @@ AGENT_UPDATE_HINTS = {
 }
 
 
-def settle_agent_updates(conn, dev, reported):
+def settle_agent_updates(conn, dev, reported, failure=""):
     """« Mettre à jour l'agent » demandé depuis la fiche d'un poste. Un agent se met à jour seul dès qu'il lit la
     version du serveur dans la réponse à son contact : la demande n'est donc pas une commande pour lui (un agent ancien
     la dirait « non prise en charge »), loco la suit ici. Au contact du poste elle passe « en cours », et elle est
-    soldée quand l'agent annonce la version du serveur."""
+    soldée quand l'agent annonce la version du serveur.
+
+    « failure » : l'agent (2.212.0 et plus) dit que sa dernière mise à jour n'a pas abouti, avec ce que msiexec en a
+    écrit. On ne lui fait plus attendre une mise à jour qui échoue, et la demande en cours n'attend pas son délai."""
+    done = version_key(reported) >= version_key(config.VERSION)
+    if done:
+        _AGENT_UPDATE_FAILED.pop(dev["id"], None)
+    elif failure:
+        _AGENT_UPDATE_FAILED[dev["id"]] = config.VERSION
     for c in conn.execute("SELECT id, state, params FROM device_commands WHERE device_id=? AND action='agent-update' "
                           "AND state IN ('queued', 'running')", (dev["id"],)).fetchall():
         before = json.loads(c["params"] or "{}").get("from") or ""
-        if version_key(reported) >= version_key(config.VERSION):
+        if done:
             conn.execute("UPDATE device_commands SET state='success', finished_at=?, output=?, exit_code=0 WHERE id=?",
                          (_now(), f"Agent mis à jour : {before} → {reported}." if before and before != reported else f"Agent à jour ({reported}).", c["id"]))
+        elif failure:
+            hint = AGENT_UPDATE_HINTS.get(dev["os_family"], "")
+            conn.execute("UPDATE device_commands SET state='failed', finished_at=?, output=? WHERE id=?",
+                         (_now(), f"L'agent n'a pas pu installer la version {config.VERSION} : {failure} {hint}".strip(), c["id"]))
         elif c["state"] == "queued":
             conn.execute("UPDATE device_commands SET state='running', sent_at=?, params=? WHERE id=?",
                          (_now(), json.dumps({"from": reported}, sort_keys=True), c["id"]))
@@ -1126,7 +1167,8 @@ def agent_checkin():
     if ident["net_info"] is not None:   # agents 2.134.0 et plus : cartes et réseaux, pour le réveil à distance
         conn.execute("UPDATE devices SET net_info=? WHERE id=?", (ident["net_info"], dev["id"]))
     wake.arrived(conn, dev["id"])
-    settle_agent_updates(conn, dev, ident["agent_version"])
+    # agents 2.212.0 et plus : « agent_update » dit pourquoi la dernière mise à jour de l'agent n'a pas abouti.
+    settle_agent_updates(conn, dev, ident["agent_version"], _text(data.get("agent_update"), 300))
     if "servers" in data:           # agents 2.9.0 et plus : adresses du serveur qu'ils connaissent
         conn.execute("UPDATE devices SET servers=? WHERE id=?", (addresses.reported(data["servers"]), dev["id"]))
     reported_trust = data.get("trust") if isinstance(data.get("trust"), str) else None
@@ -1199,6 +1241,8 @@ def agent_checkin():
             continue
         if c["action"] == "update" and version_key(dev["agent_version"]) < update_blocks.AGENT_VERSION and update_blocks.for_device(conn, dev):
             continue                # agent trop ancien pour respecter un blocage : il se met à jour seul, la commande l'attend
+        if c["action"] in ("update", "os-upgrade") and agent_update_waits(dev):
+            continue                # l'agent se met à jour à ce contact même : la mise à jour du poste l'attend
         payload = _payload(dev, c)
         if payload is WAIT:
             continue

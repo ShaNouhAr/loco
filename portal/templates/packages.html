@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_nav_icons.html" import titled %}
-{% from "_macros.html" import cmd, service, cache_panel %}
+{% from "_macros.html" import cmd, service, cache_panel with context %}
 {% block title %}{{ _("Paquets Linux") }}{% endblock %}
 {% block content %}
 {% set apt = family == 'apt' %}

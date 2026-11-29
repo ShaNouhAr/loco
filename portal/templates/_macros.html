@@ -42,7 +42,9 @@
 </details>
 {%- endmacro %}
 
-{# Contenu d'un cache (Windows Update, APT, RPM…) : liste remplie en direct par app.js, purge au cas par cas ou en entier. #}
+{# Contenu d'un cache (Windows Update, APT, RPM…) : liste remplie en direct par app.js, purge au cas par cas ou en entier.
+   `csrf` vient du contexte de la page : à importer « with context », sinon la purge partirait sans jeton (400).
+   tests/test_templates.py le vérifie pour toutes les macros d'ici. #}
 {% macro cache_panel(area, title, can_purge, note='') -%}
 <section class="panel cache-panel" data-cache="{{ area }}" data-csrf="{{ csrf }}"{% if can_purge %} data-can-purge="1"{% endif %}>
   <div class="panel-h">
@@ -58,7 +60,8 @@
     {% if note %}<p class="hint cache-note">{{ note }}</p>{% endif %}
     <div class="cache-bar" data-cache-bar hidden>
       <input type="search" class="search-sm" data-cache-filter placeholder="{{ _('Filtrer les fichiers') }}" aria-label="{{ _('Filtrer les fichiers en cache') }}">
-      {% if can_purge %}<button type="button" class="btn sm ghost danger" data-cache-clear>{{ _("Vider le cache") }}</button>{% endif %}
+      {% if can_purge %}<button type="button" class="btn sm ghost" data-cache-incomplete hidden></button>
+      <button type="button" class="btn sm ghost danger" data-cache-clear>{{ _("Vider le cache") }}</button>{% endif %}
     </div>
     <div class="table-wrap">
       <table class="cache-table">

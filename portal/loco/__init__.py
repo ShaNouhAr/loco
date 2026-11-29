@@ -8,7 +8,7 @@ import os
 import secrets
 import sys
 
-from flask import Flask, abort, g, request, session
+from flask import Flask, abort, g, jsonify, request, session
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from . import config
@@ -92,6 +92,9 @@ def csrf_protect():
         else:
             token = request.form.get("csrf", "")
         if not hmac.compare_digest(token, session["csrf"]):
+            # Demande en arrière-plan : la raison part en JSON, pour que la page la montre au lieu d'un échec muet.
+            if request.headers.get("X-Requested-With") == "fetch":
+                return jsonify(error=_('Jeton CSRF invalide, rechargez la page.')), 400
             abort(400, _('Jeton CSRF invalide, rechargez la page.'))
 
 

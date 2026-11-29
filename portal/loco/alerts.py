@@ -52,6 +52,8 @@ RULES = {
                          "fleet", "warning", ("count", 1, 1, 1000, lambda: _("postes")), 21600, True),
     "rollout_paused":   (lambda: _("Déploiement par vagues en pause"), lambda: _("Une vague a échoué : les suivantes attendent une décision."),
                          "fleet", "warning", None, 21600, True),
+    "agent_outdated":   (lambda: _("Agents en retard"),          lambda: _("Des postes en contact avec loco gardent un agent plus ancien que le serveur : leur mise à jour n'aboutit pas."),
+                         "fleet", "warning", ("hours", 24, 1, 720, lambda: _("heures")), 86400, True),
     "device_disk_high": (lambda: _("Disque d'un poste presque plein"), lambda: _("Un disque d'un poste du parc dépasse le seuil d'occupation."),
                          "fleet", "warning", ("percent", 90, 50, 99, lambda: "%"), 21600, True),
     "device_memory_high": (lambda: _("Mémoire d'un poste saturée"), lambda: _("La mémoire d'un poste dépasse le seuil en moyenne sur 15 minutes."),
@@ -213,6 +215,21 @@ def evaluate(conn, cfg=None, devices=""):
         if n >= _threshold(cfg, "devices_offline"):
             add("devices_offline", n_("%(num)s poste sans contact depuis plus de %(m)s min.", "%(num)s postes sans contact depuis plus de %(m)s min.",
                                      n, m=ONLINE_SECONDS // 60))
+
+    if fleet_on and _rule_on(cfg, "agent_outdated"):
+        # Un agent se met à jour seul au premier contact : s'il reste en retard des heures alors que le poste parle
+        # à loco, c'est que son installation échoue (voir la fiche du poste). Un poste éteint, lui, ne compte pas.
+        from .fleet import ONLINE_SECONDS, version_key
+        seen = (datetime.datetime.now() - datetime.timedelta(seconds=ONLINE_SECONDS)).strftime("%Y-%m-%d %H:%M:%S")
+        late = (datetime.datetime.now() - datetime.timedelta(hours=_threshold(cfg, "agent_outdated"))).strftime("%Y-%m-%d %H:%M:%S")
+        behind = [row["hostname"] for row in
+                  conn.execute("SELECT hostname, agent_version FROM devices WHERE state != 'removed' AND agent_version != '' "
+                               "AND last_seen >= ? AND enrolled_at <= ?" + devices + " ORDER BY hostname", (seen, late)).fetchall()
+                  if version_key(row["agent_version"]) < version_key(config.VERSION)]
+        if behind:
+            add("agent_outdated", n_("%(num)s poste garde un agent plus ancien que loco %(v)s : %(list)s.",
+                                     "%(num)s postes gardent un agent plus ancien que loco %(v)s : %(list)s.",
+                                     len(behind), v=config.VERSION, list=", ".join(behind[:10])))
 
     if fleet_on and not devices and _rule_on(cfg, "rollout_paused"):     # la vue d'ensemble filtre elle-même selon le parc du compte
         for row in conn.execute("SELECT title,waves FROM deployments WHERE waves LIKE '%\"paused\"%' AND state='queued' AND cancel_requested=0").fetchall():

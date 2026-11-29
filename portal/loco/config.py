@@ -3,7 +3,7 @@
 import os
 import re
 
-VERSION = "2.211.4"
+VERSION = "2.212.0"
 
 DATA = os.environ.get("LOCO_DATA", "/srv/loco")
 STATE = os.environ.get("LOCO_STATE", "/var/lib/loco")
@@ -99,6 +99,23 @@ RPM_UPSTREAMS = {
 }
 
 DEFAULT_WU_DOMAINS = ["windowsupdate.com", "dl.delivery.mp.microsoft.com"]
+# Dossier des morceaux de configuration de squid écrits par le portail (destinations relayées).
+SQUID_DIR = os.path.join(STATE, "squid")
+# Portée du proxy poussé aux postes : « wu » (seul Windows Update est relayé, par défaut), « all » (tout le trafic,
+# comme avant la 2.212.0) ou « off » (aucun proxy sur les postes).
+WU_PROXY_MODES = ("wu", "all", "off")
+# Services dont Windows Update a besoin EN PLUS des domaines du cache : recherche des mises à jour, distribution,
+# révocation des certificats. Relayés par le proxy, jamais mis en cache (HTTPS, ou contenu non immuable).
+# Liste fermée : ce qui n'est pas là passe en direct du poste (ou reçoit un refus du proxy, en mode « wu »).
+WU_PROXY_SERVICES = [
+    "update.microsoft.com",             # sls, fe2cr, fe3cr : quelles mises à jour installer
+    "delivery.mp.microsoft.com",        # contenu des mises à jour (aussi dans le cache)
+    "do.dsp.mp.microsoft.com",          # Delivery Optimization : choix des sources
+    "download.microsoft.com",           # fichiers servis hors CDN Windows Update (Defender, redistribuables)
+    "go.microsoft.com",                 # redirections officielles vers les fichiers ci-dessus
+    "crl.microsoft.com",                # listes de révocation
+    "oneocsp.microsoft.com",            # état des certificats (OCSP)
+]
 
 # Arguments silencieux proposés par défaut selon le type de fichier.
 DEFAULT_ARGS = {"msi": "/qn /norestart", "msu": "/quiet /norestart", "exe": "", "ps1": "", "file": ""}

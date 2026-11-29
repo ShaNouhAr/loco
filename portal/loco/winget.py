@@ -203,9 +203,11 @@ def refresh_index(force=False):
 _REFRESHING = threading.Event()
 # Tenus à jour par Windows, le Store ou leur propre service, et que winget ne met pas à jour au compte SYSTEM (paquets
 # MSIX du Store, composants d'Edge, applications installées pour chaque utilisateur) : jamais proposés.
-SELF_MANAGED = re.compile(r"^Microsoft\.(AppInstaller|DesktopAppInstaller|Edge|EdgeWebView2Runtime|EdgeWebView2|Teams|"
+# Veeam Agent est dans le lot : son installeur refuse la mise à niveau tant que son service tourne (code 1002) et il
+# se met à jour depuis sa propre console. Le reproposer ne ferait qu'échouer à chaque mise à jour du poste.
+SELF_MANAGED = re.compile(r"^(?:Microsoft\.(?:AppInstaller|DesktopAppInstaller|Edge|EdgeWebView2Runtime|EdgeWebView2|Teams|"
                           r"Teams\.Free|OneDrive|WindowsTerminal|UI\.Xaml\..+|VCLibs\..+|NET\.Native\..+|"
-                          r"WindowsAppRuntime\..+)$", re.I)
+                          r"WindowsAppRuntime\..+)|Veeam\.VeeamAgent)$", re.I)
 
 
 def refresh_later():

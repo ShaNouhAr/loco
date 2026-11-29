@@ -130,7 +130,7 @@ Con Docker, los mismos comandos pasan por el contenedor: `docker compose exec lo
 | nginx: interfaz y archivos de los equipos (HTTPS) | `/etc/nginx/sites-available/loco-portal.conf` | 8443 |
 | nginx: arranque HTTP (opcional) | mismo archivo | 8088 |
 | nginx: caché de Windows Update, relé HTTPS (SNI) | `loco-wucache.conf`, `modules-enabled/99-loco-stream.conf` | 80, 443 |
-| squid: proxy-caché de Windows Update (sin DNS) | `/etc/squid/squid.conf`, caché `/srv/loco/wuproxy` | 3128 |
+| squid: proxy-caché de Windows Update (sin DNS) | `/etc/squid/squid.conf` y `loco-destinations.conf` (lo que retransmite el proxy), caché `/srv/loco/wuproxy` | 3128 |
 | apt-cacher-ng | `/var/cache/apt-cacher-ng` | 3142 |
 | Datos: repositorios, catálogo, cachés | `/srv/loco` | — |
 | Base de datos, clave GPG, estadísticas | `/var/lib/loco` | — |

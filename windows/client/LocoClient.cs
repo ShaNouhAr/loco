@@ -1189,6 +1189,115 @@ namespace Loco
         [DllImport("kernel32.dll", SetLastError = true)]
         static extern bool CloseHandle(IntPtr handle);
 
+        // Arrêter un installeur qui ne finit pas, AVEC ce qu'il a lancé : Process.Kill() ne tue que le processus
+        // demandé. winget lance msiexec ; tuer winget seul laisse un msiexec vivant qui garde le verrou de Windows
+        // Installer, et toutes les installations suivantes échouent en 1618. Chaque installeur est donc placé dans
+        // un « job » Windows, qu'on peut arrêter en entier. Pas de JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE : un installeur
+        // qui s'est bien terminé a le droit de laisser un service ou une tâche derrière lui.
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern IntPtr CreateJobObject(IntPtr attributes, string name);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool TerminateJobObject(IntPtr job, uint exitCode);
+
+        sealed class ProcessGroup : IDisposable
+        {
+            IntPtr job = CreateJobObject(IntPtr.Zero, null);
+
+            internal void Add(Process p)
+            {
+                // Windows 8 et suivants acceptent les jobs imbriqués ; si l'ajout échoue, on retombe sur taskkill.
+                if (job != IntPtr.Zero && !AssignProcessToJobObject(job, p.Handle)) { CloseHandle(job); job = IntPtr.Zero; }
+            }
+
+            internal void KillTree(Process p)
+            {
+                if (job != IntPtr.Zero) { TerminateJobObject(job, 1); return; }
+                try { Process.Start(new ProcessStartInfo("taskkill.exe", "/PID " + p.Id + " /T /F") { UseShellExecute = false, CreateNoWindow = true }).WaitForExit(20000); }
+                catch (Exception) { }
+                try { if (!p.HasExited) p.Kill(); } catch (Exception) { }
+            }
+
+            public void Dispose() { if (job != IntPtr.Zero) { CloseHandle(job); job = IntPtr.Zero; } }
+        }
+
+        // Verrou de Windows Installer (une installation MSI à la fois sur le poste). Test officiel : ouvrir le mutex
+        // et tenter de le prendre sans attendre, puis le relâcher aussitôt.
+        const string MsiMutex = @"Global\_MSIExecute";
+
+        static bool MsiLockHeld()
+        {
+            // Le test se fait sur un fil à lui : prendre le verrou appartient au fil qui l'a pris, et s'il n'arrivait
+            // pas à le rendre, la fin de ce fil le libère. L'agent ne peut donc jamais bloquer les installations.
+            bool busy = false;
+            var probe = new Thread(() =>
+            {
+                Mutex m;
+                if (!Mutex.TryOpenExisting(MsiMutex, System.Security.AccessControl.MutexRights.Synchronize, out m))
+                    return;                                       // aucune installation en cours (ou droit refusé)
+                using (m)
+                {
+                    bool taken;
+                    try { taken = m.WaitOne(0); }
+                    catch (AbandonedMutexException) { taken = true; }   // installeur mort sans rendre le verrou
+                    catch (Exception) { return; }
+                    busy = !taken;
+                    if (taken) { try { m.ReleaseMutex(); } catch (Exception) { } }
+                }
+            }) { IsBackground = true, Name = "loco-msi-probe" };
+            probe.Start();
+            return probe.Join(5000) && busy;                      // fil bloqué : on ne retient pas les mises à jour
+        }
+
+        // Qui tient Windows Installer, pour que le rapport le dise au lieu d'un « MSI 1618 » sans suite.
+        static string MsiHolders()
+        {
+            var found = new List<string>();
+            try
+            {
+                using (var search = new ManagementObjectSearcher("SELECT ProcessId, CommandLine, CreationDate FROM Win32_Process WHERE Name = 'msiexec.exe'"))
+                    foreach (ManagementObject p in search.Get())
+                        using (p)
+                        {
+                            string line = Convert.ToString(p["CommandLine"] ?? "");
+                            if (line.IndexOf("/V", StringComparison.OrdinalIgnoreCase) >= 0 && line.Length < 40) continue;   // service msiexec au repos
+                            string age = "";
+                            try
+                            {
+                                DateTime started = ManagementDateTimeConverter.ToDateTime(Convert.ToString(p["CreationDate"]));
+                                age = " " + Lang.T("depuis ", "for ", "desde hace ") + (int)(DateTime.Now - started).TotalMinutes + " min";
+                            }
+                            catch (Exception) { }
+                            if (line.Length > 120) line = line.Substring(0, 120) + "…";
+                            found.Add("msiexec " + p["ProcessId"] + age + " : " + line);
+                        }
+            }
+            catch (Exception) { }
+            return string.Join(" | ", found);
+        }
+
+        // Attend que Windows Installer soit libre. Faux si le verrou tient encore au bout du délai : la série
+        // d'installations s'arrête là, au lieu d'enchaîner des échecs 1618.
+        static bool WaitForMsi(int seconds, List<string> lines)
+        {
+            if (!MsiLockHeld()) return true;
+            bool said = false;
+            for (int waited = 0; waited < seconds; waited += 5)
+            {
+                if (!said)
+                {
+                    said = true;
+                    lines.Add(Lang.T("  Une installation MSI est en cours, attente de Windows Installer.",
+                                     "  An MSI installation is in progress, waiting for Windows Installer.",
+                                     "  Hay una instalación MSI en curso, esperando a Windows Installer."));
+                }
+                Thread.Sleep(5000);
+                if (!MsiLockHeld()) return true;
+            }
+            return false;
+        }
+
         // Dossier d'installation d'un paquet winget : son nom (winget list) retrouvé dans la base des programmes installés.
         static string InstallDir(string wingetId, string winget, string libraries)
         {
@@ -1395,7 +1504,18 @@ namespace Loco
             try
             {
                 string output;
-                int code = RunCapture(winget, "export -o \"" + file + "\" --include-versions --source winget --accept-source-agreements --disable-interactivity", 300, out output, libraries);
+                string export = "export -o \"" + file + "\" --include-versions --source winget --accept-source-agreements --disable-interactivity";
+                int code = RunCapture(winget, export, 300, out output, libraries);
+                if (unchecked((uint)code) == 0x8A15000F)
+                {
+                    // « Data required by the source is missing » : l'index de la source winget du compte SYSTEM est
+                    // abîmé. Sans ça, le relevé repart vide et loco croirait qu'aucun logiciel n'est installé.
+                    Log(Lang.T("source winget abîmée, réinitialisation", "winget source damaged, resetting", "origen de winget dañado, reiniciando"));
+                    string reset;
+                    RunCapture(winget, "source reset --force --disable-interactivity", 180, out reset, libraries);
+                    RunCapture(winget, "source update --disable-interactivity", 300, out reset, libraries);
+                    code = RunCapture(winget, export, 300, out output, libraries);
+                }
                 if (!File.Exists(file)) { note = "winget export : " + WingetMessage(output, code); return list; }
                 var doc = new JavaScriptSerializer { MaxJsonLength = 32 * 1024 * 1024 }.DeserializeObject(File.ReadAllText(file, Encoding.UTF8)) as Dictionary<string, object>;
                 object sources;
@@ -1556,6 +1676,56 @@ namespace Loco
             return "";
         }
 
+        // Installeur qui s'est arrêté en attendant quelqu'un : 1602 (annulé) et 1601 (service occupé par une demande
+        // interactive) viennent de l'installeur, pas de winget, et se lisent dans sa sortie.
+        static readonly Regex InteractiveInstaller = new Regex(@"exit code:?\s*(?:1602|1601)\b", RegexOptions.IgnoreCase);
+
+        // Échecs répétés d'un même logiciel : { identifiant : "version attendue|code|nombre" }. Un logiciel qui échoue
+        // trois fois de suite avec le même code n'a aucune raison de réussir la quatrième : il passe de côté.
+        static readonly string WingetFailPath = Path.Combine(Root, "winget-fails.json");
+
+        static Dictionary<string, string> LoadWingetFails()
+        {
+            var fails = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                var data = File.Exists(WingetFailPath) ? new JavaScriptSerializer().DeserializeObject(File.ReadAllText(WingetFailPath)) as Dictionary<string, object> : null;
+                if (data != null) foreach (var pair in data) fails[pair.Key] = Convert.ToString(pair.Value);
+            }
+            catch (Exception e) { Log("winget-fails.json : " + e.Message); }
+            return fails;
+        }
+
+        static void SaveWingetFails(Dictionary<string, string> fails)
+        {
+            try { SaveJson(WingetFailPath, fails); }
+            catch (Exception e) { Log("winget-fails.json : " + e.Message); }
+        }
+
+        static int RememberFailure(string pid, int code)
+        {
+            var fails = LoadWingetFails();
+            string seen;
+            lastExport.TryGetValue(pid, out seen);
+            string key = (seen ?? "") + "|" + unchecked((uint)code).ToString("X8");
+            string previous;
+            int count = 1;
+            if (fails.TryGetValue(pid, out previous) && previous.StartsWith(key + "|", StringComparison.Ordinal))
+            {
+                int before;
+                if (int.TryParse(previous.Substring(key.Length + 1), out before)) count = before + 1;
+            }
+            fails[pid] = key + "|" + count;
+            SaveWingetFails(fails);
+            return count;
+        }
+
+        static void ForgetFailure(string pid)
+        {
+            var fails = LoadWingetFails();
+            if (fails.Remove(pid)) SaveWingetFails(fails);
+        }
+
         // Met un logiciel de côté avec sa raison : plus remonté par l'inventaire tant que sa version installée ne change
         // pas (même mécanisme que « introuvable/rien d'applicable », étendu aux installeurs retirés et aux faux positifs).
         static void SetAside(string pid, string reason, List<string> lines, Action<string, string> markPkg)
@@ -1567,6 +1737,7 @@ namespace Loco
             string seen;
             skip[pid] = lastExport.TryGetValue(pid, out seen) ? seen : "";
             SaveWingetSkip(skip);
+            ForgetFailure(pid);
             if (markPkg != null) markPkg(pid, "ok");
         }
 
@@ -1713,22 +1884,27 @@ namespace Loco
             }
         }
 
-        static bool MsiBusy(int code)
+        // Windows Installer déjà occupé. Le code de winget ne suffit pas : quand c'est l'installeur lancé par winget
+        // qui renvoie 1618, winget rend « échec de l'installeur » (0x8A150006) et met le vrai code dans sa sortie.
+        static readonly Regex MsiBusyOutput = new Regex(@"exit code:?\s*(?:1618|-2147023278|0x80070652)\b", RegexOptions.IgnoreCase);
+
+        static bool MsiBusy(int code, string output = null)
         {
             uint result = unchecked((uint)code);
-            return result == 1618 || result == 0x80070652 || result == 0x8A150102;
+            if (result == 1618 || result == 0x80070652 || result == 0x8A150102) return true;
+            return output != null && MsiBusyOutput.IsMatch(output);
         }
+
+        // Attente maximale du verrou de Windows Installer, avant chaque logiciel et entre deux tentatives.
+        const int MsiWaitSeconds = 600;
 
         static int RunWingetUpgrade(string winget, string arguments, string libraries, List<string> lines, out string output)
         {
             int code = RunCapture(winget, arguments, InstallerTimeout, out output, libraries);
-            for (int attempt = 0; attempt < 3 && MsiBusy(code); attempt++)
+            // Occupé : on attend que le verrou se libère vraiment (jusqu'à dix minutes) au lieu de réessayer à l'aveugle.
+            for (int attempt = 0; attempt < 3 && MsiBusy(code, output); attempt++)
             {
-                if (attempt == 0)
-                    lines.Add(Lang.T("  Une installation MSI est en cours, nouvelle tentative après attente.",
-                                     "  Another MSI installation is in progress, waiting before retrying.",
-                                     "  Hay otra instalación MSI en curso, se espera antes de reintentar."));
-                Thread.Sleep(15000 * (attempt + 1));
+                if (!WaitForMsi(MsiWaitSeconds, lines)) break;
                 code = RunCapture(winget, arguments, InstallerTimeout, out output, libraries);
             }
             return code;
@@ -1759,6 +1935,19 @@ namespace Loco
             foreach (string pid in ids)
             {
                 rank++;
+                // Windows Installer occupé : on attend qu'il se libère. S'il ne se libère pas, la série s'arrête ici
+                // en disant qui le tient — enchaîner dix installations qui échouent toutes en 1618 n'aide personne.
+                if (!WaitForMsi(MsiWaitSeconds, lines))
+                {
+                    string holders = MsiHolders();
+                    lines.Add(Lang.T("Logiciels : arrêt après ", "Software: stopped after ", "Programas: detenido tras ")
+                        + (rank - 1) + Lang.T(" logiciel(s) — Windows Installer reste occupé", " software item(s) — Windows Installer is still busy", " programa(s) — Windows Installer sigue ocupado")
+                        + (holders == "" ? "" : " (" + holders + ")") + ". "
+                        + Lang.T("Les suivants seront repris à la prochaine mise à jour ; un redémarrage du poste libère le verrou.",
+                                 "The rest will be picked up at the next update; rebooting the machine releases the lock.",
+                                 "El resto se retomará en la próxima actualización; reiniciar el equipo libera el bloqueo."));
+                    return false;
+                }
                 if (progress != null) progress("install", pid, rank, ids.Count, -1);
                 if (markPkg != null) markPkg(pid, "running");
 
@@ -1792,7 +1981,16 @@ namespace Loco
                     SetAside(pid, WingetMessage(output, code), lines, markPkg);
                     continue;
                 }
-                if (!MsiBusy(code) && !(code == 0 || result == 0x8A15010D || result == 0x8A150109 || result == 0x8A15010B))
+                if (result == 0x8A15008E)
+                {
+                    // « Technologie d'installation différente de celle du paquet installé » : winget ne peut pas mettre
+                    // à niveau par-dessus (Audacity passé d'un installeur à un autre). Réessayer n'y changera rien.
+                    SetAside(pid, Lang.T("l'installeur a changé de technologie : à désinstaller puis réinstaller une fois",
+                                         "the installer technology changed: uninstall then reinstall once",
+                                         "el instalador cambió de tecnología: desinstalar y reinstalar una vez"), lines, markPkg);
+                    continue;
+                }
+                if (!MsiBusy(code, output) && !(code == 0 || result == 0x8A15010D || result == 0x8A150109 || result == 0x8A15010B))
                 {
                     // Le logiciel est installé « pour tout le monde » (ALLUSERS=1) mais winget lance l'installeur pour le profil
                     // par défaut : le MSI refuse (1603, « already installed for everyone, pass ALLUSERS=1 to msiexec »). On réessaie
@@ -1800,10 +1998,10 @@ namespace Loco
                     string again;
                     int retry = RunWingetUpgrade(winget, arguments + " --custom ALLUSERS=1", libraries, lines, out again);
                     uint r = unchecked((uint)retry);
-                    if (r == 0 || r == 0x8A15010D || r == 0x8A150109 || r == 0x8A15010B || MsiBusy(retry))
+                    if (r == 0 || r == 0x8A15010D || r == 0x8A150109 || r == 0x8A15010B || MsiBusy(retry, again))
                     { code = retry; output = again; result = r; }
                 }
-                if (!MsiBusy(code) && !(code == 0 || result == 0x8A15010D || result == 0x8A150109 || result == 0x8A15010B))
+                if (!MsiBusy(code, output) && !(code == 0 || result == 0x8A15010D || result == 0x8A150109 || result == 0x8A15010B))
                 {
                     // L'installeur a échoué, le plus souvent parce que le logiciel était ouvert (fichiers verrouillés). On ferme
                     // ses processus SANS confirmation et on réessaie une fois ; l'agent est en SYSTEM, aucune session ouverte requise.
@@ -1858,15 +2056,33 @@ namespace Loco
                         lines.Add(Lang.T("OK : ", "OK: ", "OK: ") + pid + Lang.T(" (redémarrage nécessaire)", " (reboot required)", " (reinicio necesario)"));
                     else
                         lines.Add(Lang.T("OK : ", "OK: ", "OK: ") + pid + (code == 0 ? "" : Lang.T(" (déjà à jour)", " (already up to date)", " (ya actualizado)")));
+                    ForgetFailure(pid);
+                }
+                else if (InteractiveInstaller.IsMatch(output ?? ""))
+                {
+                    // L'installeur s'est arrêté en attendant quelqu'un (1602 : annulé) : au compte SYSTEM, sans session
+                    // interactive, il n'aboutira jamais tout seul. Mis de côté avec la raison, pas réessayé en boucle.
+                    SetAside(pid, Lang.T("l'installeur attend une confirmation : installation manuelle nécessaire",
+                                         "the installer waits for a confirmation: manual installation needed",
+                                         "el instalador espera una confirmación: instalación manual necesaria"), lines, markPkg);
+                    continue;
                 }
                 else
                 {
                     // Le logiciel reste éligible à la prochaine mise à jour, mais celle-ci doit signaler son échec.
-                    ok = false;
-                    string reason = MsiBusy(code)
+                    // Même échec trois fois de suite sur la même version : mis de côté jusqu'au changement de version,
+                    // pour ne pas repasser une demi-heure dessus à chaque mise à jour du poste.
+                    string reason = MsiBusy(code, output)
                         ? Lang.T("Windows Installer est encore occupé (MSI 1618)", "Windows Installer is still busy (MSI 1618)",
                                  "Windows Installer sigue ocupado (MSI 1618)")
                         : WingetMessage(output, code);
+                    if (!MsiBusy(code, output) && RememberFailure(pid, code) >= 3)
+                    {
+                        SetAside(pid, reason + Lang.T(" — en échec trois fois de suite", " — failed three times in a row",
+                                                      " — falló tres veces seguidas"), lines, markPkg);
+                        continue;
+                    }
+                    ok = false;
                     lines.Add(Lang.T("ÉCHEC : ", "FAILED: ", "FALLO: ") + pid + " : " + reason
                         + Lang.T(" (réessayé à la prochaine mise à jour)", " (will be retried at the next update)", " (se reintentará en la próxima actualización)"));
                     if (markPkg != null) markPkg(pid, "failed");
@@ -1881,6 +2097,37 @@ namespace Loco
 
         // Pile de maintenance (servicing stack) d'abord, comme le fait Windows Update : une mise à jour cumulative peut l'exiger.
         static readonly Regex ServicingStack = new Regex("servicing stack|pile de maintenance|pila de servicio", RegexOptions.IgnoreCase);
+
+        // Où regarder quand une mise à jour Windows échoue : le rapport donne la piste, pas seulement « ÉCHEC ».
+        static string UpdateHint(int hresult)
+        {
+            switch (unchecked((uint)hresult))
+            {
+                case 0x800F081F:
+                case 0x800F0831:
+                    return Lang.T("fichiers de Windows manquants ou abîmés sur ce poste : DISM /Online /Cleanup-Image /RestoreHealth puis sfc /scannow, et relancer.",
+                                  "Windows files missing or damaged on this machine: DISM /Online /Cleanup-Image /RestoreHealth then sfc /scannow, then retry.",
+                                  "archivos de Windows ausentes o dañados en este equipo: DISM /Online /Cleanup-Image /RestoreHealth y luego sfc /scannow, y reintentar.");
+                case 0x80073712:
+                    return Lang.T("magasin de composants Windows abîmé : DISM /Online /Cleanup-Image /RestoreHealth, puis relancer.",
+                                  "Windows component store damaged: DISM /Online /Cleanup-Image /RestoreHealth, then retry.",
+                                  "almacén de componentes de Windows dañado: DISM /Online /Cleanup-Image /RestoreHealth, y reintentar.");
+                case 0x80070070:
+                    return Lang.T("plus assez de place sur le disque système.", "not enough space left on the system disk.", "no queda espacio suficiente en el disco del sistema.");
+                case 0x80240034:
+                case 0x8024200D:
+                    return Lang.T("téléchargement incomplet : vider le cache Windows Update de loco (objets incomplets) puis relancer.",
+                                  "incomplete download: clear loco's Windows Update cache (incomplete objects) then retry.",
+                                  "descarga incompleta: vaciar la caché de Windows Update de loco (objetos incompletos) y reintentar.");
+                case 0x80072EFE:
+                case 0x80072EE2:
+                    return Lang.T("liaison coupée pendant le téléchargement : vérifier le proxy WinHTTP et l'accès au cache de loco.",
+                                  "connection dropped during the download: check the WinHTTP proxy and access to loco's cache.",
+                                  "conexión cortada durante la descarga: comprobar el proxy WinHTTP y el acceso a la caché de loco.");
+                default:
+                    return "";
+            }
+        }
 
         // Mises à jour Windows une par une (téléchargement puis installation), toutes ou seulement celles choisies dans
         // loco (identifiants Windows Update) ; l'avancement part au serveur à chaque étape.
@@ -1930,6 +2177,8 @@ namespace Loco
                     if (markPkg != null) markPkg(title, code >= 4 ? "failed" : "ok");
                     int hr = (int)r.HResult;
                     lines.Add("  " + state + (hr != 0 ? string.Format(" (0x{0:X8})", hr) : "") + " : " + title);
+                    string hint = code >= 4 ? UpdateHint(hr) : "";
+                    if (hint != "") lines.Add("  → " + hint);
                     if ((bool)result.RebootRequired) reboot = true;
                 }
                 catch (Exception e)
@@ -2049,13 +2298,15 @@ namespace Loco
             }
             var text = new StringBuilder();
             DataReceivedEventHandler collect = (sender, e) => { if (e.Data != null) lock (text) if (text.Length < OutputLimit * 2) text.AppendLine(e.Data); };
+            using (var group = new ProcessGroup())
             using (var p = new Process { StartInfo = psi })
             {
                 p.OutputDataReceived += collect; p.ErrorDataReceived += collect;
-                p.Start(); p.BeginOutputReadLine(); p.BeginErrorReadLine();
+                p.Start(); group.Add(p); p.BeginOutputReadLine(); p.BeginErrorReadLine();
                 if (!p.WaitForExit(timeoutSeconds * 1000))
                 {
-                    try { p.Kill(); } catch (Exception) { }
+                    // Avec ses enfants : un msiexec laissé derrière garderait le verrou de Windows Installer.
+                    group.KillTree(p);
                     lock (text) output = text + Lang.T("\nArrêté : pas terminé après ", "\nStopped: not finished after ", "\nDetenido: no terminó tras ") + timeoutSeconds + " s.";
                     return -1;
                 }
@@ -2069,11 +2320,13 @@ namespace Loco
         static int RunInstaller(string file, string arguments)
         {
             var psi = new ProcessStartInfo(file, arguments ?? "") { UseShellExecute = false, CreateNoWindow = true };
+            using (var group = new ProcessGroup())
             using (var p = Process.Start(psi))
             {
+                group.Add(p);
                 if (!p.WaitForExit(InstallerTimeout * 1000))
                 {
-                    try { p.Kill(); } catch (Exception) { }
+                    group.KillTree(p);              // avec ses enfants, pour libérer Windows Installer
                     throw new Exception(Lang.T("pas terminé après ", "not finished after ", "no terminó tras ") + InstallerTimeout + Lang.T(" s (options silencieuses à vérifier)", " s (check the silent options)", " s (comprobar las opciones silenciosas)"));
                 }
                 return p.ExitCode;
@@ -2425,25 +2678,71 @@ namespace Loco
         static int unreachable;
         const int UnreachableLimit = 3;
 
-        // Nouvelle version de loco : l'agent installe le MSI servi par le serveur (empreinte vérifiée).
-        static void SelfUpdate(Dictionary<string, object> conf, Dictionary<string, object> answer)
+        // Jeton refusé par le serveur (poste retiré du parc, en attente de réinscription) : le canal des sessions
+        // distantes s'arrête tant que le contact principal n'est pas rétabli, au lieu de rappeler toutes les secondes.
+        internal static volatile bool Rejected;
+
+        // Essais de mise à jour de l'agent pour la version visée : au-delà de trois, les actions reçues ne l'attendent
+        // plus (sinon un MSI qui échoue toujours empêcherait le poste de faire quoi que ce soit).
+        static string selfUpdateTarget = "";
+        static int selfUpdateTries;
+        static readonly string SelfUpdateMarker = Path.Combine(Root, "agent-update.json");
+
+        // Résultat de la dernière mise à jour de l'agent qui n'a pas abouti, à remonter au serveur : visible sur la
+        // fiche du poste au lieu d'un agent qui reste en retard sans explication.
+        static string SelfUpdateFailure()
+        {
+            var marker = ReadJson(SelfUpdateMarker);
+            if (marker == null) return "";
+            string wanted = Str(marker, "version");
+            System.Version target;
+            if (System.Version.TryParse(wanted, out target) && target <= typeof(Agent).Assembly.GetName().Version)
+            {
+                try { File.Delete(SelfUpdateMarker); } catch (Exception) { }      // mise à jour faite
+                return "";
+            }
+            string detail = "";
+            try
+            {
+                // Dernière ligne utile du journal de msiexec : le code d'erreur de l'installation.
+                foreach (string raw in File.ReadAllLines(Path.Combine(Root, "update.log")))
+                    if (raw.IndexOf("Installation success or error status", StringComparison.OrdinalIgnoreCase) >= 0
+                        || raw.IndexOf("Product: loco-client -- Error", StringComparison.OrdinalIgnoreCase) >= 0)
+                        detail = raw.Trim();
+            }
+            catch (Exception) { }
+            if (detail.Length > 200) detail = detail.Substring(0, 200);
+            return wanted + (detail == "" ? Lang.T(" : msiexec n'a rien écrit", ": msiexec wrote nothing", ": msiexec no escribió nada") : " : " + detail);
+        }
+
+        // Nouvelle version de loco : l'agent installe le MSI servi par le serveur (empreinte vérifiée). Vrai si
+        // l'installation vient d'être lancée : les actions reçues attendent le nouvel agent.
+        static bool SelfUpdate(Dictionary<string, object> conf, Dictionary<string, object> answer)
         {
             object msi;
-            if (!answer.TryGetValue("agent_msi", out msi) || !(msi is Dictionary<string, object>)) return;
+            if (!answer.TryGetValue("agent_msi", out msi) || !(msi is Dictionary<string, object>)) return false;
             var info = (Dictionary<string, object>)msi;
             string wanted = Str(info, "version"), sha = Str(info, "sha256").ToLowerInvariant();
             System.Version target;
-            if (!System.Version.TryParse(wanted, out target) || target <= typeof(Agent).Assembly.GetName().Version || sha.Length != 64) return;
+            if (!System.Version.TryParse(wanted, out target) || target <= typeof(Agent).Assembly.GetName().Version || sha.Length != 64) return false;
+            if (wanted != selfUpdateTarget) { selfUpdateTarget = wanted; selfUpdateTries = 0; }
+            if (selfUpdateTries >= 3) return false;
             string path = Path.Combine(Root, "loco-client-" + wanted + ".msi");
             try
             {
+                // Windows Installer occupé : msiexec refuserait (1618). On repasse au contact suivant.
+                if (MsiLockHeld()) { Log(Lang.T("mise à jour de l'agent reportée : Windows Installer est occupé", "agent update postponed: Windows Installer is busy", "actualización del agente aplazada: Windows Installer está ocupado")); return false; }
                 Download(Str(conf, "server") + "/agent/files/loco-client.msi", path);
                 if (Sha256File(path) != sha) { File.Delete(path); throw new Exception(Lang.T("empreinte du MSI incorrecte", "incorrect MSI fingerprint", "huella del MSI incorrecta")); }
                 Log(Lang.T("mise à jour de l'agent : ", "agent update: ", "actualización del agente: ") + Version + " -> " + wanted);
+                selfUpdateTries++;
+                SaveJson(SelfUpdateMarker, new Dictionary<string, object> { { "version", wanted }, { "tries", selfUpdateTries } });
                 // Journal écrit ligne à ligne (« ! ») : lisible même après une coupure en pleine mise à jour.
                 Detached("msiexec.exe", "/i \"" + path + "\" /qn /norestart /l*v! \"" + Path.Combine(Root, "update.log") + "\"");
+                return true;
             }
             catch (Exception e) { Log(Lang.T("mise à jour de l'agent impossible : ", "agent update failed: ", "no se pudo actualizar el agente: ") + e.Message); }
+            return false;
         }
 
         static void Restart(string reason)
@@ -2480,6 +2779,8 @@ namespace Loco
                 // contact suivant (runLock). Le serveur sait ainsi qu'une action notée « transmise » n'a jamais démarré
                 // (réponse perdue, service ou poste arrêté avant de la lire) et la transmet de nouveau.
                 data["holding"] = new ArrayList();
+                string selfUpdateFailed = SelfUpdateFailure();
+                if (selfUpdateFailed != "") data["agent_update"] = selfUpdateFailed;   // serveurs 2.212.0 et plus
                 if (rescan || firstRun || now - lastScan > scanHours * 3600)
                 {
                     data["inventory"] = Inventory();
@@ -2493,6 +2794,7 @@ namespace Loco
                     if (firstRun) ClearInstallerKey();
                     firstRun = false;
                     unreachable = 0;
+                    Rejected = false;
                     PublishIndicator(answer);
                 }
                 catch (LocoHttpException e)
@@ -2500,6 +2802,9 @@ namespace Loco
                     DesktopIndicator.Unavailable(Lang.T("Contact avec loco refusé", "Contact with loco refused", "Contacto con loco rechazado"));
                     if (e.Status == 401)
                     {
+                        // Le canal des sessions distantes s'arrête tant que le contact principal n'est pas rétabli :
+                        // sinon il rappellerait le serveur toutes les quelques secondes pour se faire refuser.
+                        Rejected = true;
                         // Un MSI d'enrôlement peut avoir été installé sur un service encore présent.
                         // Seule une clé locale fournie par l'installateur autorise ce nouvel enrôlement.
                         if (Setting("Key", true) != "")
@@ -2534,6 +2839,14 @@ namespace Loco
                 }
                 if (answer.TryGetValue("interval", out v)) Interval = Math.Max(30, Convert.ToInt32(v));
                 if (answer.TryGetValue("scan_hours", out v)) scanHours = Math.Max(1, Convert.ToInt32(v));
+                // L'agent se met à jour AVANT d'exécuter ce qu'il a reçu : un poste rallumé après une mise à jour de
+                // loco ne doit pas rejouer une action en attente avec l'ancien code (et ses défauts déjà corrigés).
+                // Le reste de la réponse sera appliqué par le nouvel agent, au contact suivant.
+                if (SelfUpdate(conf, answer))
+                {
+                    SaveState(lastScan, scanHours, rescan);
+                    return true;
+                }
                 if (ApplyUpdateBlocks(answer)) rescan = true;
                 try { ForwardLogs(conf, answer, stopping); }
                 catch (Exception e) when (!(e is OutOfMemoryException))     // serveur syslog absent (503), journal illisible : au prochain contact
@@ -2638,6 +2951,13 @@ namespace Loco
                         object software, softwareFallback;
                         cmd.TryGetValue("software", out software);
                         cmd.TryGetValue("software_fallback", out softwareFallback);
+                        // Redémarrage déjà en attente (mises à jour Windows qui viennent de s'installer) : certains
+                        // installeurs refusent de poser leurs fichiers avant. On le dit, plutôt que de laisser croire
+                        // à un échec du logiciel lui-même.
+                        if (action == "update" && software != null && RebootRequired())
+                            lines.Add(Lang.T("Un redémarrage est en attente : des installeurs de logiciels peuvent échouer tant qu'il n'a pas eu lieu.",
+                                             "A reboot is pending: some software installers may fail until it has happened.",
+                                             "Hay un reinicio pendiente: algunos instaladores pueden fallar hasta que se realice."));
                         if (action == "update" && !UpgradeSoftware(software, softwareFallback as Dictionary<string, object>, lines, progress, markPkg)) ok = false;
                         var inv = Inventory();
                         lastScan = now;
@@ -2731,7 +3051,6 @@ namespace Loco
                 ApplyWuProxy(answer);
                 ApplyWindowsUpdatePolicy(answer);
                 ApplyWake(answer);
-                SelfUpdate(conf, answer);
                 return true;
             }
             finally { Monitor.Exit(runLock); }

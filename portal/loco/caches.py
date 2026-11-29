@@ -48,6 +48,7 @@ def cache_state():
         data = caches.get(area) or {"present": False}
         out[area] = {"present": bool(data.get("present")), "bytes": data.get("bytes", 0),
                      "count": data.get("count", 0), "shown": data.get("shown", 0),
+                     "incomplete": data.get("incomplete", 0),
                      "scanned": data.get("scanned", ""), "entries": data.get("entries", []),
                      "can_purge": can(purge_perm)}
         if rescan and data.get("present"):
@@ -69,12 +70,16 @@ def cache_purge():
         abort(400)
     require(AREAS[area][1])
     everything = request.form.get("all") == "1"
+    # Objets dont le cache n'a qu'une partie des tranches : ils cassent le téléchargement du poste qui les reprend.
+    incomplete = request.form.get("incomplete") == "1"
     entry_id = request.form.get("id", "")
     try:
-        agent.cache_request("purge", area, entry_id=entry_id, everything=everything, user=_user())
-    except ValueError:
-        abort(400)
-    audit(f"cache.purge.{area}", "tout le cache" if everything else entry_id)
+        agent.cache_request("purge", area, entry_id=entry_id, everything=everything,
+                            incomplete=incomplete, user=_user())
+    except ValueError as e:
+        return jsonify(error=str(e)), 400
+    audit(f"cache.purge.{area}", "tout le cache" if everything else
+          "objets incomplets" if incomplete else entry_id)
     return jsonify(ok=True)
 
 

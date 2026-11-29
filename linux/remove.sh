@@ -56,20 +56,21 @@ if [ "$ID" = alpine ]; then
     . "$PREFIX/lib/alpine.sh"
     alpine_remove
 fi
-systemctl disable --now loco-portal loco-stats.timer loco-nginx.path loco-backup.timer loco-agent \
+systemctl disable --now loco-portal loco-stats.timer loco-nginx.path loco-squid.path loco-backup.timer loco-agent \
     >/dev/null 2>&1 || true
 rm -rf /var/lib/loco-agent
 rm -f /etc/systemd/system/loco-agent.service /usr/local/sbin/loco-update \
       /etc/systemd/system/loco-portal.service /etc/systemd/system/loco-stats.service \
       /etc/systemd/system/loco-stats.timer /etc/systemd/system/loco-nginx.service \
       /etc/systemd/system/loco-nginx.path /etc/systemd/system/loco-backup.service \
+      /etc/systemd/system/loco-squid.service /etc/systemd/system/loco-squid.path \
       /etc/systemd/system/loco-backup.timer
 rm -rf /etc/systemd/system/apt-cacher-ng.service.d/loco.conf
 rmdir /etc/systemd/system/apt-cacher-ng.service.d 2>/dev/null || true
 # Proxy-cache Windows Update : on arrête Squid et on retire la configuration loco (le paquet est retiré plus bas).
 if command -v squid >/dev/null 2>&1; then systemctl disable --now squid >/dev/null 2>&1 || true; fi
-rm -f /etc/squid/squid.conf
-rm -f /etc/apt-cacher-ng/zz-loco.conf /usr/local/sbin/loco-user /usr/local/sbin/loco-fleet /usr/local/sbin/loco-config /usr/local/sbin/loco-backup /usr/local/sbin/loco-apt
+rm -f /etc/squid/squid.conf /etc/squid/loco-destinations.conf
+rm -f /etc/apt-cacher-ng/zz-loco.conf /usr/local/sbin/loco-user /usr/local/sbin/loco-fleet /usr/local/sbin/loco-config /usr/local/sbin/loco-backup /usr/local/sbin/loco-apt /usr/local/sbin/loco-squid
 for f in /etc/hosts.allow /etc/hosts.deny; do
     if [ -f "$f" ]; then sed -i '/# loco$/d' "$f"; fi
 done

@@ -2846,7 +2846,8 @@ CACHE_NAMES = ("wu", "rpm", "flatpak", "apt")
 CACHE_MAX_ENTRIES = 300        # objets listés par cache (les plus récents)
 CACHE_MAX_HEADERS = 8000       # en-têtes nginx lus par analyse (borne le coût d'un gros cache)
 _CACHE_ID_RE = re.compile(r"[0-9a-f]{16}")
-_SLICE_RE = re.compile(rb"[ /]?bytes=\d+-\d*\Z")       # suffixe de tranche nginx (WU) à fusionner
+_SLICE_RE = re.compile(rb"[ /]?bytes=(\d+)-\d*\Z")     # suffixe de tranche nginx (WU) à fusionner
+SLICE_BYTES = 1024 * 1024                              # « slice 1m » de la configuration nginx du cache WU
 
 
 def _cache_dir(name):
@@ -2923,10 +2924,17 @@ def _scan_nginx(root):
         o = objs.get(eid)
         if o is None:
             name, context = _entry_name(logical)
-            o = objs[eid] = {"id": eid, "name": name, "context": context, "bytes": 0, "parts": 0, "at": 0}
+            o = objs[eid] = {"id": eid, "name": name, "context": context, "bytes": 0, "parts": 0, "at": 0, "last": -1}
         o["bytes"] += size
         o["parts"] += 1
         o["at"] = max(o["at"], mtime)
+        # Tranche la plus éloignée du début : un objet dont il manque des tranches est inutilisable tel quel
+        # (le poste repart chez Microsoft pour les tranches manquantes, avec une adresse signée souvent périmée).
+        slice_at = _SLICE_RE.search(key)
+        if slice_at:
+            o["last"] = max(o["last"], int(slice_at.group(1)) // SLICE_BYTES)
+    for o in objs.values():
+        o["holes"] = max(0, o.pop("last") + 1 - o["parts"])
     return total, count, objs
 
 
@@ -2980,6 +2988,7 @@ def _cache_state(name):
         o["kind"] = _entry_kind(name, o["name"], o["context"])
         o["at"] = _cache_iso(o["at"])
     return {"present": True, "bytes": total, "count": count, "shown": len(entries),
+            "incomplete": sum(1 for o in objs.values() if o.get("holes")),
             "scanned": _now(), "entries": entries}
 
 
@@ -3008,14 +3017,23 @@ def _unlink_size(path):
     return size
 
 
-def purge_cache(name, entry_id=None, everything=False):
-    """Supprime un objet (toutes ses tranches) ou vide le cache. Retourne les octets libérés."""
+def purge_cache(name, entry_id=None, everything=False, incomplete=False):
+    """Supprime un objet (toutes ses tranches), les objets à trous, ou vide le cache. Retourne les octets libérés."""
     if name not in CACHE_NAMES:
         return 0
     root = _cache_dir(name)
     if not os.path.isdir(root):
         return 0
     freed = 0
+    if incomplete:
+        if _cache_kind(name) != "nginx":
+            return 0
+        bad = {eid for eid, o in _scan_nginx(root)[2].items() if o.get("holes")}
+        for path in _cache_walk(root):
+            key = _nginx_key(path)
+            if key and _entry_id(_logical(key)) in bad:
+                freed += _unlink_size(path)
+        return freed
     if everything:
         for path in _cache_walk(root):
             freed += _unlink_size(path)
@@ -3075,7 +3093,7 @@ def cache_worker():
                 continue
             try:
                 if op == "purge" and cache:
-                    purge_cache(cache, req.get("id"), bool(req.get("all")))
+                    purge_cache(cache, req.get("id"), bool(req.get("all")), bool(req.get("incomplete")))
                     write_cache_index([cache])
                 elif op == "scan":
                     write_cache_index([cache] if cache else None)
@@ -3084,9 +3102,167 @@ def cache_worker():
         time.sleep(1.5)
 
 
+# -------- cache Windows Update : objets complétés avant l'expiration de l'adresse, refus du proxy
+
+WU_NGINX_LOG = "/var/log/nginx/loco-wu.log"
+WU_PROXY_LOG = "/var/log/squid/loco-wu.log"
+WU_STATE = os.path.join(AGENT_DIR, "wu.json")          # publié (0644) : préchargements et refus du proxy
+# Fichiers servis par adresse signée (P1 = expiration), que le cache ne garde qu'en partie : les postes en
+# demandent des morceaux (Delivery Optimization) ou s'arrêtent en route.
+WU_SIGNED_RE = re.compile(r"^/filestreamingservice/files/[0-9a-f-]{36}")
+WU_LOG_RE = re.compile(r'^(\S+) \[[^\]]*\] "GET (\S+)[^"]*" (\d{3}) \d+ (\S+) "([^"]*)"$')
+WU_WARM_PER_PASS = 4                                   # objets complétés par passe (une toutes les 30 s)
+WU_WARM_MIN_LEFT = 600                                 # secondes de validité restantes exigées de l'adresse signée
+WU_WARM_MAX_BYTES = 12 * 1024 * 1024 * 1024            # garde-fou par objet
+WU_WARM_KEEP = 7 * 86400                               # un objet déjà complété n'est pas redemandé pendant ce temps
+WU_WARM_RETRY = 3600                                   # un objet qu'on n'a pas pu compléter : nouvel essai dans l'heure
+WU_DENIED_KEEP = 24 * 3600                             # refus du proxy gardés pour la page Windows Update
+WU_DENIED_MAX = 60                                     # couples poste / domaine publiés
+WU_LOCAL = "http://127.0.0.1"                          # le cache nginx, en local (jamais Microsoft en direct)
+
+
+def _tail_lines(path, mark):
+    """Nouvelles lignes d'un journal depuis le dernier passage, en suivant les rotations ; (lignes, repère).
+
+    Un nouveau fichier (rotation) se voit à son numéro d'inœud, un fichier vidé sur place (logrotate copytruncate)
+    à son début qui change : dans les deux cas on repart du commencement plutôt que de lire au milieu d'une ligne.
+    """
+    try:
+        st = os.stat(path)
+        key = f"{st.st_dev}:{st.st_ino}"
+        same = mark.get("key") == key
+        with open(path, "rb") as f:
+            head = f.read(64)
+            offset = mark.get("offset", 0) if same else 0
+            seen = bytes.fromhex(mark.get("head", "")) if same else b""
+            if offset > st.st_size or (seen and not (head.startswith(seen) or seen.startswith(head))):
+                offset = 0
+            after = {"key": key, "offset": offset, "head": head.hex()}
+            if offset >= st.st_size:
+                return [], dict(after, offset=st.st_size)
+            f.seek(offset)
+            raw = f.read(8 * 1024 * 1024)
+    except (OSError, ValueError):
+        return [], mark
+    end = raw.rfind(b"\n")
+    if end < 0:
+        return [], after
+    return raw[:end].decode("utf-8", "replace").splitlines(), dict(after, offset=offset + end + 1)
+
+
+def _wu_expiry(query):
+    """Instant d'expiration (P1) d'une adresse signée Microsoft, ou None si elle n'en a pas."""
+    try:
+        value = urllib.parse.parse_qs(query).get("P1", [""])[0]
+        return int(value) if value.isdigit() else None
+    except ValueError:
+        return None
+
+
+def _wu_to_warm(lines, warmed, now):
+    """Objets à compléter, d'après le journal du cache : { chemin : (hôte, adresse signée la plus récente) }.
+
+    On ne retient qu'un fichier servi par adresse signée, pris sur Internet (pas déjà servi du cache), dont la
+    signature est encore valable un moment, et qu'on n'a pas déjà complété.
+    """
+    wanted = {}
+    for line in lines:
+        m = WU_LOG_RE.match(line)
+        if not m or m.group(3) not in ("200", "206") or m.group(4) == "HIT":
+            continue
+        path, _, query = m.group(2).partition("?")
+        expiry = _wu_expiry(query)
+        if not WU_SIGNED_RE.match(path) or not expiry or expiry - now < WU_WARM_MIN_LEFT:
+            continue
+        if now - warmed.get(path, 0) < WU_WARM_KEEP:
+            continue
+        wanted[path] = (m.group(5), m.group(2))
+    return wanted
+
+
+def _wu_warm(host, target, done):
+    """Demande l'objet entier au cache local : nginx va chercher toutes ses tranches et les garde.
+    La réponse est lue puis jetée — c'est le cache qu'on remplit, pas l'agent."""
+    request = urllib.request.Request(WU_LOCAL + target, headers={
+        "Host": host, "User-Agent": "loco-agent (cache Windows Update)", "Accept": "*/*", "Connection": "close"})
+    read = 0
+    with urllib.request.urlopen(request, timeout=60) as resp:
+        if resp.status not in (200, 206):
+            raise OSError(f"HTTP {resp.status}")
+        while read < WU_WARM_MAX_BYTES:
+            chunk = resp.read(1024 * 1024)
+            if not chunk:
+                break
+            read += len(chunk)
+    done["bytes"] = read
+    return read
+
+
+def _wu_denials(lines, denied):
+    """Refus du proxy (TCP_DENIED) agrégés par poste et par domaine : quel logiciel essayait de sortir par loco."""
+    for line in lines:
+        parts = line.split()
+        if len(parts) < 7 or not parts[3].startswith("TCP_DENIED"):
+            continue
+        host = urllib.parse.urlsplit(parts[6] if "//" in parts[6] else "//" + parts[6]).hostname or ""
+        if not host:
+            continue
+        row = denied.setdefault(f"{parts[2]} {host}", {"client": parts[2], "host": host, "count": 0, "at": 0})
+        row["count"] += 1
+        try:
+            row["at"] = max(row["at"], int(float(parts[0])))
+        except ValueError:
+            pass
+
+
+def wu_worker():
+    """Fil dédié de l'agent, pour le cache Windows Update :
+
+    — complète les objets dont le cache n'a qu'une partie, tant que leur adresse signée est valable. Sans ça, un
+      poste qui revient plus tard avec une adresse périmée reçoit les tranches en cache puis un 403 de Microsoft
+      sur la première tranche manquante, et son téléchargement casse en plein milieu ;
+    — publie les refus du proxy, pour savoir ce que les postes essayaient de faire passer par loco.
+    """
+    state = _read_json(WU_STATE)
+    warmed = state.get("warmed") if isinstance(state.get("warmed"), dict) else {}
+    denied = {}
+    marks = {}
+    while True:
+        time.sleep(30)
+        try:
+            now = time.time()
+            lines, marks["nginx"] = _tail_lines(WU_NGINX_LOG, marks.get("nginx", {}))
+            wanted = _wu_to_warm(lines, warmed, now)
+            for path, (host, target) in list(wanted.items())[:WU_WARM_PER_PASS]:
+                done = {}
+                warmed[path] = now                               # tenté : on ne recommence pas en boucle
+                try:
+                    _wu_warm(host, target, done)
+                except Exception as e:                           # objet retiré, adresse expirée en route, cache arrêté
+                    # L'objet est toujours incomplet : nouvel essai dans l'heure (avec l'adresse qu'un poste
+                    # redemandera), pas dans sept jours comme un objet complété.
+                    warmed[path] = now - WU_WARM_KEEP + WU_WARM_RETRY
+                    print(f"cache Windows Update : objet non complété ({e})", file=sys.stderr)
+            warmed = {p: t for p, t in warmed.items() if now - t < WU_WARM_KEEP}
+            if os.path.exists(WU_PROXY_LOG):
+                lines, marks["proxy"] = _tail_lines(WU_PROXY_LOG, marks.get("proxy", {}))
+                _wu_denials(lines, denied)
+                denied = {k: r for k, r in denied.items() if now - r["at"] < WU_DENIED_KEEP}
+            rows = sorted(denied.values(), key=lambda r: (-r["count"], r["host"]))[:WU_DENIED_MAX]
+            _write_json(WU_STATE, {"updated": _now(), "warmed": warmed, "warm_count": len(warmed),
+                                   "denied": rows, "denied_total": sum(r["count"] for r in denied.values())})
+        except Exception as e:                                   # ce fil ne doit jamais arrêter l'agent
+            print(f"cache Windows Update : {e}", file=sys.stderr)
+
+
+def wu_state():
+    """État publié du cache Windows Update, pour le portail (dict éventuellement vide)."""
+    return _read_json(WU_STATE)
+
+
 # -------- côté portail (compte loco) : dépôt de demandes et lecture de l'index
 
-def cache_request(op, cache="", entry_id="", everything=False, user=""):
+def cache_request(op, cache="", entry_id="", everything=False, incomplete=False, user=""):
     """Dépôt d'une demande de cache par le portail ; l'agent la revalide et l'applique."""
     if op not in ("scan", "purge"):
         raise ValueError("opération inconnue")
@@ -3098,6 +3274,8 @@ def cache_request(op, cache="", entry_id="", everything=False, user=""):
             raise ValueError("cache requis")
         if everything:
             payload["all"] = True
+        elif incomplete:
+            payload["incomplete"] = True
         elif _CACHE_ID_RE.fullmatch(str(entry_id)):
             payload["id"] = str(entry_id)
         else:
@@ -3357,6 +3535,7 @@ def agent():
     except OSError as e:
         print(f"shell root indisponible : {e}", file=sys.stderr)
     threading.Thread(target=cache_worker, name="loco-cache", daemon=True).start()
+    threading.Thread(target=wu_worker, name="loco-wu", daemon=True).start()
     threading.Thread(target=ha_worker, name="loco-ha", daemon=True).start()
     threading.Thread(target=samba_worker, name="loco-samba", daemon=True).start()
     code = os.stat(HERE).st_mtime_ns

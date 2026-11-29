@@ -1,8 +1,12 @@
 """Transmission des actions aux agents : rien ne part après un redémarrage, les actions attendent le retour du poste,
 et une action « transmise » que l'agent n'a jamais démarrée repart au lieu d'échouer des heures plus tard."""
 import datetime
+import os
+import shutil
+import tempfile
 import json
 import unittest
+from unittest import mock
 
 from test_fleet import Agent, FleetTest, LINUX, WINDOWS, device
 from loco import config, fleet
@@ -330,6 +334,72 @@ class TestAgentUpdate(DeliveryTest):
         self.assertIn("agent à mettre à jour", self.html(viewer))            # l'état reste visible
         self.assertEqual(viewer.post(f"{self.page}/action", {"action": "agent-update"}, page="/account").status_code, 403)
         self.assertEqual(self.commands(), {})
+
+
+class TestUpdateWaitsForTheAgent(DeliveryTest):
+    """Un poste Windows resté éteint pendant une mise à jour de loco revient avec un agent ancien : la mise à jour
+    qui l'attendait part au contact suivant, quand il s'est mis à jour, pas avec l'ancien code."""
+    OLD = "2.211.0"
+
+    def setUp(self):
+        super().setUp()
+        self.agent = Agent(WINDOWS, "192.168.43.51")
+        self.agent.ident["agent_version"] = self.OLD
+        self.agent.enroll()
+        self.dev = device(self.agent.uid)["id"]
+        fleet._AGENT_UPDATE_HOLD.clear()
+        fleet._AGENT_UPDATE_FAILED.clear()
+        self.addCleanup(fleet._AGENT_UPDATE_HOLD.clear)
+        self.addCleanup(fleet._AGENT_UPDATE_FAILED.clear)
+        work = tempfile.mkdtemp(prefix="lr-msi-")
+        self.addCleanup(shutil.rmtree, work, True)
+        msi = os.path.join(work, "loco-client.msi")
+        with open(msi, "wb") as f:
+            f.write(b"MSI de test")
+        patcher = mock.patch.object(fleet, "agent_msi", return_value=(msi, "f" * 64))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_the_update_waits_one_contact_then_goes_out(self):
+        update = self.queue("update")
+        scan = self.queue("scan")
+        answer = self.checkin()
+        self.assertEqual([c["id"] for c in answer["commands"]], [scan])       # la mise à jour attend, le reste part
+        self.assertEqual(self.commands()[update]["state"], "queued")
+        self.agent.result(scan, "success")
+        self.agent.ident["agent_version"] = config.VERSION                    # l'agent s'est mis à jour
+        self.assertEqual([c["id"] for c in self.checkin()["commands"]], [update])
+
+    def test_it_never_waits_for_ever(self):
+        update = self.queue("update")
+        self.checkin()
+        self.assertEqual(self.commands()[update]["state"], "queued")
+        fleet._AGENT_UPDATE_HOLD[self.dev] -= fleet.AGENT_UPDATE_MINUTES * 60 + 1
+        self.assertEqual([c["id"] for c in self.checkin()["commands"]], [update])
+
+    def test_an_agent_that_cannot_update_itself_says_so_and_stops_holding(self):
+        update = self.queue("update")
+        self.admin.post(f"/fleet/{self.dev}/action", {"action": "agent-update"}, page=f"/fleet/{self.dev}")
+        self.checkin()
+        self.assertEqual(self.commands()[update]["state"], "queued")
+        # agents 2.212.0 et plus : « agent_update » dit ce que msiexec a écrit quand l'installation n'a pas abouti.
+        answer = self.checkin(agent_update="2.212.0 : Installation success or error status: 1618.")
+        self.assertEqual([c["id"] for c in answer["commands"]], [update])     # on n'attend pas une mise à jour qui échoue
+        asked = [c for c in self.commands().values() if c["action"] == "agent-update"][-1]
+        self.assertEqual(asked["state"], "failed")
+        self.assertIn("1618", asked["output"])
+        self.assertIn("update.log", asked["output"])                          # où regarder sur le poste
+
+    def test_a_linux_agent_is_not_held_back(self):
+        linux = Agent(LINUX, "192.168.43.61")
+        linux.ident["agent_version"] = self.OLD
+        linux.enroll()
+        dev = device(linux.uid)["id"]
+        with transaction() as conn:
+            command = conn.execute("INSERT INTO device_commands (device_id, action, params, created_at, created_by) "
+                                   "VALUES (?,'update','{}',?,'admin')", (dev, fleet._now())).lastrowid
+        answer = linux.post("/agent/api/checkin", dict(linux.ident, holding=[]), linux.token).get_json()
+        self.assertEqual([c["id"] for c in answer["commands"]], [command])
 
 
 class TestNothingTwice(DeliveryTest):

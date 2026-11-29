@@ -98,6 +98,16 @@ namespace Loco
                     // Réveil sur sortie : le compagnon écrit une image d'un bloc, la laisser finir d'arriver pour l'envoyer en un seul échange.
                     if (signaled == 1) Thread.Sleep(3);
                     delay = 5000;
+                    // Jeton refusé par le serveur (poste retiré du parc) : rien à échanger tant que le contact
+                    // principal n'est pas rétabli. On ferme les sessions et on attend, sans rappeler sans cesse.
+                    if (Agent.Rejected)
+                    {
+                        foreach (var item in sessions.Values) item.Dispose();
+                        sessions.Clear();
+                        DropChannel();
+                        delay = 60000;
+                        continue;
+                    }
                     try
                     {
                         var payload = new Dictionary<string, object> { { "sessions", sessions.Values.Select(s => s.Payload()).ToArray() } };

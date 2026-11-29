@@ -423,6 +423,7 @@ ln -sf "$PREFIX/bin/loco-apt" /usr/local/sbin/loco-apt
 
 cli() {
     (cd "$PREFIX/portal" && runuser -u loco -- env LOCO_DATA="$DATA" LOCO_STATE="$STATE" LOCO_ETC="$ETC" \
+        LOCO_WU_PROXY="$WU_ENABLED" \
         LOCO_PASSWORD="${LOCO_PASSWORD:-}" LOCO_MUST_CHANGE="${LOCO_MUST_CHANGE:-0}" "$PYTHON" -m loco.cli "$@")
 }
 
@@ -632,7 +633,8 @@ export LRT_SQUID_PROGRAM
 # ---------------------------------------------------------------- nginx
 say "Configuration de nginx" "Configuring nginx" "Configuración de nginx"
 install -d /etc/nginx/snippets /etc/nginx/sites-available /etc/nginx/sites-enabled /etc/nginx/modules-enabled
-{ echo "# loco : réseaux autorisés pour les postes (--allow)."; acl "$ALLOW_LIST"; } > /etc/nginx/snippets/loco-clients.conf
+# Le serveur lui-même est toujours autorisé : le proxy Windows Update (squid) passe par le cache nginx en local.
+{ echo "# loco : réseaux autorisés pour les postes (--allow)."; echo "allow 127.0.0.1;"; echo "allow ::1;"; acl "$ALLOW_LIST"; } > /etc/nginx/snippets/loco-clients.conf
 { echo "# loco : réseaux autorisés pour l'interface (--admin-allow)."; acl "$ADMIN_LIST"; } > /etc/nginx/snippets/loco-admin.conf
 render "$PREFIX/conf/nginx-proxy-snippet.conf" > /etc/nginx/snippets/loco-proxy.conf
 render "$PREFIX/conf/nginx-relay-snippet.conf" > /etc/nginx/snippets/loco-relay.conf
@@ -674,7 +676,14 @@ if [ "$WU_ENABLED" = 1 ] && command -v squid >/dev/null 2>&1; then
     render "$PREFIX/conf/squid-wu.conf" > /etc/squid/squid.conf
     install -d -m 755 -o "$SQUID_USER" -g "$SQUID_USER" /var/log/squid 2>/dev/null || install -d -m 755 /var/log/squid
     install -d -m 755 /run/squid
+    # squid inclut ce fichier : il doit exister avant toute analyse. À une mise à jour, la politique en place est
+    # gardée telle quelle le temps que loco-squid la régénère.
+    [ -f /etc/squid/loco-destinations.conf ] || : > /etc/squid/loco-destinations.conf
     if [ ! -d "$DATA/wuproxy/00" ]; then squid -z -f /etc/squid/squid.conf >/dev/null 2>&1 || true; fi
+    # Destinations relayées : générées depuis le choix du portail (Windows Update seulement, par défaut).
+    ln -sf "$PREFIX/bin/loco-squid" /usr/local/sbin/loco-squid
+    LOCO_STATE="$STATE" "$PREFIX/bin/loco-squid" \
+        || warn "le proxy Windows Update relaie tout le trafic des postes : politique de destinations refusée par squid." "the Windows Update proxy relays all device traffic: destination policy refused by squid." "el proxy de Windows Update retransmite todo el tráfico de los equipos: política de destinos rechazada por squid."
 fi
 if [ "$PLATFORM" = rocky ]; then rocky_nginx; rocky_access; fi
 if [ "$PLATFORM" = alpine ]; then alpine_nginx; fi
@@ -760,6 +769,7 @@ ln -sf "$PREFIX/bin/loco-update" /usr/local/sbin/loco-update
 render "$PREFIX/conf/loco-portal.service" > /etc/systemd/system/loco-portal.service
 cp "$PREFIX/conf/loco-stats.service" "$PREFIX/conf/loco-stats.timer" \
    "$PREFIX/conf/loco-nginx.service" "$PREFIX/conf/loco-nginx.path" \
+   "$PREFIX/conf/loco-squid.service" "$PREFIX/conf/loco-squid.path" \
    "$PREFIX/conf/loco-backup.service" "$PREFIX/conf/loco-backup.timer" /etc/systemd/system/
 # Même interpréteur que le portail (Rocky 8 : le python3 du système, 3.6, est trop ancien).
 LRT_PYTHON="$PYTHON" render "$PREFIX/conf/loco-agent.service" > /etc/systemd/system/loco-agent.service
@@ -775,10 +785,11 @@ else
     systemctl start nginx || die "nginx ne démarre pas (journalctl -u nginx)." "nginx does not start (journalctl -u nginx)." "nginx no arranca (journalctl -u nginx)."
 fi
 if [ "$WU_ENABLED" = 1 ] && command -v squid >/dev/null 2>&1; then
-    systemctl enable squid >/dev/null 2>&1
+    systemctl enable squid loco-squid.path >/dev/null 2>&1
     systemctl restart squid || warn "squid (proxy Windows Update) ne démarre pas (journalctl -u squid) ; le cache par proxy est indisponible." "squid (Windows Update proxy) does not start (journalctl -u squid); the proxy cache is unavailable." "squid (proxy de Windows Update) no arranca (journalctl -u squid); la caché por proxy no está disponible."
+    systemctl start loco-squid.path
 else
-    systemctl disable --now squid >/dev/null 2>&1 || true
+    systemctl disable --now squid loco-squid.path >/dev/null 2>&1 || true
 fi
 systemctl enable loco-portal loco-stats.timer loco-nginx.path loco-agent >/dev/null 2>&1
 systemctl start loco-nginx.path

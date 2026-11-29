@@ -493,7 +493,7 @@
   }
 
   document.addEventListener("change", function (e) {
-    if (!e.target.matches("select[data-autosubmit], input[type=checkbox][data-autosubmit], input[type=file][data-autosubmit]")) return;
+    if (!e.target.matches("select[data-autosubmit], input[type=checkbox][data-autosubmit], input[type=radio][data-autosubmit], input[type=file][data-autosubmit]")) return;
     if (e.target.type === "file" && !e.target.files.length) return;    // sélection annulée
     var form = e.target.form;
     // Formulaire GET d'une page à onglets : rester sur l'onglet ouvert (#windows, #debian…).
@@ -502,7 +502,9 @@
       // Confirmation d'abord : l'interrupteur reprend son état, la page affichera le nouveau après validation.
       if (e.target.type === "checkbox") e.target.checked = !e.target.checked;
       form.requestSubmit();
-    } else if (form.hasAttribute("data-clean")) go(form); else form.submit();
+    } else if (form.hasAttribute("data-clean")) go(form);
+    else if (form.hasAttribute("data-ajax")) form.requestSubmit();    // submit() ne déclencherait pas l'envoi en fond
+    else form.submit();
   });
 
   /* ---------------------------------------------------------------- menus « Plus » */
@@ -1824,7 +1826,7 @@
     var area = panel.dataset.cache, csrf = panel.dataset.csrf, canPurge = panel.dataset.canPurge === "1";
     var rows = $("[data-cache-rows]", panel), note = $("[data-cache-state]", panel);
     var sum = $("[data-cache-sum]", panel), bar = $("[data-cache-bar]", panel), filter = $("[data-cache-filter]", panel);
-    var more = $("[data-cache-more]", panel);
+    var more = $("[data-cache-more]", panel), broken = $("[data-cache-incomplete]", panel);
     var current = [], loaded = false, count = 0, shownCount = 0, expanded = false;
     var LIMIT = 5;    // n'afficher que les 5 plus récents, le reste se déplie
     var del = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
@@ -1883,6 +1885,11 @@
       loaded = true; current = info.entries || []; count = info.count || 0; shownCount = info.shown || current.length;
       if (sum) { sum.hidden = false; sum.textContent = count + " " + (count === 1 ? t("fichier") : t("fichiers")) + " · " + bytes(info.bytes || 0); }
       if (bar) bar.hidden = count === 0;
+      // Objets dont il manque des tranches : le poste qui les reprend casse son téléchargement, ils valent d'être jetés.
+      if (broken) {
+        broken.hidden = !info.incomplete;
+        broken.textContent = info.incomplete === 1 ? t("Jeter 1 objet incomplet") : t("Jeter les %(n)s objets incomplets", { n: info.incomplete });
+      }
       render();
     }
 
@@ -1897,9 +1904,10 @@
         var data = new FormData(); data.set("csrf", csrf); data.set("area", area);
         Object.keys(body).forEach(function (k) { data.set(k, body[k]); });
         fetch("/cache/purge", { method: "POST", body: data, headers: { "X-Requested-With": "fetch" }, credentials: "same-origin" })
-          .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+          // Échec : on montre la raison donnée par le serveur (jeton périmé, droit manquant) plutôt qu'un message vague.
+          .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.error || r.status); return j; }); })
           .then(function () { setNote(t("Analyse du cache…")); [500, 1600, 3000].forEach(function (ms) { setTimeout(function () { load(false); }, ms); }); })
-          .catch(function () { toast(t("La purge du cache a échoué."), "error"); });
+          .catch(function (e) { toast(t("La purge du cache a échoué.") + (e && e.message ? " " + e.message : ""), "error"); });
       });
     }
 
@@ -1910,7 +1918,8 @@
     if (canPurge) panel.addEventListener("click", function (e) {
       var d = e.target.closest("[data-cache-del]");
       if (d) { purge({ id: d.dataset.cacheDel }, t("Supprimer ce fichier du cache ?"), t("Il repart du serveur d'origine à la prochaine demande d'un poste. Rien n'est perdu côté postes."), t("Supprimer")); return; }
-      if (e.target.closest("[data-cache-clear]")) purge({ all: "1" }, t("Vider tout le cache ?"), t("Tous les fichiers en cache sont supprimés. Ils seront retéléchargés à la demande ; rien n'est perdu côté postes."), t("Vider le cache"));
+      if (e.target.closest("[data-cache-clear]")) { purge({ all: "1" }, t("Vider tout le cache ?"), t("Tous les fichiers en cache sont supprimés. Ils seront retéléchargés à la demande ; rien n'est perdu côté postes."), t("Vider le cache")); return; }
+      if (e.target.closest("[data-cache-incomplete]")) purge({ incomplete: "1" }, t("Jeter les objets incomplets ?"), t("Le cache n'a qu'une partie de ces fichiers : un poste qui les reprend plus tard casse son téléchargement. Ils repartiront entiers à la prochaine demande."), t("Jeter"));
     });
 
     load(true);

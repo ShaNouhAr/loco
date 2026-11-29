@@ -149,6 +149,8 @@ UNITS = [
     ("loco-nginx.path", L_("Recharge nginx quand la liste des domaines change")),
     ("loco-backup.timer", L_("Sauvegarde quotidienne")),
 ]
+if not (config.CONTAINER or config.ALPINE or config.WINDOWS) and os.path.exists("/etc/squid/squid.conf"):
+    UNITS.append(("loco-squid.path", L_("Applique au proxy ce qu'il a le droit de relayer")))
 if config.CONTAINER:
     UNITS = UNITS[:3] + [("loco-cron", "Tâches périodiques : taille des caches, rechargement nginx, sauvegarde")]
 if config.ALPINE:

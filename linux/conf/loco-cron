@@ -1,24 +1,32 @@
 #!/bin/bash
 # loco (image Docker et appliance Alpine) : tâches périodiques, à la place des minuteries systemd.
 #   toutes les 5 s    recharge nginx si la liste des domaines Windows Update change (loco-nginx.path)
+#   toutes les 5 s    applique les destinations du proxy Windows Update si elles changent (loco-squid.path)
 #   toutes les 15 min taille des caches (loco-stats.timer)
 #   chaque jour 03:30 rotation des journaux, puis sauvegarde si BACKUP_KEEP > 0 (loco-backup.timer)
 set -uo pipefail
 MAP=/var/lib/loco/nginx/wu-http.map
+DEST=/var/lib/loco/squid/destinations
 LAST_DAY=/var/lib/loco/.daily-tasks
 
-mtime() { stat -c %Y "$MAP" 2>/dev/null || echo 0; }
+mtime() { stat -c %Y "$1" 2>/dev/null || echo 0; }
 
-seen=$(mtime)
+seen=$(mtime "$MAP")
+seen_dest=$(mtime "$DEST")
 next_stats=0
 # Premier démarrage : la première sauvegarde attend le lendemain.
 if [ ! -s "$LAST_DAY" ]; then date +%F > "$LAST_DAY"; fi
 while true; do
     now=$(date +%s)
-    m=$(mtime)
+    m=$(mtime "$MAP")
     if [ "$m" != "$seen" ]; then
         seen=$m
         if nginx -t -q; then nginx -s reload; fi
+    fi
+    d=$(mtime "$DEST")
+    if [ "$d" != "$seen_dest" ]; then
+        seen_dest=$d
+        /opt/loco/bin/loco-squid || echo "loco-cron : destinations du proxy Windows Update non appliquées" >&2
     fi
     if [ "$now" -ge "$next_stats" ]; then
         nice -n 19 /opt/loco/bin/loco-stats || echo "loco-cron : calcul de la taille des caches impossible" >&2

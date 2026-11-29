@@ -2,6 +2,20 @@
 
 # Changelog
 
+## 2.212.0 — 2026-11-29
+
+- **The devices' proxy only relays Windows Update.** The Windows Update page chooses what the proxy accepts: Windows Update only (new default), all traffic (former behaviour) or no proxy at all. In the default mode, software on a device that tries to reach the internet through loco is refused and no longer escapes your firewall's filtering; refusals are listed per device and domain on the page.
+- **Windows Update requests from the proxy always go through loco's cache.** They are sent to the local nginx cache whatever the resolver answered the server, so a file is never stored twice nor downloaded again under another signature.
+- **Interrupted installers no longer break the software updates that follow.** A WinGet installer that exceeds its time limit is now stopped with everything it started, so no `msiexec` keeps Windows Installer's lock. Before each piece of software the agent waits for that lock to be released (up to ten minutes), then stops the series and says which process holds it instead of failing ten installations in a row with MSI 1618.
+- **Windows Update files are completed before their address expires.** Microsoft serves big updates through signed, short-lived addresses, and the cache only kept the parts a device asked for: coming back later, the device was served those parts then hit a 403 and its download broke. loco now fetches the whole file while the address is valid, and the cache page can throw away the objects that are still incomplete.
+- **Software that cannot be updated is set aside with its reason.** A changed installer technology, an installer waiting for a confirmation, or the same failure three times in a row: the software is no longer retried at every update until its version changes. Veeam Agent, which updates itself from its own console, is no longer offered.
+- **A damaged WinGet source is repaired instead of emptying the inventory.** The agent resets the source and takes the inventory again; while it fails, the device page says so rather than showing no software to update.
+- **The agent updates itself before running what it received.** A device switched on after loco was updated no longer replays a pending update with the previous agent, and says what `msiexec` wrote when the installation does not succeed.
+- **An alert when an agent stays behind.** A machine that keeps talking to loco while its agent stays older than the server is no longer unnoticed: its update is failing.
+- **A failed Windows update says where to look** (damaged component store, disk full, interrupted download).
+- Fixed: emptying a cache from the portal always failed with "invalid CSRF token"; the panel sent an empty token.
+- The agent stops calling the server every few seconds once its token has been refused, and the proxy no longer logs Windows' IPv6 connectivity probes.
+
 ## 2.211.4 — 2026-11-28
 
 - The server IP address is hidden next to the logo in the header and on the sign-in page.

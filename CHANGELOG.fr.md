@@ -2,6 +2,20 @@
 
 # Journal des versions
 
+## 2.212.0 — 2026-11-29
+
+- **Le proxy des postes ne relaie plus que Windows Update.** La page Windows Update choisit ce que le proxy accepte : Windows Update seulement (nouveau défaut), tout le trafic (comme avant) ou aucun proxy. Dans le mode par défaut, un logiciel du poste qui essaie de sortir par loco reçoit un refus et n’échappe plus au filtrage de votre pare-feu ; les refus sont listés par poste et par domaine sur la page.
+- **Les requêtes Windows Update du proxy passent toujours par le cache de loco.** Elles sont envoyées au cache nginx local quel que soit le résolveur qui a répondu au serveur : un fichier n’est plus stocké deux fois ni retéléchargé sous une autre signature.
+- **Un installeur interrompu ne casse plus les mises à jour de logiciels suivantes.** Un installeur winget qui dépasse son délai est maintenant arrêté avec tout ce qu’il a lancé : plus de msiexec qui garde le verrou de Windows Installer. Avant chaque logiciel, l’agent attend que ce verrou se libère (jusqu’à dix minutes), puis arrête la série en disant quel processus le tient, au lieu d’enchaîner dix installations en échec MSI 1618.
+- **Les fichiers de Windows Update sont complétés avant l’expiration de leur adresse.** Microsoft sert les grosses mises à jour par des adresses signées à durée limitée, et le cache ne gardait que les morceaux demandés par un poste : en revenant plus tard, le poste recevait ces morceaux puis un 403, et son téléchargement cassait en plein milieu. loco va désormais chercher le fichier entier tant que l’adresse est valable, et la page du cache permet de jeter les objets encore incomplets.
+- **Un logiciel que winget ne sait pas mettre à jour est mis de côté avec sa raison.** Technologie d’installation changée, installeur qui attend une confirmation, ou même échec trois fois de suite : il n’est plus réessayé à chaque mise à jour tant que sa version ne change pas. Veeam Agent, qui se met à jour depuis sa propre console, n’est plus proposé.
+- **Une source winget abîmée est réparée au lieu de vider l’inventaire.** L’agent réinitialise la source et refait le relevé ; tant qu’il échoue, la fiche du poste le dit au lieu d’afficher aucun logiciel à mettre à jour.
+- **L’agent se met à jour avant d’exécuter ce qu’il a reçu.** Un poste rallumé après une mise à jour de loco ne rejoue plus une mise à jour en attente avec l’ancien agent, et dit ce que msiexec a écrit quand l’installation n’aboutit pas.
+- **Une alerte quand un agent reste en retard.** Un poste qui continue de parler à loco alors que son agent reste plus ancien que le serveur ne passe plus inaperçu : c'est que sa mise à jour échoue.
+- **Une mise à jour Windows en échec indique où regarder** (magasin de composants abîmé, disque plein, téléchargement interrompu).
+- Corrigé : vider un cache depuis le portail échouait systématiquement sur « jeton CSRF invalide » ; le panneau envoyait un jeton vide.
+- L’agent cesse d’appeler le serveur toutes les quelques secondes quand son jeton est refusé, et le proxy ne journalise plus les sondes de connectivité IPv6 de Windows.
+
 ## 2.211.4 — 2026-11-28
 
 - L’adresse IP du serveur est masquée à côté du logo dans l’en-tête et sur la page de connexion.

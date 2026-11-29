@@ -1,0 +1,6 @@
+[Unit]
+Description=loco - applique les destinations du proxy Windows Update et recharge squid
+
+[Service]
+Type=oneshot
+ExecStart=/opt/loco/bin/loco-squid

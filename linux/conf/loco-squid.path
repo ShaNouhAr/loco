@@ -1,0 +1,8 @@
+[Unit]
+Description=loco - surveille les destinations relayées par le proxy Windows Update
+
+[Path]
+PathChanged=/var/lib/loco/squid/destinations
+
+[Install]
+WantedBy=multi-user.target

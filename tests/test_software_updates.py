@@ -249,14 +249,45 @@ class TestWindowsAgentSource(unittest.TestCase):
     def test_a_software_failure_is_reported_and_remains_eligible_for_retry(self):
         self.assertIn('if (action == "update" && !UpgradeSoftware(software, softwareFallback as Dictionary<string, object>, lines, progress, markPkg)) ok = false;', self.src)
         self.assertIn('if (!DirectInstall(pid, (Dictionary<string, object>)descObj, lines, markPkg)) ok = false;', self.src)
-        self.assertIn('ok = false;\n                    string reason = MsiBusy(code)', self.src)
+        self.assertIn('string reason = MsiBusy(code, output)', self.src)
+        self.assertIn('lines.Add(Lang.T("ÉCHEC : ", "FAILED: ", "FALLO: ") + pid + " : " + reason', self.src)
         self.assertIn("static string InstallDir(string wingetId, string winget, string libraries)", self.src)
         self.assertIn("static int CloseApp(string dir)", self.src)
         self.assertIn("QueryFullProcessImageName", self.src)
         self.assertIn("int closed = CloseApp(InstallDir(pid, winget, libraries));", self.src)
         # Installé « pour tout le monde » (ALLUSERS) : winget refuse (1603) ; réessai en passant ALLUSERS=1 à l'installeur.
         self.assertIn('arguments + " --custom ALLUSERS=1"', self.src)
-        self.assertNotIn("winget-fail.json", self.src)
+
+    def test_a_software_that_fails_the_same_way_three_times_is_set_aside(self):
+        # Rester éligible, oui ; repasser une demi-heure dessus à chaque mise à jour du poste, non.
+        self.assertIn('Path.Combine(Root, "winget-fails.json")', self.src)
+        self.assertIn("if (!MsiBusy(code, output) && RememberFailure(pid, code) >= 3)", self.src)
+        self.assertIn("ForgetFailure(pid);", self.src)                       # réussite : le compteur repart de zéro
+        # Windows Installer occupé : ce n'est pas la faute du logiciel, cet échec-là ne compte pas.
+        self.assertIn('string key = (seen ?? "") + "|" + unchecked((uint)code).ToString("X8");', self.src)
+
+    def test_hopeless_winget_codes_are_not_retried_for_ever(self):
+        self.assertIn("if (result == 0x8A15008E)", self.src)                  # technologie d'installation différente
+        self.assertIn('new Regex(@"exit code:?\\s*(?:1602|1601)\\b"', self.src)   # installeur qui attend quelqu'un
+        self.assertIn("if (InteractiveInstaller.IsMatch(output ?? \"\"))", self.src)
+        # Source winget abîmée (0x8A15000F) : réinitialisée puis relevé refait, sinon loco croit le poste sans logiciel.
+        self.assertIn("if (unchecked((uint)code) == 0x8A15000F)", self.src)
+        self.assertIn('RunCapture(winget, "source reset --force --disable-interactivity", 180, out reset, libraries);', self.src)
+
+    def test_an_installer_is_killed_with_its_children_and_waits_for_windows_installer(self):
+        # Cause des cascades « MSI 1618 » : Process.Kill() laissait un msiexec vivant, qui gardait le verrou.
+        self.assertIn("static extern IntPtr CreateJobObject(IntPtr attributes, string name);", self.src)
+        self.assertIn("AssignProcessToJobObject(job, p.Handle)", self.src)
+        self.assertIn("TerminateJobObject(job, 1)", self.src)
+        self.assertIn('"/PID " + p.Id + " /T /F"', self.src)                 # repli si le job est refusé
+        self.assertIn("group.KillTree(p);", self.src)
+        self.assertIn(r'const string MsiMutex = @"Global\_MSIExecute";', self.src)
+        # Le test du verrou se fait sur un fil à part : s'il n'arrivait pas à le rendre, sa fin le libère.
+        self.assertIn("return probe.Join(5000) && busy;", self.src)
+        self.assertIn("static bool WaitForMsi(int seconds, List<string> lines)", self.src)
+        self.assertIn("if (!WaitForMsi(MsiWaitSeconds, lines))", self.src)
+        self.assertIn("string holders = MsiHolders();", self.src)            # qui tient le verrou, dans le rapport
+        self.assertIn("MsiBusyOutput", self.src)                             # 1618 rendu par l'installeur, non par winget
         # Garde-fous : on ne ferme que sous un dossier d'application précis (jamais une racine partagée), ni soi-même.
         self.assertIn("static bool SafeAppDir(string d)", self.src)
         self.assertIn("if (proc.Id == self) continue;", self.src)

@@ -9,13 +9,13 @@ import re
 import threading
 import urllib.parse
 
-from flask import Response, flash, render_template, request
+from flask import Response, abort, flash, has_app_context, render_template, request
 
 from . import app, config
 from .i18n import _
-from .auth import audit, can, login_required
-from .db import db
-from .fleet import ago_text
+from .auth import audit, can, login_required, require
+from .db import db, transaction
+from .fleet import ago_text, set_setting
 from .util import back, read_stats, service_active
 
 LOG_RE = re.compile(r'^(\S+) \[([^\]]+)\] "(\S+) (\S+)[^"]*" (\d+) (\d+) (\S+) "([^"]*)"$')
@@ -198,8 +198,52 @@ def _parse_log(max_bytes, recent):
     return res
 
 
+def proxy_mode(conn=None):
+    """Portée du proxy poussé aux postes : « wu » (Windows Update seulement, par défaut), « all » ou « off »."""
+    query = "SELECT value FROM settings WHERE key='wu_proxy_mode'"
+    try:
+        if conn is not None:
+            row = conn.execute(query).fetchone()
+        elif has_app_context():
+            row = db().execute(query).fetchone()
+        else:
+            with transaction() as outside:              # installation, ligne de commande (loco-config write-maps)
+                row = outside.execute(query).fetchone()
+    except Exception:                                   # base pas encore créée (première installation)
+        return "wu"
+    value = row[0] if row else ""
+    return value if value in config.WU_PROXY_MODES else "wu"
+
+
+def proxy_domains(domains=None):
+    """Domaines que le proxy relaie : ceux du cache et les services dont Windows Update a besoin."""
+    wanted = list(domains or read_wu_domains()) + config.WU_PROXY_SERVICES
+    keep = [d for d in dict.fromkeys(wanted) if config.DOMAIN_RE.match(d)]
+    # Un domaine déjà couvert par un autre de la liste (sous-domaine) n'apporte rien à l'ACL.
+    return [d for d in keep if not any(d != other and d.endswith("." + other) for other in keep)]
+
+
+def write_squid_destinations(domains=None, mode=None):
+    """Dépose ce que le proxy a le droit de relayer : la portée, puis un domaine par ligne.
+
+    Le portail n'écrit ici que des données, jamais de la configuration squid : c'est loco-squid (root) qui les
+    relit, les revalide et génère /etc/squid/loco-destinations.conf, puis recharge le proxy. Deux décisions en
+    découlent : les requêtes HTTP de ces domaines passent toujours par le cache nginx de loco (un seul cache, quel
+    que soit le résolveur qui a répondu au serveur), et en mode « wu » le proxy ne relaie rien d'autre.
+    """
+    mode = mode if mode in config.WU_PROXY_MODES else proxy_mode()
+    body = "".join(d + "\n" for d in proxy_domains(domains))
+    os.makedirs(config.SQUID_DIR, exist_ok=True)
+    tmp = os.path.join(config.SQUID_DIR, ".destinations.tmp")
+    with open(tmp, "w") as f:
+        f.write("# Généré par le portail loco (page Windows Update), ne pas modifier.\n"
+                f"mode={mode}\n" + body)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, os.path.join(config.SQUID_DIR, "destinations"))
+
+
 def write_wu_maps(domains=None):
-    """Écrit la liste des domaines autorisés pour nginx (loco-nginx.path recharge nginx)."""
+    """Écrit la liste des domaines autorisés pour nginx (loco-nginx.path recharge nginx) et pour le proxy."""
     domains = domains or read_wu_domains()
     os.makedirs(config.NGINX_MAP_DIR, exist_ok=True)
     for name, value in (("wu-stream.map", "$ssl_preread_server_name:443"), ("wu-http.map", "1")):
@@ -209,6 +253,20 @@ def write_wu_maps(domains=None):
             f.write("# Généré par le portail loco, ne pas modifier.\n" + body)
         os.chmod(tmp, 0o644)
         os.replace(tmp, os.path.join(config.NGINX_MAP_DIR, name))
+    if config.WU_PROXY:
+        write_squid_destinations(domains)
+
+
+def _windows_names():
+    """Adresse -> noms des postes Windows connus. Derrière un NAT, plusieurs postes partagent une adresse : on ne
+    choisit pas au hasard, on les nomme tous (« lab-win11 ou lab-ws2025 »)."""
+    names = {}
+    if can("fleet.view"):
+        for row in db().execute("SELECT hostname, ip, addresses FROM devices WHERE state != 'removed' AND hostname != '' "
+                                "AND os_family = 'windows' ORDER BY hostname COLLATE NOCASE"):
+            for ip in dict.fromkeys([row["ip"]] + row["addresses"].split()):
+                names.setdefault(ip, []).append(row["hostname"])
+    return names
 
 
 def _live():
@@ -217,14 +275,7 @@ def _live():
     wu["cache_size"] = read_stats().get("wucache", 0)
     chart = wu_chart(14)
     wu["period"] = {k: chart[k] for k in ("hit", "miss", "ratio")}
-    # Seuls les postes Windows font des requêtes Windows Update. Derrière un NAT, plusieurs postes partagent une adresse :
-    # on ne choisit pas au hasard, on les nomme tous (« lab-win11 ou lab-ws2025 »).
-    names = {}
-    if can("fleet.view"):
-        for row in db().execute("SELECT hostname, ip, addresses FROM devices WHERE state != 'removed' AND hostname != '' "
-                                "AND os_family = 'windows' ORDER BY hostname COLLATE NOCASE"):
-            for ip in dict.fromkeys([row["ip"]] + row["addresses"].split()):
-                names.setdefault(ip, []).append(row["hostname"])
+    names = _windows_names()
     for r in wu["recent"]:
         found = names.get(r["client"], [])
         r["name"] = " ou ".join(found) if len(found) <= 2 else f"{len(found)} postes Windows"
@@ -233,15 +284,48 @@ def _live():
     return wu, chart
 
 
+def proxy_refusals():
+    """Ce que les postes ont essayé de faire passer par le proxy et qui a été refusé (publié par l'agent root)."""
+    from . import appliance
+    agent = getattr(appliance, "locoadmin", None)
+    state = agent.wu_state() if agent is not None else {}
+    rows = state.get("denied") if isinstance(state.get("denied"), list) else []
+    names = _windows_names()
+    for r in rows[:20]:
+        r["name"] = " ou ".join(names.get(r.get("client"), [])[:2])
+    return {"rows": rows[:20], "total": state.get("denied_total", 0), "hosts": len({r.get("host") for r in rows})}
+
+
 @app.route("/windows-update")
 @login_required
 def windows_update():
     from . import features, caches
     wu, chart = _live()
+    mode = proxy_mode()
     return render_template("windows_update.html", domains=read_wu_domains(), wu=wu, chart=chart,
                            nginx=service_active("nginx"), proxy_active=service_active("squid"),
                            proxy_on="wu_proxy" not in features.disabled(), proxy_available=config.WU_PROXY,
+                           proxy_mode=mode, proxy_services=config.WU_PROXY_SERVICES,
+                           refusals=proxy_refusals() if config.WU_PROXY and mode != "all" else None,
                            proxy_host=config.HOST, proxy_port=config.WU_PROXY_PORT, cache_manage=caches.available())
+
+
+@app.route("/windows-update/proxy", methods=["POST"])
+@login_required
+def windows_update_proxy():
+    """Portée du proxy poussé aux postes : Windows Update seulement, tout le trafic, ou aucun proxy."""
+    require("wu.configure")
+    mode = request.form.get("mode", "")
+    if mode not in config.WU_PROXY_MODES:
+        abort(400)
+    if mode != proxy_mode():
+        set_setting("wu_proxy_mode", mode)
+        audit("windows_update.proxy", mode)
+    write_squid_destinations(mode=mode)
+    flash({"wu": _("Le proxy ne relaie plus que Windows Update."),
+           "all": _("Le proxy relaie tout le trafic des postes."),
+           "off": _("Le proxy est retiré des postes à leur prochain contact.")}[mode], "ok")
+    return back("windows_update")
 
 
 @app.route("/api/wu")

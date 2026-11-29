@@ -41,6 +41,15 @@ the agent sets the WinHTTP proxy of the managed Windows devices to loco (per dev
 unreachable). Both cache the same immutable files and relay HTTPS without decrypting it. The
 manual `netsh winhttp set proxy` command is also offered (*Windows Update* and *Enrollment* pages).
 
+The proxy is global for the device: every WinHTTP service and program goes through loco, not just Windows
+Update. *What the proxy relays*, on the *Windows Update* page, decides what it accepts:
+
+| Choice | What goes out through loco |
+| --- | --- |
+| *Windows Update* (default) | only the cached domains and the Microsoft services the updates need. Anything else is refused: the program involved does not get out, and does not fall back to a direct connection. Refusals are listed per device and per domain on the page. |
+| *All traffic* | everything the devices ask for. Their other programs then escape your firewall's filtering, which only sees loco. |
+| *No proxy* | nothing: the agents remove the setting at their next check-in and the devices go out directly. Windows Update still goes through loco if DNS points the domains at it. |
+
 The Linux script reads `/etc/os-release` and selects the repository matching the device. If that repository
 does not exist, it stops before replacing the configuration. Derivatives can choose explicitly with
 `--distribution ubuntu --suite noble`. APT sources use the deb822 format (`loco.sources`).

@@ -9,13 +9,17 @@ import os
 import re
 import shutil
 import sqlite3
+import subprocess
 import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import test_portal as fixture
 from loco import config, fleet, winget
 from loco.db import transaction
+
+ROOT = Path(__file__).resolve().parents[1]
 
 WINDOWS = {"hostname": "pc-compta", "agent_version": config.VERSION, "addresses": ["192.168.43.50"],
            "os": {"family": "windows", "name": "Windows 11 Professionnel (10.0.26100)"}}
@@ -1211,11 +1215,82 @@ class TestWuProxy(FleetTest):
             self.assertNotIn("netsh winhttp set proxy", self.admin.c.get("/enrollment").get_data(as_text=True))
 
     def test_squid_never_relays_to_the_server_itself(self):
-        from pathlib import Path
-        conf = (Path(__file__).resolve().parents[1] / "conf" / "squid-wu.conf").read_text()
+        conf = (ROOT / "conf" / "squid-wu.conf").read_text()
         self.assertIn("127.0.0.0/8", conf)
         self.assertIn("169.254.0.0/16", conf)
-        self.assertLess(conf.index("http_access deny loco_forbidden_dst"), conf.index("http_access allow loco_clients"))
+        # Ce que le proxy relaie est décidé dans le fichier inclus, après le refus des destinations internes ;
+        # le gabarit ne doit plus contenir d'autorisation inconditionnelle.
+        self.assertLess(conf.index("http_access deny loco_forbidden_dst"),
+                        conf.index("include /etc/squid/loco-destinations.conf"))
+        self.assertNotIn("\nhttp_access allow loco_clients\n", conf)
+
+    def destinations(self, mode):
+        """Politique squid générée par loco-squid pour ce mode, comme à l'installation (sans toucher au système)."""
+        from loco import wupdate
+        work = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, work, True)
+        with mock.patch.object(config, "SQUID_DIR", os.path.join(work, "squid")):
+            wupdate.write_squid_destinations(mode=mode)
+            data = os.path.join(work, "squid", "destinations")
+            conf = os.path.join(work, "loco-destinations.conf")
+            open(os.path.join(work, "squid.conf"), "w").close()
+            env = dict(os.environ, LOCO_STATE=work, LOCO_SQUID_OUT=conf,
+                       LOCO_SQUID_CONF=os.path.join(work, "squid.conf"))
+            done = subprocess.run(["sh", str(ROOT / "linux" / "bin" / "loco-squid")], env=env,
+                                  capture_output=True, text=True)
+            self.assertEqual((done.returncode, done.stderr), (0, ""))
+            with open(data) as f, open(conf) as g:
+                return f.read(), g.read()
+
+    def test_the_proxy_only_relays_windows_update_by_default(self):
+        data, conf = self.destinations("wu")
+        self.assertIn("mode=wu\n", data)
+        listed = data.split("mode=wu\n", 1)[1].split()
+        for domain in config.DEFAULT_WU_DOMAINS + config.WU_PROXY_SERVICES:
+            # Domaines du cache et services dont Windows Update a besoin, chacun couvert par la liste (un
+            # sous-domaine d'un domaine déjà listé n'y est pas répété).
+            self.assertTrue(any(domain == d or domain.endswith("." + d) for d in listed), domain)
+        self.assertIn(".windowsupdate.com", conf)
+        self.assertIn("http_access allow loco_clients loco_wu_dom\n", conf)
+        self.assertIn("http_access deny loco_clients\n", conf)             # le reste du trafic des postes est refusé
+        # Un seul cache pour ces domaines : nginx en local, jamais en direct, et squid n'en garde pas de copie.
+        self.assertIn("cache_peer 127.0.0.1 parent 80 0 no-query no-digest originserver name=loco_wu\n", conf)
+        self.assertIn("never_direct allow loco_wu_dom !CONNECT\n", conf)
+        self.assertIn("cache deny loco_wu_dom\n", conf)
+
+    def test_all_traffic_mode_keeps_the_former_behaviour(self):
+        data, conf = self.destinations("all")
+        self.assertIn("mode=all\n", data)
+        self.assertIn("http_access allow loco_clients\n", conf)
+        self.assertNotIn("http_access deny loco_clients", conf)
+        self.assertIn("never_direct allow loco_wu_dom !CONNECT\n", conf)    # le cache nginx reste le seul cache
+
+    def test_what_the_proxy_refused_is_shown_per_device_and_domain(self):
+        from loco import wupdate
+        published = {"denied": [{"client": "10.208.0.20", "host": "www.teamviewer.com", "count": 204, "at": 0},
+                                {"client": "10.208.0.21", "host": "stats.g.doubleclick.net", "count": 3, "at": 0}],
+                     "denied_total": 207}
+        with mock.patch.object(wupdate, "proxy_refusals",
+                               return_value={"rows": published["denied"], "total": 207, "hosts": 2}):
+            page = self.admin.c.get("/windows-update").get_data(as_text=True)
+        self.assertIn("Refusé par le proxy : 207 requêtes vers 2 domaines", page)
+        self.assertIn("www.teamviewer.com", page)
+        self.assertIn("10.208.0.21", page)
+
+    def test_the_portal_chooses_what_the_proxy_relays(self):
+        from loco import wupdate
+        with transaction() as conn:
+            conn.execute("DELETE FROM settings WHERE key IN ('features_disabled', 'wu_proxy_mode')")
+        with mock.patch.object(wupdate, "write_squid_destinations") as written:
+            page = self.admin.c.get("/windows-update").get_data(as_text=True)
+            self.assertIn("Ce que le proxy relaie", page)
+            self.assertIn('value="wu" data-autosubmit checked', page)        # Windows Update seulement par défaut
+            self.assertEqual(self.admin.post("/windows-update/proxy", {"mode": "off"}).status_code, 302)
+            self.assertEqual(wupdate.proxy_mode(), "off")
+            self.assertEqual(self.win.checkin().get_json()["wu_proxy"], False)   # l'agent retire le proxy du poste
+            self.assertEqual(written.call_args.kwargs, {"mode": "off"})
+            self.assertEqual(self.admin.post("/windows-update/proxy", {"mode": "nawak"}).status_code, 400)
+        self.assertIn("windows_update.proxy", self.admin.c.get("/log").get_data(as_text=True))
 
     def test_pages_show_the_manual_proxy_command(self):
         target = f"{config.HOST}:{config.WU_PROXY_PORT}"
