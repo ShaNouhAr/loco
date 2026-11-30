@@ -261,10 +261,25 @@ class TestWindowsAgentSource(unittest.TestCase):
     def test_a_software_that_fails_the_same_way_three_times_is_set_aside(self):
         # Rester éligible, oui ; repasser une demi-heure dessus à chaque mise à jour du poste, non.
         self.assertIn('Path.Combine(Root, "winget-fails.json")', self.src)
-        self.assertIn("if (!MsiBusy(code, output) && RememberFailure(pid, code) >= 3)", self.src)
+        self.assertIn("if (!MsiBusy(code, output) && !DownloadRefused(code) && RememberFailure(pid, code) >= 3)", self.src)
         self.assertIn("ForgetFailure(pid);", self.src)                       # réussite : le compteur repart de zéro
         # Windows Installer occupé : ce n'est pas la faute du logiciel, cet échec-là ne compte pas.
         self.assertIn('string key = (seen ?? "") + "|" + unchecked((uint)code).ToString("X8");', self.src)
+
+    def test_a_download_the_proxy_refused_does_not_set_the_software_aside(self):
+        """Mesuré en labo : derrière un proxy limité à Windows Update, winget ne télécharge plus rien
+        (0x80072F19, 0x80190193). Trois refus de suite retiraient alors le logiciel de la liste jusqu'au
+        changement de sa version — un réglage de proxy faisait disparaître des logiciels pour de bon."""
+        for code in ("0x80190193", "0x80072EFF", "0x80072F19", "0x80072EFE", "0x80072EE2", "0x80072EE7"):
+            self.assertIn("case " + code + ":", self.src)
+        self.assertIn("static bool DownloadRefused(int code)", self.src)
+        self.assertIn("WingetMessage(output, code) + DownloadHint(code)", self.src)     # dire quoi vérifier
+        self.assertIn("if (!DownloadRefused(code)) return \"\";", self.src)
+        self.assertIn("if (File.Exists(WuProxyMarker))", self.src)                      # proxy posé par loco : le nommer
+        # Et ce qui a été mis de côté par une panne corrigée depuis retrouve sa chance.
+        self.assertIn("internal static void ForgetWingetMemory()", self.src)
+        self.assertIn("Agent.ForgetWingetMemory();", self.src)
+        self.assertIn('Path.Combine(Root, "winget-memory")', self.src)
 
     def test_hopeless_winget_codes_are_not_retried_for_ever(self):
         self.assertIn("if (result == 0x8A15008E)", self.src)                  # technologie d'installation différente
@@ -344,6 +359,26 @@ class TestWindowsAgentSource(unittest.TestCase):
         self.assertIn("before == InstalledWingetVersion(pid, winget, libraries)", self.src)
         # Installeur retiré par l'éditeur (404) sans repli : mis de côté avec sa raison, pas d'échec perpétuel.
         self.assertIn("result == 0x8A150014 || result == 0x8A15002B || result == 0x80190194", self.src)
+
+
+class TestWindowsTraySource(unittest.TestCase):
+    """Compagnon de la zone de notification : il dit l'état du poste, et quelle version de l'agent le dit."""
+
+    @classmethod
+    def setUpClass(cls):
+        with open(os.path.join(ROOT, "windows", "client", "LocoTray.cs"), encoding="utf-8") as f:
+            cls.src = f.read()
+
+    def test_the_tray_shows_the_agent_version(self):
+        # Celle du service, pris à côté : pendant une mise à jour, c'est lui qui est remplacé en premier.
+        self.assertIn('Path.Combine(Path.GetDirectoryName(Application.ExecutablePath) ?? "", "loco-client.exe")', self.src)
+        self.assertIn("FileVersionInfo.GetVersionInfo(exe).FileVersion", self.src)
+        self.assertIn("typeof(TrayContext).Assembly.GetName().Version.ToString()", self.src)    # repli
+        self.assertIn('parts.Length == 4 && parts[3] == "0" ? string.Join(".", parts, 0, 3) : version', self.src)
+        # Les trois endroits où elle se lit : infobulle, en-tête du menu, fenêtre de détails.
+        self.assertIn('string text = (version == "" ? "loco" : "loco " + version) + " · " + status.Reason;', self.src)
+        self.assertIn('menu.Items.Add(new ToolStripMenuItem((version == "" ? "loco" : "loco " + version)', self.src)
+        self.assertIn('Lang.T("\\r\\nVersion de l\'agent : ", "\\r\\nAgent version: ", "\\r\\nVersión del agente: ") + version', self.src)
 
 
 if __name__ == "__main__":

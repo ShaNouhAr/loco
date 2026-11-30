@@ -1242,7 +1242,24 @@ class TestWuProxy(FleetTest):
             with open(data) as f, open(conf) as g:
                 return f.read(), g.read()
 
-    def test_the_proxy_only_relays_windows_update_by_default(self):
+    def test_the_proxy_relays_everything_by_default_and_caches_only_windows_update(self):
+        """Le proxy WinHTTP d'un poste vaut pour tout Internet : ne relayer que Windows Update coupe le reste du
+        poste, winget le premier (0x80072F19 mesuré en labo). Par défaut il relaie donc tout, et seul Windows
+        Update passe par le cache."""
+        from loco import wupdate
+        with transaction() as conn:
+            conn.execute("DELETE FROM settings WHERE key='wu_proxy_mode'")
+        self.assertEqual(wupdate.proxy_mode(), "all")
+        data, conf = self.destinations(None)
+        self.assertIn("mode=all\n", data)
+        self.assertIn("http_access allow loco_clients\n", conf)
+        self.assertNotIn("http_access deny loco_clients\n", conf)
+        # Le cache reste réservé à Windows Update : lui seul est détourné vers nginx...
+        self.assertIn("never_direct allow loco_cache_dom !CONNECT\n", conf)
+        # ...et le proxy lui-même ne garde rien de ce qu'il relaie.
+        self.assertIn("\ncache deny all\n", (ROOT / "conf" / "squid-wu.conf").read_text())
+
+    def test_the_proxy_can_be_limited_to_windows_update(self):
         data, conf = self.destinations("wu")
         self.assertIn("mode=wu\n", data)
         listed = [line.split("=", 1)[1] for line in data.splitlines() if line.startswith("relay=")]
@@ -1259,7 +1276,6 @@ class TestWuProxy(FleetTest):
         # Un seul cache pour ces domaines : nginx en local, jamais en direct, et squid n'en garde pas de copie.
         self.assertIn("cache_peer 127.0.0.1 parent 80 0 no-query no-digest originserver name=loco_wu\n", conf)
         self.assertIn("never_direct allow loco_cache_dom !CONNECT\n", conf)
-        self.assertIn("cache deny loco_wu_dom\n", conf)
         # Un service relayé mais absent du cache ne doit jamais être détourné vers nginx, qui le refuserait.
         cache_acl = [l for l in conf.splitlines() if l.startswith("acl loco_cache_dom")][0]
         self.assertNotIn(".update.microsoft.com", cache_acl)
@@ -1308,6 +1324,8 @@ class TestWuProxy(FleetTest):
 
     def test_what_the_proxy_refused_is_shown_per_device_and_domain(self):
         from loco import wupdate
+        with transaction() as conn:            # des refus, il n'y en a que si le proxy est limité à Windows Update
+            conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('wu_proxy_mode', 'wu')")
         published = {"denied": [{"client": "10.208.0.20", "host": "www.teamviewer.com", "count": 204, "at": 0},
                                 {"client": "10.208.0.21", "host": "stats.g.doubleclick.net", "count": 3, "at": 0}],
                      "denied_total": 207}
@@ -1325,7 +1343,7 @@ class TestWuProxy(FleetTest):
         with mock.patch.object(wupdate, "write_squid_destinations") as written:
             page = self.admin.c.get("/windows-update").get_data(as_text=True)
             self.assertIn("Ce que le proxy relaie", page)
-            self.assertIn('value="wu" data-autosubmit checked', page)        # Windows Update seulement par défaut
+            self.assertIn('value="all" data-autosubmit checked', page)       # tout le trafic relayé par défaut
             self.assertEqual(self.admin.post("/windows-update/proxy", {"mode": "off"}).status_code, 302)
             self.assertEqual(wupdate.proxy_mode(), "off")
             self.assertEqual(self.win.checkin().get_json()["wu_proxy"], False)   # l'agent retire le proxy du poste

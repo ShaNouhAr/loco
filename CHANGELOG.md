@@ -2,6 +2,13 @@
 
 # Changelog
 
+## 2.213.0 — 2026-11-30
+
+- **The devices' proxy relays everything again, and only caches Windows Update.** Limiting it to Windows Update (2.212.0's default) cut everything else on the machine: a Windows proxy applies to the whole machine and cannot target a few domains, so winget could no longer download anything and the software updates failed one after another (0x80072EFF, 0x80072F19, "Forbidden (403)" — measured on a real Windows 11 behind the proxy). *All traffic* is the default again; the proxy itself keeps nothing, the Windows Update cache is still held by loco. *Windows Update only* stays available, and now says plainly what it refuses.
+- **A software update that fails to download no longer sets the software aside.** Three refusals in a row used to remove it from the list until its version changed — a badly set proxy made software disappear for good. A download that is refused or cut is now reported as such, with what to check, and the software stays in the list.
+- **Software set aside is given another chance after each agent update**, so a fault fixed by the agent does not keep a piece of software out of the list for ever.
+- **The system tray shows the agent version** — in its tooltip, at the top of its menu and in the details window.
+
 ## 2.212.1 — 2026-11-30
 
 - **Fixed: the proxy broke Windows Update instead of only relaying it (2.212.0).** Two faults, both found on a real Windows machine: the services Windows questions without ever caching them (update search, online settings) were diverted to the local cache, which does not know them and refused them; and Windows' own connectivity test was refused, so a machine could believe it was offline and give up updating without even reaching the network. The relayed domains and the cached domains are now two separate lists.

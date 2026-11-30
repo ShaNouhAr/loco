@@ -46,8 +46,8 @@ Update. *Lo que retransmite el proxy*, en la página *Windows Update*, decide lo
 
 | Opción | Lo que sale por loco |
 | --- | --- |
-| *Windows Update* (por defecto) | solo los dominios de la caché y los servicios de Microsoft que necesitan las actualizaciones. El resto recibe un rechazo: el programa en cuestión no sale y tampoco pasa por ello a una conexión directa. Los rechazos se listan por equipo y por dominio en la página. |
-| *Todo el tráfico* | todo lo que piden los equipos. Sus otros programas escapan entonces al filtrado de su cortafuegos, que solo ve a loco. |
+| *Todo el tráfico* (por defecto) | todo lo que piden los equipos, pero solo Windows Update se guarda en caché. Sus otros programas escapan entonces al filtrado de su cortafuegos, que solo ve a loco. |
+| *Windows Update* | solo los dominios de la caché y los servicios de Microsoft que necesitan las actualizaciones. El resto recibe un rechazo, incluidas las actualizaciones de programas y los instaladores de los editores: el proxy de Windows vale para todo el equipo y no puede apuntar a unos pocos dominios. Los rechazos se listan por equipo y por dominio en la página. |
 | *Sin proxy* | nada: los agentes retiran el ajuste en su próximo contacto y los equipos salen directamente. Windows Update pasa igualmente por loco si el DNS dirige los dominios hacia él. |
 
 El script de Linux lee `/etc/os-release` y selecciona el repositorio que corresponde al equipo. Si ese repositorio

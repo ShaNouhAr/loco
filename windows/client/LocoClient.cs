@@ -75,6 +75,7 @@ namespace Loco
             try { Agent.Detached("sc.exe", "failure loco-client reset= 86400 actions= restart/60000/restart/60000/restart/300000"); }
             catch (Exception) { }
             Agent.PruneMsiCacheSoon();
+            Agent.ForgetWingetMemory();
             worker = new Thread(Loop) { IsBackground = true, Name = "loco-client" };
             worker.Start();
             remote = new RemoteControl(stopping);
@@ -1174,6 +1175,29 @@ namespace Loco
             return skip;
         }
 
+        // Mises de côté et compteurs d'échec de winget : oubliés à chaque nouvelle version de l'agent. Un logiciel
+        // écarté à cause d'une panne passagère (téléchargement refusé par le proxy du poste, installeur bloqué) n'était
+        // plus jamais proposé tant que sa version ne changeait pas ; une version de l'agent qui corrige justement ces
+        // cas doit leur rendre leur chance.
+        static readonly string WingetMemoryMarker = Path.Combine(Root, "winget-memory");
+
+        internal static void ForgetWingetMemory()
+        {
+            try
+            {
+                string current = Convert.ToString(typeof(Agent).Assembly.GetName().Version);
+                if (File.Exists(WingetMemoryMarker) && File.ReadAllText(WingetMemoryMarker).Trim() == current) return;
+                bool had = File.Exists(WingetSkipPath) || File.Exists(WingetFailPath);
+                try { File.Delete(WingetSkipPath); } catch (Exception) { }
+                try { File.Delete(WingetFailPath); } catch (Exception) { }
+                File.WriteAllText(WingetMemoryMarker, current);
+                if (had) Log(Lang.T("logiciels mis de côté : remis en jeu après la mise à jour de l'agent",
+                                    "software set aside: given another chance after the agent update",
+                                    "programas apartados: se les da otra oportunidad tras la actualización del agente"));
+            }
+            catch (Exception e) { Log("winget-memory : " + e.Message); }
+        }
+
         static void SaveWingetSkip(Dictionary<string, string> skip)
         {
             try { File.WriteAllText(WingetSkipPath, new JavaScriptSerializer().Serialize(skip)); }
@@ -1909,6 +1933,33 @@ namespace Loco
             }
         }
 
+        // Téléchargement refusé ou coupé pendant une installation. Le proxy WinHTTP posé par loco vaut pour tout le
+        // poste (WinHTTP ne sait viser ni un domaine ni un fichier PAC) : si sa portée est « Windows Update », le
+        // proxy refuse les serveurs des éditeurs et winget ne peut plus rien télécharger. Codes rencontrés en vrai :
+        // 0x80190193 (HTTP 403 du proxy), 0x80072EFF (liaison réinitialisée), 0x80072F19, 0x80072EFE, 0x80072EE2,
+        // 0x80072EE7 (nom introuvable).
+        static bool DownloadRefused(int code)
+        {
+            switch (unchecked((uint)code))
+            {
+                case 0x80190193: case 0x80072EFF: case 0x80072F19:
+                case 0x80072EFE: case 0x80072EE2: case 0x80072EE7: return true;
+                default: return false;
+            }
+        }
+
+        static string DownloadHint(int code)
+        {
+            if (!DownloadRefused(code)) return "";
+            if (File.Exists(WuProxyMarker))
+                return Lang.T(" — téléchargement refusé par le proxy du poste : sur la page Windows Update, « Ce que le proxy relaie » doit être « Tout le trafic »",
+                              " — download refused by this machine's proxy: on the Windows Update page, \"What the proxy relays\" must be \"All traffic\"",
+                              " — descarga rechazada por el proxy del equipo: en la página Windows Update, «Lo que retransmite el proxy» debe ser «Todo el tráfico»");
+            return Lang.T(" — téléchargement impossible : accès Internet du poste à vérifier",
+                          " — download impossible: check this machine's Internet access",
+                          " — descarga imposible: compruebe el acceso a Internet del equipo");
+        }
+
         // Windows Installer déjà occupé. Le code de winget ne suffit pas : quand c'est l'installeur lancé par winget
         // qui renvoie 1618, winget rend « échec de l'installeur » (0x8A150006) et met le vrai code dans sa sortie.
         static readonly Regex MsiBusyOutput = new Regex(@"exit code:?\s*(?:1618|-2147023278|0x80070652)\b", RegexOptions.IgnoreCase);
@@ -2115,8 +2166,10 @@ namespace Loco
                     string reason = MsiBusy(code, output)
                         ? Lang.T("Windows Installer est encore occupé (MSI 1618)", "Windows Installer is still busy (MSI 1618)",
                                  "Windows Installer sigue ocupado (MSI 1618)")
-                        : WingetMessage(output, code);
-                    if (!MsiBusy(code, output) && RememberFailure(pid, code) >= 3)
+                        : WingetMessage(output, code) + DownloadHint(code);
+                    // Téléchargement refusé : la panne est dans le chemin réseau, pas dans le logiciel. On ne le met
+                    // pas de côté, sinon un proxy mal réglé fait disparaître des logiciels de la liste pour toujours.
+                    if (!MsiBusy(code, output) && !DownloadRefused(code) && RememberFailure(pid, code) >= 3)
                     {
                         SetAside(pid, reason + Lang.T(" — en échec trois fois de suite", " — failed three times in a row",
                                                       " — falló tres veces seguidas"), lines, markPkg);

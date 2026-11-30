@@ -41,7 +41,6 @@ trap 'rm -f "$tmp"' EXIT
         echo "cache_peer_access loco_wu allow loco_cache_dom !CONNECT"
         echo "cache_peer_access loco_wu deny all"
         echo "never_direct allow loco_cache_dom !CONNECT"
-        echo "cache deny loco_wu_dom"
         if [ "$mode" = all ]; then
             echo "# Tout le trafic des postes est relayé (réglage « Tout le trafic » de la page Windows Update)."
             echo "http_access allow loco_clients"

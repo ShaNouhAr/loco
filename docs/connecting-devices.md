@@ -46,8 +46,8 @@ Update. *What the proxy relays*, on the *Windows Update* page, decides what it a
 
 | Choice | What goes out through loco |
 | --- | --- |
-| *Windows Update* (default) | only the cached domains and the Microsoft services the updates need. Anything else is refused: the program involved does not get out, and does not fall back to a direct connection. Refusals are listed per device and per domain on the page. |
-| *All traffic* | everything the devices ask for. Their other programs then escape your firewall's filtering, which only sees loco. |
+| *All traffic* (default) | everything the devices ask for, but only Windows Update is cached. Their other programs then escape your firewall's filtering, which only sees loco. |
+| *Windows Update* | only the cached domains and the Microsoft services the updates need. Anything else is refused, including software updates and vendor installers: the Windows proxy applies to the whole device and cannot target a few domains. Refusals are listed per device and per domain on the page. |
 | *No proxy* | nothing: the agents remove the setting at their next check-in and the devices go out directly. Windows Update still goes through loco if DNS points the domains at it. |
 
 The Linux script reads `/etc/os-release` and selects the repository matching the device. If that repository

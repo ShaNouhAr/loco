@@ -68,7 +68,7 @@
                 <label><input type="radio" name="mode" value="off" data-autosubmit {{ 'checked' if proxy_mode == 'off' }}><span>{{ _("Aucun proxy") }}</span></label>
               </div>
             </div>
-            <p class="small muted">{% if proxy_mode == 'all' %}{{ _("Tout ce que les postes demandent sort par loco : leurs autres logiciels échappent au filtrage de votre pare-feu, qui ne voit que loco.") }}{% elif proxy_mode == 'off' %}{{ _("Aucun proxy n'est posé sur les postes : ils sortent en direct. Windows Update passe quand même par loco si le DNS y redirige les domaines.") }}{% else %}{{ _("Seuls les domaines de Windows Update sont relayés. Un logiciel du poste qui essaie de sortir par loco reçoit un refus : il ne repart pas en direct pour autant.") }}{% endif %}</p>
+            <p class="small muted">{% if proxy_mode == 'all' %}{{ _("Tout ce que les postes demandent sort par loco, qui ne garde en cache que Windows Update : leurs autres logiciels échappent au filtrage de votre pare-feu, qui ne voit que loco.") }}{% elif proxy_mode == 'off' %}{{ _("Aucun proxy n'est posé sur les postes : ils sortent en direct. Windows Update passe quand même par loco si le DNS y redirige les domaines.") }}{% else %}{{ _("Seuls les domaines de Windows Update sont relayés. Le proxy de Windows vaut pour tout le poste, sans pouvoir viser quelques domaines : le reste reçoit un refus, y compris les mises à jour de logiciels et les installeurs des éditeurs.") }}{% endif %}</p>
           </form>
           {% else %}<p class="small"><span class="st ok">{{ _("Actif : les postes gérés sont dirigés vers le proxy") }}</span></p>{% endif %}
         </div>
@@ -76,7 +76,7 @@
       {% if refusals and refusals.rows %}
       <details class="set-help">
         <summary>{{ _("Refusé par le proxy : %(n)s requêtes vers %(h)s domaines", n=refusals.total, h=refusals.hosts) }}</summary>
-        <p class="hint">{{ _("Ces postes ont demandé à loco autre chose que Windows Update. Le proxy a refusé : le logiciel concerné n'est pas sorti. Pour le laisser passer en direct, choisissez « Aucun proxy » ; pour le relayer, ajoutez son domaine aux domaines redirigés.") }}</p>
+        <p class="hint">{{ _("Ces postes ont demandé à loco autre chose que Windows Update. Le proxy a refusé : le logiciel concerné n'est pas sorti. Pour les laisser passer, choisissez « Tout le trafic » (ou « Aucun proxy », et les postes sortiront en direct).") }}</p>
         <div class="table-wrap">
           <table>
             <thead><tr><th>{{ _("Poste") }}</th><th>{{ _("Domaine") }}</th><th class="num">{{ _("Requêtes") }}</th></tr></thead>

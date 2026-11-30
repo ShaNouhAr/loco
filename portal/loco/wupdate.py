@@ -223,7 +223,12 @@ def _parse_log(max_bytes, recent):
 
 
 def proxy_mode(conn=None):
-    """Portée du proxy poussé aux postes : « wu » (Windows Update seulement, par défaut), « all » ou « off »."""
+    """Portée du proxy poussé aux postes : « all » (tout le trafic, par défaut), « wu » ou « off ».
+
+    Le proxy WinHTTP d'un poste Windows vaut pour tout Internet : WinHTTP ne sait viser ni un domaine ni un fichier
+    PAC. Ne relayer que Windows Update coupe donc tout le reste du poste, à commencer par les téléchargements de
+    winget et les installeurs des éditeurs (0x80072EFF, 0x80072F19, 0x80190193 « Interdit »). Le proxy relaie donc
+    tout par défaut et ne met en cache que Windows Update ; « wu » reste disponible pour qui veut le verrouiller."""
     query = "SELECT value FROM settings WHERE key='wu_proxy_mode'"
     try:
         if conn is not None:
@@ -234,9 +239,9 @@ def proxy_mode(conn=None):
             with transaction() as outside:              # installation, ligne de commande (loco-config write-maps)
                 row = outside.execute(query).fetchone()
     except Exception:                                   # base pas encore créée (première installation)
-        return "wu"
+        return "all"
     value = row[0] if row else ""
-    return value if value in config.WU_PROXY_MODES else "wu"
+    return value if value in config.WU_PROXY_MODES else "all"
 
 
 def _shortest(domains):

@@ -685,7 +685,7 @@ if [ "$WU_ENABLED" = 1 ] && command -v squid >/dev/null 2>&1; then
     # gardée telle quelle le temps que loco-squid la régénère.
     [ -f /etc/squid/loco-destinations.conf ] || : > /etc/squid/loco-destinations.conf
     if [ ! -d "$DATA/wuproxy/00" ]; then squid -z -f /etc/squid/squid.conf >/dev/null 2>&1 || true; fi
-    # Destinations relayées : générées depuis le choix du portail (Windows Update seulement, par défaut).
+    # Destinations relayées : générées depuis le choix du portail (tout le trafic, par défaut ; seul Windows Update est mis en cache).
     ln -sf "$PREFIX/bin/loco-squid" /usr/local/sbin/loco-squid
     LOCO_STATE="$STATE" "$PREFIX/bin/loco-squid" \
         || warn "le proxy Windows Update relaie tout le trafic des postes : politique de destinations refusée par squid." "the Windows Update proxy relays all device traffic: destination policy refused by squid." "el proxy de Windows Update retransmite todo el tráfico de los equipos: política de destinos rechazada por squid."

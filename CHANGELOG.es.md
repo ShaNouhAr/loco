@@ -2,6 +2,13 @@
 
 # Registro de cambios
 
+## 2.213.0 — 2026-11-30
+
+- **El proxy de los equipos vuelve a retransmitirlo todo y solo guarda en caché Windows Update.** Limitarlo a Windows Update (valor por defecto de la 2.212.0) cortaba todo lo demás del equipo: el proxy de Windows vale para toda la máquina y no sabe apuntar a unos pocos dominios, de modo que winget ya no podía descargar nada y las actualizaciones de programas fallaban una tras otra (0x80072EFF, 0x80072F19, «Prohibido (403)» — medido en un Windows 11 real detrás del proxy). *Todo el tráfico* vuelve a ser el ajuste por defecto; el proxy en sí no guarda nada, la caché de Windows Update sigue en manos de loco. *Solo Windows Update* sigue disponible y ahora dice claramente lo que rechaza.
+- **Una actualización de programa que no puede descargarse ya no aparta el programa.** Tres rechazos seguidos lo retiraban de la lista hasta que cambiara su versión — un proxy mal ajustado hacía desaparecer programas para siempre. Una descarga rechazada o cortada se señala ahora como tal, con lo que hay que comprobar, y el programa permanece en la lista.
+- **Los programas apartados recuperan su oportunidad tras cada actualización del agente**, para que una avería corregida por el agente no deje un programa fuera de la lista para siempre.
+- **El área de notificación muestra la versión del agente** — en su información sobre herramientas, al principio de su menú y en la ventana de detalles.
+
 ## 2.212.1 — 2026-11-30
 
 - **Corregido: el proxy rompía Windows Update en lugar de limitarse a retransmitirlo (2.212.0).** Dos fallos, encontrados en un equipo Windows real: los servicios que Windows consulta sin guardarlos nunca en caché (búsqueda de actualizaciones, ajustes en línea) se desviaban a la caché local, que no los conoce y los rechazaba; y la prueba de conexión de Windows era rechazada, de modo que un equipo podía creerse sin conexión y renunciar a actualizarse sin salir siquiera a la red. Los dominios retransmitidos y los dominios en caché son ahora dos listas distintas.

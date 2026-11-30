@@ -46,8 +46,8 @@ Windows Update. *Ce que le proxy relaie*, sur la page *Windows Update*, décide 
 
 | Choix | Ce qui sort par loco |
 | --- | --- |
-| *Windows Update* (par défaut) | seulement les domaines du cache et les services Microsoft dont les mises à jour ont besoin. Le reste reçoit un refus : le logiciel concerné ne sort pas, et ne repart pas en direct pour autant. Les refus sont listés par poste et par domaine sur la page. |
-| *Tout le trafic* | tout ce que les postes demandent. Leurs autres logiciels échappent alors au filtrage de votre pare-feu, qui ne voit que loco. |
+| *Tout le trafic* (par défaut) | tout ce que les postes demandent, mais seul Windows Update est mis en cache. Leurs autres logiciels échappent alors au filtrage de votre pare-feu, qui ne voit que loco. |
+| *Windows Update* | seulement les domaines du cache et les services Microsoft dont les mises à jour ont besoin. Le reste reçoit un refus, y compris les mises à jour de logiciels et les installeurs des éditeurs : le proxy de Windows vaut pour tout le poste, sans pouvoir viser quelques domaines. Les refus sont listés par poste et par domaine sur la page. |
 | *Aucun proxy* | rien : les agents retirent le réglage à leur prochain contact et les postes sortent en direct. Windows Update passe quand même par loco si le DNS y redirige les domaines. |
 
 Le script Linux lit `/etc/os-release` et sélectionne le dépôt correspondant au poste. Si ce dépôt

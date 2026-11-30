@@ -1,6 +1,7 @@
 // Compagnon non privilégié de loco-client : affiche exclusivement l'état publié par le service.
 // Il ne contacte pas le serveur, ne lit pas les jetons et ne lance aucune action d'administration.
 using System;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
@@ -41,6 +42,7 @@ namespace Loco
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
         readonly ToolStripMenuItem summary = new ToolStripMenuItem { Enabled = false };
         DesktopStatus status = new DesktopStatus();
+        readonly string version = AgentVersion();
         Icon icon;
         Form details;
         Label description;
@@ -50,7 +52,8 @@ namespace Loco
         public TrayContext()
         {
             var menu = new ContextMenuStrip();
-            menu.Items.Add(new ToolStripMenuItem(Lang.T("loco · État du poste", "loco · Machine status", "loco · Estado del equipo")) { Enabled = false });
+            menu.Items.Add(new ToolStripMenuItem((version == "" ? "loco" : "loco " + version)
+                + Lang.T(" · État du poste", " · Machine status", " · Estado del equipo")) { Enabled = false });
             menu.Items.Add(summary);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(Lang.T("Détails…", "Details…", "Detalles…"), null, delegate { ShowDetails(); });
@@ -67,6 +70,31 @@ namespace Loco
             timer.Start();
         }
 
+        // Version de l'agent : celle du service, pris dans le même dossier — pendant une mise à jour, le service est
+        // remplacé avant que ce compagnon ne soit relancé. Repli : la version de ce programme.
+        static string AgentVersion()
+        {
+            try
+            {
+                string exe = Path.Combine(Path.GetDirectoryName(Application.ExecutablePath) ?? "", "loco-client.exe");
+                if (File.Exists(exe))
+                {
+                    string found = FileVersionInfo.GetVersionInfo(exe).FileVersion ?? "";
+                    if (found != "") return Shorten(found);
+                }
+            }
+            catch (Exception) { }
+            try { return Shorten(typeof(TrayContext).Assembly.GetName().Version.ToString()); }
+            catch (Exception) { return ""; }
+        }
+
+        // « 2.213.0.0 » se lit « 2.213.0 » : le quatrième nombre ne sert pas ici.
+        static string Shorten(string version)
+        {
+            string[] parts = version.Split('.');
+            return parts.Length == 4 && parts[3] == "0" ? string.Join(".", parts, 0, 3) : version;
+        }
+
         string Heading()
         {
             return status.Color == "green" ? Lang.T("À jour", "Up to date", "Actualizado") : status.Color == "red" ? Lang.T("Beaucoup de mises à jour", "Many updates", "Muchas actualizaciones") : status.Color == "orange" ? Lang.T("Mises à jour disponibles", "Updates available", "Actualizaciones disponibles") : Lang.T("Informations indisponibles", "Status unavailable", "Información no disponible");
@@ -75,14 +103,15 @@ namespace Loco
         string DetailsText()
         {
             string when = status.UpdatedAt == "" ? Lang.T("Aucun contact connu", "No check-in yet", "Ningún contacto conocido") : Lang.T("Dernier contact : ", "Last check-in: ", "Último contacto: ") + DateTime.Parse(status.UpdatedAt).ToLocalTime().ToString("g");
-            return Heading() + "\r\n\r\n" + status.Reason + "\r\n\r\n" + when +
+            string release = version == "" ? "" : Lang.T("\r\nVersion de l'agent : ", "\r\nAgent version: ", "\r\nVersión del agente: ") + version;
+            return Heading() + "\r\n\r\n" + status.Reason + "\r\n\r\n" + when + release +
                 Lang.T("\r\n\r\nCet indicateur est informatif. Les mises à jour sont pilotées par votre administrateur depuis loco.", "\r\n\r\nThis indicator is informational. Updates are managed by your administrator from loco.", "\r\n\r\nEste indicador es informativo. Las actualizaciones las gestiona su administrador desde loco.");
         }
 
         void Refresh()
         {
             status = DesktopStatus.Load();
-            string text = "loco · " + status.Reason;
+            string text = (version == "" ? "loco" : "loco " + version) + " · " + status.Reason;
             tray.Text = text.Length > 63 ? text.Substring(0, 60) + "…" : text;
             summary.Text = Heading();
             if (lastColor != status.Color)
@@ -122,7 +151,7 @@ namespace Loco
         void ShowDetails()
         {
             if (details != null && !details.IsDisposed) { details.Activate(); return; }
-            details = new Form { Text = Lang.T("loco · État des mises à jour", "loco · Update status", "loco · Estado de las actualizaciones"), ClientSize = new Size(460, 260),
+            details = new Form { Text = Lang.T("loco · État des mises à jour", "loco · Update status", "loco · Estado de las actualizaciones"), ClientSize = new Size(460, 290),
                 StartPosition = FormStartPosition.CenterScreen, FormBorderStyle = FormBorderStyle.FixedDialog,
                 MaximizeBox = false, MinimizeBox = false, Icon = icon };
             description = new Label { Text = DetailsText(), Dock = DockStyle.Fill, Padding = new Padding(22), AutoSize = false };

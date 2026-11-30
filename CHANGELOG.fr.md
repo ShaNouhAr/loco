@@ -2,6 +2,13 @@
 
 # Journal des versions
 
+## 2.213.0 — 2026-11-30
+
+- **Le proxy des postes relaie de nouveau tout, et ne met en cache que Windows Update.** Le limiter à Windows Update (défaut de la 2.212.0) coupait tout le reste du poste : le proxy de Windows vaut pour toute la machine et ne sait pas viser quelques domaines, si bien que winget ne pouvait plus rien télécharger et que les mises à jour de logiciels échouaient les unes après les autres (0x80072EFF, 0x80072F19, « Interdit (403) » — mesuré sur un vrai Windows 11 derrière le proxy). *Tout le trafic* redevient le réglage par défaut ; le proxy lui-même ne garde rien, le cache de Windows Update reste tenu par loco. *Windows Update seulement* reste disponible, et dit maintenant clairement ce qu'il refuse.
+- **Une mise à jour de logiciel qui ne peut pas se télécharger ne met plus le logiciel de côté.** Trois refus de suite le retiraient de la liste jusqu'au changement de sa version — un proxy mal réglé faisait ainsi disparaître des logiciels pour de bon. Un téléchargement refusé ou coupé est désormais signalé comme tel, avec ce qu'il faut vérifier, et le logiciel reste dans la liste.
+- **Les logiciels mis de côté retrouvent leur chance après chaque mise à jour de l'agent**, pour qu'une panne corrigée par l'agent ne laisse pas un logiciel hors de la liste pour toujours.
+- **La zone de notification affiche la version de l'agent** — dans son infobulle, en tête de son menu et dans la fenêtre de détails.
+
 ## 2.212.1 — 2026-11-30
 
 - **Corrigé : le proxy cassait Windows Update au lieu de seulement le relayer (2.212.0).** Deux défauts, trouvés sur un vrai poste Windows : les services que Windows interroge sans jamais les mettre en cache (recherche des mises à jour, réglages en ligne) étaient détournés vers le cache local, qui ne les connaît pas et les refusait ; et le test de connexion de Windows était refusé, si bien qu'un poste pouvait se croire hors ligne et renoncer à se mettre à jour sans même sortir sur le réseau. Les domaines relayés et les domaines mis en cache sont désormais deux listes distinctes.
