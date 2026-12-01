@@ -2,6 +2,12 @@
 
 # Journal des versions
 
+## 2.215.0 — 2026-12-01
+
+- **Mode code pour les LLM.** Au lieu d'appeler les outils de loco un par un, un LLM peut maintenant écrire un court script qui les enchaîne — « pour chaque poste Windows qui a des mises à jour en attente, lance la mise à jour et dis-moi lesquels ont refusé » — et ne récupérer que ce dont il a besoin. Activez *Exécuter un script* et *Fonctions du mode code* sur une clé : le client ne voit alors plus que ces deux outils, ce qui allège son contexte, et chaque autre outil coché sur la clé devient une fonction de `loco` dans ses scripts (`loco.list_devices()`, `loco.update_device(device=12)`…).
+  - **Sûr par construction** : les scripts sont un sous-ensemble de Python exécuté par un interpréteur écrit dans loco, sans `exec` ni `eval` — ni objets internes de Python, ni import, ni fichiers, ni réseau. Chaque appel `loco.…` passe par les mêmes contrôles qu'un appel direct (outil coché, droits du compte, son parc) et entre au journal.
+  - Borné : durée (jusqu'à 10 minutes), étapes, 500 appels de loco, tailles, sortie, un script à la fois par clé. Aussi en HTTP : `POST /api/v1/code`.
+
 ## 2.214.1 — 2026-12-01
 
 - **Corrigé : un agent Windows pouvait rester sur une ancienne version pour de bon.** Quand loco arrêtait un installeur qui ne finissait pas (un installeur qui attend une fenêtre que personne ne voit, Epic Online Services par exemple), l'installation restait ouverte *dans* Windows Installer. Dès lors toute installation MSI du poste échouait en « une autre installation est en cours » (1618) — mise à jour de l'agent comprise — alors que Windows Installer paraissait libre ; l'agent comptait chaque refus comme un essai raté, attendait une heure, et abandonnait au troisième. Vu sur un vrai poste : bloqué 19 heures.

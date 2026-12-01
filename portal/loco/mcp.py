@@ -18,12 +18,13 @@ import json
 import os
 import re
 import secrets
+import threading
 import time
 
 from flask import abort, current_app, flash, g, render_template, request
 from werkzeug.exceptions import HTTPException
 
-from . import app, config, features, fleet, groups, journal, permissions, proxmox_system, reservations, scope, scripts, update_blocks, wake
+from . import app, codemode, config, features, fleet, groups, journal, permissions, proxmox_system, reservations, scope, scripts, update_blocks, wake
 from .auth import audit, can, can_manage_user, login_required, require
 from .db import db
 from .i18n import L_, _, locale
@@ -72,7 +73,7 @@ class ProtocolError(Exception):
 # --------------------------------------------------------------------------- catalogue des outils
 
 GROUPS = (("fleet", L_("Parc")), ("remote", L_("Accès distant")), ("software", L_("Logiciels Windows")),
-          ("scripts", L_("Scripts")), ("server", L_("Serveur et journal")))
+          ("scripts", L_("Scripts")), ("server", L_("Serveur et journal")), ("code", L_("Mode code")))
 TOOLS = {}
 
 
@@ -893,6 +894,153 @@ def _journal(args):
                         "label": str(journal.describe(r["action"])["label"]), "detail": r["detail"]} for r in rows]}
 
 
+# --------------------------------------------------------------------------- mode code (« Code Mode »)
+# Un script court enchaîne les outils de cet accès en un seul appel (codemode.py). Chaque appel « loco.outil(...) »
+# passe par la même vérification qu'un appel direct : outil coché sur la clé, droits actuels du compte, parc de son
+# profil, arguments validés, journal. Un accès qui a le mode code ne présente plus au client que ses deux outils (et la
+# capture d'écran, qui rend une image qu'un script ne peut pas transmettre) : c'est là que le contexte s'allège.
+
+CODE_TOOLS = ("execute_code", "code_api")
+CODE_DIRECT = ("desktop_screenshot",)
+_CODE_RUNNING = set()
+_CODE_LOCK = threading.Lock()
+MAX_CODE_RESULT = 200_000
+
+
+def listed(tools):
+    """Outils présentés au client (tools/list) : en mode code, les siens seulement."""
+    if any(t["name"] == "execute_code" for t in tools):
+        return [t for t in tools if t["name"] in CODE_TOOLS or t["name"] in CODE_DIRECT]
+    return tools
+
+
+def _python_type(spec):
+    kind = spec.get("type")
+    if kind == "string":
+        return " | ".join(repr(v) for v in spec["enum"]) if spec.get("enum") else "str"
+    if kind == "array":
+        return f"list[{_python_type(spec.get('items', {}))}]"
+    return {"integer": "int", "boolean": "bool"}.get(kind, "any")
+
+
+def _signature(t):
+    props, required = t["schema"]["properties"], list(t["schema"].get("required", ()))
+    parts = [f"{k}: {_python_type(props[k])}" for k in required]
+    parts += [f"{k}: {_python_type(v)} = None" for k, v in props.items() if k not in required]
+    return f"loco.{t['name']}({', '.join(parts)})"
+
+
+def _describe(query=None):
+    """Fonctions du mode code de cet accès : une ligne chacune, ou en détail celles qui répondent à « query »."""
+    usable = [t for t in g.mcp["tools"] if t["name"] not in CODE_TOOLS]
+    if not query:
+        return [{"function": _signature(t), "summary": t["description"].split(". ")[0].rstrip(".") + ".",
+                 "read_only": t["read_only"]} for t in usable]
+    words = str(query).lower().split()
+    hits = [t for t in usable if all(w in (t["name"] + " " + t["description"]).lower() for w in words)]
+    return [{"function": _signature(t), "description": t["description"], "read_only": t["read_only"],
+             "arguments": {k: v.get("description", "") for k, v in t["schema"]["properties"].items()}} for t in hits]
+
+
+def _code_call(t):
+    """L'appel « loco.<outil>(...) » d'un script : arguments validés comme ceux d'un appel direct, puis l'outil."""
+    required = list(t["schema"].get("required", ()))
+
+    def call(args, kwargs):
+        if len(args) > len(required):
+            raise codemode.ScriptError("TypeError", f"loco.{t['name']}() takes at most {len(required)} positional "
+                                       f"argument(s) ({', '.join(required) or 'none'}): pass the others by name")
+        values = dict(kwargs)
+        for name, value in zip(required, args):
+            if name in values:
+                raise codemode.ScriptError("TypeError", f"loco.{t['name']}() got multiple values for '{name}'")
+            values[name] = value
+        try:
+            data = t["handler"](arguments(t, values))
+        except ToolError as e:
+            db().rollback()
+            raise codemode.ScriptError("LocoError", str(e))
+        except HTTPException as e:
+            db().rollback()
+            raise codemode.ScriptError("LocoError", str(e.description or e.name))
+        except Exception:
+            db().rollback()
+            current_app.logger.exception("mcp: échec de l'outil %s (mode code)", t["name"])
+            raise codemode.ScriptError("LocoError", "internal error in loco while running this tool (see the server log)")
+        # Données simples seulement (dates en texte) ; une image (capture d'écran) ne passe pas par un script.
+        return json.loads(json.dumps(data, ensure_ascii=False, default=str))
+    return call
+
+
+EXECUTE_DESCRIPTION = (
+    "Run a short Python script in loco's code mode, to chain several loco actions in ONE call (loops, filters, "
+    "conditions) and get back only what you need. Inside the script, every loco tool this access may use is a "
+    "function of the `loco` object, taking the tool's arguments by name and returning its JSON result as dicts and "
+    "lists, e.g. `for d in loco.list_devices(status='updates_pending')['devices']: loco.update_device(device=d['id'])`. "
+    "Set `result = ...` (or `return ...` at top level) for the value sent back; print() output is returned too. "
+    "Call code_api (or loco.functions() in a script) for the functions and their arguments; print a result to see "
+    "its fields. The language is a safe subset of Python: variables, if/for/while, def and lambda, comprehensions, "
+    "f-strings, try/except (a failing loco call raises LocoError, with its message), str/list/dict/set methods, "
+    "len, range, sorted, min, max, sum, any, all, enumerate, zip, round, abs, str, int, float, bool, list, dict, set, "
+    "tuple, isinstance, print, loco.sleep(seconds), loco.now(). Not available: import, classes, with, global, "
+    "attributes other than those methods, files, network. Limits: timeout_seconds (default 120, at most 600), "
+    f"{codemode.MAX_CALLS} loco calls and about {codemode.MAX_STEPS // 1_000_000} million steps per script. Each loco "
+    "call is checked like a direct tool call (same rights, same devices) and journaled; when the script fails, the "
+    "calls made before the error have still happened.")
+
+
+@tool("execute_code", "code", "Run a code-mode script", L_("Exécuter un script (mode code)"),
+      L_("L’assistant enchaîne en un seul appel les outils cochés sur cette clé (boucles, filtres, conditions). Il ne voit "
+         "alors plus que les outils du mode code, ce qui allège son contexte."), (),
+      EXECUTE_DESCRIPTION,
+      {"code": {"type": "string", "minLength": 1, "maxLength": codemode.MAX_CODE, "description": "The Python script."},
+       "timeout_seconds": {"type": "integer", "minimum": 5, "maximum": 600,
+                           "description": "Time allowed for the whole script, loco calls included (default 120)."}},
+      required=("code",), read_only=False, idempotent=False)
+def _execute_code(args):
+    key = g.mcp["token"]["id"]
+    with _CODE_LOCK:
+        if key in _CODE_RUNNING:
+            raise ToolError("A code-mode script of this access is already running: wait for it to finish.")
+        _CODE_RUNNING.add(key)
+    try:
+        functions = {t["name"]: _code_call(t) for t in g.mcp["tools"] if t["name"] not in CODE_TOOLS}
+        try:
+            out = codemode.run(args["code"], functions, args.get("timeout_seconds", 120), describe=_describe)
+        except codemode.ScriptError as e:
+            interpreter = getattr(e, "interpreter", None)
+            calls = interpreter.calls if interpreter else 0
+            printed = "".join(interpreter.output) if interpreter else ""
+            audit("mcp.code", f"{counted(calls, 'appel')} de loco, {getattr(e, 'seconds', 0):.1f} s, erreur : {e.kind}{_via()}")
+            message = f"Script error, {e.text()}"
+            if calls:
+                message += f"\n{calls} loco call(s) ran before the error (their effects stay)."
+            if printed:
+                message += "\nOutput so far:\n" + _clip(printed, codemode.MAX_OUTPUT)
+            raise ToolError(message)
+        size = len(json.dumps(out["result"], ensure_ascii=False, default=str))
+        if size > MAX_CODE_RESULT:
+            audit("mcp.code", f"{counted(out['calls'], 'appel')} de loco, {out['seconds']:.1f} s, résultat trop grand{_via()}")
+            raise ToolError(f"The script ran ({out['calls']} loco call(s)), but its result is too large ({size} characters, "
+                            f"at most {MAX_CODE_RESULT}): return only what you need.")
+        audit("mcp.code", f"{counted(out['calls'], 'appel')} de loco, {out['seconds']:.1f} s{_via()}")
+        return {"result": out["result"], "output": _clip(out["output"], codemode.MAX_OUTPUT), "calls": out["calls"],
+                "seconds": out["seconds"]}
+    finally:
+        with _CODE_LOCK:
+            _CODE_RUNNING.discard(key)
+
+
+@tool("code_api", "code", "Describe code-mode functions", L_("Fonctions du mode code"),
+      L_("Liste les fonctions que ses scripts peuvent appeler, avec leurs arguments."), (),
+      "List the functions loco's code mode offers to execute_code scripts: one per loco tool this access may use, "
+      "with its Python signature. Without query, every function in one line; with query (words), the matching "
+      "functions in full, with the description of each argument.",
+      {"query": {"type": "string", "maxLength": 100, "description": "Words to look for, e.g. 'update windows'."}})
+def _code_api(args):
+    return {"functions": _describe(args.get("query"))}
+
+
 # --------------------------------------------------------------------------- jetons
 
 def _now():
@@ -1040,7 +1188,7 @@ def _modern(msg_id, method, params, meta, notification):
         result = {"supportedVersions": list(MODERN), "capabilities": {"tools": {"listChanged": False}},
                   "instructions": INSTRUCTIONS, "ttlMs": LIST_TTL_MS, "cacheScope": "private"}
     elif method == "tools/list":
-        result = {"tools": [definition(t) for t in g.mcp["tools"]], "ttlMs": LIST_TTL_MS, "cacheScope": "private"}
+        result = {"tools": [definition(t) for t in listed(g.mcp["tools"])], "ttlMs": LIST_TTL_MS, "cacheScope": "private"}
     elif method == "tools/call":
         result = _call(params, True)
     else:
@@ -1065,7 +1213,7 @@ def _legacy(msg_id, method, params, notification):
     if method == "ping":
         result = {}
     elif method == "tools/list":
-        result = {"tools": [definition(t) for t in g.mcp["tools"]]}
+        result = {"tools": [definition(t) for t in listed(g.mcp["tools"])]}
     elif method == "tools/call":
         result = _call(params, version in STRUCTURED)
     else:

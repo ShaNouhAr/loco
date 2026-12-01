@@ -2,6 +2,12 @@
 
 # Changelog
 
+## 2.215.0 — 2026-12-01
+
+- **Code mode for LLMs.** Instead of calling loco's tools one by one, an LLM can now write a short script that chains them — "for every Windows device with pending updates, start the update and tell me which ones refused" — and get back only what it needs. Enable *Run a script* and *Code-mode functions* on a key: the client then only sees these two tools, which keeps its context small, and every other tool ticked on the key becomes a function of `loco` in its scripts (`loco.list_devices()`, `loco.update_device(device=12)`…).
+  - **Safe by construction**: scripts are a subset of Python run by an interpreter written in loco, without `exec` or `eval` — no Python internals, no import, no files, no network. Each `loco.…` call goes through the same checks as a direct call (ticked tool, the account's rights, its fleet) and lands in the audit log.
+  - Bounded: time (up to 10 minutes), steps, 500 loco calls, sizes, output, one script at a time per key. Also over HTTP: `POST /api/v1/code`.
+
 ## 2.214.1 — 2026-12-01
 
 - **Fixed: a Windows agent could stay on an old version for good.** When loco stopped an installer that never finished (an installer waiting for a window nobody sees, Epic Online Services for instance), the installation stayed open *inside* Windows Installer. From then on every MSI installation on the machine failed with "another installation is in progress" (1618) — the agent's own update included — while Windows Installer looked free; the agent counted each refusal as a failed attempt, waited an hour, and gave up after three. Seen on a real machine: blocked for 19 hours.

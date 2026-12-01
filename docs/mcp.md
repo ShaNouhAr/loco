@@ -74,6 +74,32 @@ Codex refuses this connection when loco is reached through a private IP address:
 
 The **Create MCP and API keys** right (administrators by default) lets you create your own keys and revoke those of the accounts you manage. The feature can be turned off in **Features** ("MCP and API").
 
+## Code mode
+
+Instead of calling tools one by one — every result passing through the LLM's context — the LLM can write a **short
+script** that chains them: "for every Windows device with pending updates, start the update, and tell me which ones
+refused". Only what the script returns comes back.
+
+- **Enable it** on a key with the *Code mode* group: **Run a script** (`execute_code`) and **Code-mode functions**
+  (`code_api`). The client then **only sees these two tools** (and the screenshot, which returns an image), which keeps
+  its context small; every other tool ticked on the key becomes a function of the `loco` object in its scripts, e.g.
+  `loco.list_devices(status="updates_pending")`, `loco.update_device(device=12)`. `code_api` (or `loco.functions()`
+  in a script) lists them with their arguments.
+- **Language**: a safe subset of Python — variables, `if`/`for`/`while`, `def` and `lambda`, comprehensions, f-strings,
+  `try`/`except` (a refused loco call raises `LocoError` with its message), the methods of texts, lists, dicts and sets,
+  the usual built-in functions (`len`, `range`, `sorted`, `min`, `max`, `sum`, `any`, `all`, `enumerate`, `zip`,
+  `round`, `str`, `int`…), `print`, `loco.sleep(seconds)`, `loco.now()`. `result = …` (or a top-level `return`) is the
+  value returned, `print` output comes back too.
+- **Safe by construction**: scripts are run by an interpreter written in loco, **without `exec` or `eval`**. A script
+  only handles plain values and the functions it is given: no Python internals, no `import`, no files, no network,
+  no processes — none of this exists in the language. **Each `loco.…` call goes through the same checks as a direct
+  call** (tool ticked on the key, current rights of its account, its profile's fleet, arguments validated) and lands in
+  the audit log; the script itself is logged too ("Code-mode script run", with its number of calls).
+- **Limits**: `timeout_seconds` (120 by default, up to 600), 500 loco calls and about 2 million steps per script,
+  bounded sizes for texts, lists and numbers, 24,000 characters of output, one script at a time per key. When a script
+  fails, its error names the line, and the calls made before it **have happened** (an update started stays started).
+- **Over HTTP** too: `POST /api/v1/code` with `{"code": "…", "timeout_seconds": 60}`, `GET /api/v1/code/functions`.
+
 ## REST API (HTTP)
 
 The same keys open a **REST API**: each tool of the MCP server is an ordinary HTTP route, for a script, a

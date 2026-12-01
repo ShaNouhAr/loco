@@ -42,6 +42,8 @@ ROUTES = (
     ("GET", "/overview", "get_overview"),
     ("GET", "/server", "get_server_status"),
     ("GET", "/journal", "search_journal"),
+    ("POST", "/code", "execute_code"),
+    ("GET", "/code/functions", "code_api"),
 )
 PATTERNS = [(method, path, tool, re.compile("^" + re.sub(r"\{(\w+)\}", r"(?P<\1>[^/]+)", path) + "$"))
             for method, path, tool in ROUTES]

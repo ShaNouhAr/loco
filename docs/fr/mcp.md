@@ -74,6 +74,34 @@ Codex refuse cette connexion quand loco est joint par une adresse IP privée : i
 
 Le droit **Créer des clés MCP et API** (administrateurs par défaut) permet de créer ses propres clés et de révoquer celles des comptes que l’on gère. Fonction désactivable dans **Fonctionnalités** (« MCP et API »).
 
+## Mode code
+
+Au lieu d'appeler les outils un par un — chaque résultat passant par le contexte du LLM —, le LLM peut écrire un
+**court script** qui les enchaîne : « pour chaque poste Windows qui a des mises à jour en attente, lance la mise à jour,
+et dis-moi lesquels ont refusé ». Seul ce que le script rend revient.
+
+- **L'activer** sur une clé avec le groupe *Mode code* : **Exécuter un script** (`execute_code`) et **Fonctions du mode
+  code** (`code_api`). Le client **ne voit alors plus que ces deux outils** (et la capture d'écran, qui rend une image),
+  ce qui allège son contexte ; chaque autre outil coché sur la clé devient une fonction de l'objet `loco` dans ses
+  scripts, par exemple `loco.list_devices(status="updates_pending")`, `loco.update_device(device=12)`. `code_api` (ou
+  `loco.functions()` dans un script) les liste avec leurs arguments.
+- **Langage** : un sous-ensemble sûr de Python — variables, `if`/`for`/`while`, `def` et `lambda`, compréhensions,
+  f-strings, `try`/`except` (un appel refusé par loco lève `LocoError` avec son message), les méthodes des textes, listes,
+  dictionnaires et ensembles, les fonctions intégrées courantes (`len`, `range`, `sorted`, `min`, `max`, `sum`, `any`,
+  `all`, `enumerate`, `zip`, `round`, `str`, `int`…), `print`, `loco.sleep(secondes)`, `loco.now()`. `result = …` (ou un
+  `return` au premier niveau) est la valeur rendue, ce qu'affiche `print` revient aussi.
+- **Sûr par construction** : les scripts sont exécutés par un interpréteur écrit dans loco, **sans `exec` ni `eval`**.
+  Un script ne manipule que des valeurs simples et les fonctions qu'on lui donne : pas d'objets internes de Python, pas
+  d'`import`, de fichiers, de réseau ni de processus — rien de tout cela n'existe dans le langage. **Chaque appel
+  `loco.…` passe par les mêmes contrôles qu'un appel direct** (outil coché sur la clé, droits actuels de son compte,
+  parc de son profil, arguments validés) et entre au journal ; le script lui-même aussi (« Script du mode code
+  exécuté », avec son nombre d'appels).
+- **Limites** : `timeout_seconds` (120 par défaut, jusqu'à 600), 500 appels de loco et environ 2 millions d'étapes par
+  script, tailles bornées des textes, listes et nombres, 24 000 caractères de sortie, un script à la fois par clé.
+  Quand un script échoue, son erreur nomme la ligne, et les appels faits avant **ont eu lieu** (une mise à jour lancée
+  reste lancée).
+- **En HTTP** aussi : `POST /api/v1/code` avec `{"code": "…", "timeout_seconds": 60}`, `GET /api/v1/code/functions`.
+
 ## API REST (HTTP)
 
 Les mêmes clés ouvrent une **API REST** : chaque outil du serveur MCP est une route HTTP ordinaire, pour un script, une

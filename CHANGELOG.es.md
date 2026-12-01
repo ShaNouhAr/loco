@@ -2,6 +2,12 @@
 
 # Registro de cambios
 
+## 2.215.0 — 2026-12-01
+
+- **Modo código para los LLM.** En lugar de llamar a las herramientas de loco una a una, un LLM puede ahora escribir un script corto que las encadena — «para cada equipo Windows con actualizaciones pendientes, lanza la actualización y dime cuáles la rechazaron» — y recuperar solo lo que necesita. Active *Ejecutar un script* y *Funciones del modo código* en una clave: el cliente solo ve entonces esas dos herramientas, lo que aligera su contexto, y cada otra herramienta marcada en la clave se vuelve una función de `loco` en sus scripts (`loco.list_devices()`, `loco.update_device(device=12)`…).
+  - **Seguro por construcción**: los scripts son un subconjunto de Python ejecutado por un intérprete escrito en loco, sin `exec` ni `eval` — ni objetos internos de Python, ni import, ni archivos, ni red. Cada llamada `loco.…` pasa por los mismos controles que una llamada directa (herramienta marcada, permisos de la cuenta, su parque) y entra en el registro.
+  - Acotado: tiempo (hasta 10 minutos), pasos, 500 llamadas a loco, tamaños, salida, un script a la vez por clave. También por HTTP: `POST /api/v1/code`.
+
 ## 2.214.1 — 2026-12-01
 
 - **Corregido: un agente de Windows podía quedarse en una versión antigua para siempre.** Cuando loco detenía un instalador que no terminaba (un instalador que espera una ventana que nadie ve, Epic Online Services por ejemplo), la instalación quedaba abierta *dentro* de Windows Installer. A partir de ahí toda instalación MSI del equipo fallaba con «hay otra instalación en curso» (1618) — incluida la actualización del agente — aunque Windows Installer parecía libre; el agente contaba cada rechazo como un intento fallido, esperaba una hora y abandonaba al tercero. Visto en un equipo real: bloqueado 19 horas.
