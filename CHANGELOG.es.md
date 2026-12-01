@@ -2,6 +2,16 @@
 
 # Registro de cambios
 
+## 2.214.0 — 2026-12-01
+
+- **Un programa cuyo instalador cambió de tecnología se actualiza de verdad.** winget se niega a instalar por encima («la tecnología de instalación es diferente», 0x8A15008E — Audacity, entre otros): ahora loco descarga el nuevo instalador, desinstala la versión antigua e instala la nueva. El instalador se obtiene *antes* de cualquier desinstalación, para que un equipo nunca pierda un programa que no se pudiera volver a poner; y si el equipo se detiene a mitad, la instalación se retoma en la siguiente actualización.
+- **Los programas apartados se muestran en la ficha del equipo, con su motivo**, en lugar de salir discretamente de la lista de actualizaciones. Cada uno ofrece *Reinstalar* (desinstalar y poner la última versión) y *Reintentar* (devolverlo simplemente a la lista).
+- **Se acabó la cascada de «Windows Installer está ocupado» (MSI 1618).** Cuando otra instalación tenía el bloqueo, todos los programas siguientes fallaban en fila — hasta una docena de fallos por una sola causa. Ahora la serie se detiene una vez, nombrando lo que tiene el bloqueo, y los programas no intentados no se cuentan como fallidos.
+- **Una instalación definitivamente congelada ya no bloquea las actualizaciones del equipo.** Un instalador que no consume ni procesador ni entradas/salidas desde diez minutos nunca va a terminar: loco lo detiene, con todo lo que haya lanzado, para liberar Windows Installer. La actualización del propio agente nunca se detiene, ni una instalación que sigue trabajando.
+- **Una avería de Windows Update dice lo que es y qué comprobar.** «Excepción de HRESULT: 0x80072EFE» se convierte en un mensaje legible con la causa probable y el remedio; una conexión cortada se reintenta dos veces antes de declarar la actualización fallida.
+- **Un instalador que pide una confirmación se reintenta en la sesión abierta** (1602/1601, Microsoft VSTOR entre otros), donde su ventana puede mostrarse de verdad. Sin nadie conectado, se retoma más tarde en lugar de apartarlo.
+- **Un archivo todavía en uso ya no aparta un programa** (0x80070020): el programa sigue en la lista, con el remedio.
+
 ## 2.213.0 — 2026-11-30
 
 - **El proxy de los equipos vuelve a retransmitirlo todo y solo guarda en caché Windows Update.** Limitarlo a Windows Update (valor por defecto de la 2.212.0) cortaba todo lo demás del equipo: el proxy de Windows vale para toda la máquina y no sabe apuntar a unos pocos dominios, de modo que winget ya no podía descargar nada y las actualizaciones de programas fallaban una tras otra (0x80072EFF, 0x80072F19, «Prohibido (403)» — medido en un Windows 11 real detrás del proxy). *Todo el tráfico* vuelve a ser el ajuste por defecto; el proxy en sí no guarda nada, la caché de Windows Update sigue en manos de loco. *Solo Windows Update* sigue disponible y ahora dice claramente lo que rechaza.

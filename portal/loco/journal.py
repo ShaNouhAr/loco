@@ -43,6 +43,7 @@ LABELS = {
     "parc.adresse-retiree": L_("Adresse annoncée retirée"), "parc.tout-mettre-a-jour": L_("Mise à jour de tout le parc"),
     "parc.update": L_("Mise à jour demandée"), "parc.scan": L_("Inventaire demandé"), "parc.wake": L_("Réveil d'un poste"), "parc.wake-reglage": L_("Réglage du réveil d'un poste"), "parc.reboot": L_("Redémarrage demandé"), "parc.agent-update": L_("Mise à jour de l'agent demandée"),
     "parc.uninstall": L_("Retrait de l'agent demandé"), "parc.install-app": L_("Installation demandée"),
+    "parc.software-repair": L_("Réparation d'un logiciel demandée"),
     "parc.session.ouverture": L_("Session distante ouverte"), "parc.session.fin": L_("Session distante terminée"),
     "parc.session.fermeture": L_("Session distante fermée"),
     "parc.deverrouillage.retenu": L_("Code de déverrouillage retenu"), "parc.deverrouillage.utilise": L_("Code de déverrouillage retenu utilisé"),

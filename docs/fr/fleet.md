@@ -110,6 +110,14 @@ distribués ; supprimer le groupe aussi.
   tiennent à jour (App Installer, Edge, WebView2, Teams, OneDrive, Terminal) ne sont jamais proposés. Limites : les
   logiciels installés pour un seul utilisateur (dans son profil) ne sont pas vus par le compte SYSTEM ; sans App Installer (certaines éditions de Windows Server), la fiche le
   dit et seules les mises à jour Windows restent. Agents 2.175.0 et plus.
+- **Logiciels mis de côté, et leur réparation (Windows)** : ce que winget ne sait pas mettre à jour sur un poste
+  quitte les mises à jour en attente, mais la fiche du poste le garde dans *Logiciels mis de côté*, avec la raison
+  et deux boutons : *Réinstaller* (loco télécharge le dernier installeur, désinstalle le logiciel puis le pose — le
+  téléchargement d'abord, pour qu'un poste ne perde jamais un logiciel qu'on ne saurait pas reposer ; une
+  installation interrompue par un arrêt du poste est reprise à la mise à jour suivante) et *Réessayer* (le logiciel
+  revient simplement dans la liste). Quand winget refuse la mise à niveau parce que la technologie d'installation a
+  changé (0x8A15008E), loco répare de lui-même, une fois par version. Droit : *Mettre à jour un appareil*.
+  Agents 2.214.0 et plus.
 - **Mettre à jour vers une nouvelle version du système** : quand la version majeure suivante est publiée, la fiche du
   poste le dit (« Mettre à jour vers Debian 13 (trixie) », à côté du nom du système et en tête de l'onglet *Mises à
   jour*), comme Mon parc, qui a aussi le filtre *Situation › Mise à jour vers une nouvelle version*. Le voyant ne

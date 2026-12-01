@@ -360,6 +360,11 @@ def _get_device(args):
                                    for item in update_blocks.annotate_software(db(), dev, inv.get("software") or [])]
         if inv.get("software_note"):
             out["software_note"] = inv["software_note"]
+        if inv.get("software_aside"):
+            # Mis de côté par l'agent, avec la raison : ils ne sont plus comptés comme à mettre à jour, mais ils
+            # existent toujours sur le poste (agents 2.214.0 et plus).
+            out["software_set_aside"] = [{"id": a.get("id"), "installed_version": a.get("version"), "reason": a.get("reason")}
+                                         for a in inv["software_aside"]]
         out["catalog_software"] = [{"slug": a["slug"], "name": a["name"], "catalog_version": a["version"],
                                     "installed_version": installed or None, "update_available": outdated}
                                    for a, installed, outdated in fleet.catalog_state(inv)]

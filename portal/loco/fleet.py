@@ -57,7 +57,8 @@ ACTIONS = {"scan": L_("Inventaire"), "update": L_("Mise à jour"), "install-app"
            "remove-package": L_("Désinstallation"), "gpu-driver": L_("Mise à jour du pilote graphique"),
            "run-script": L_("Script"), "reboot": L_("Redémarrage"), "uninstall": L_("Retrait de l'agent"),
            "wake": L_("Réveil"), "wake-relay": L_("Envoi d'un réveil"), "install-apk": L_("Installation d'application"),
-           "agent-update": L_("Mise à jour de l'agent"), "wazuh": L_("Agent Wazuh"), "os-upgrade": L_("Mise à jour vers une nouvelle version")}
+           "agent-update": L_("Mise à jour de l'agent"), "wazuh": L_("Agent Wazuh"), "os-upgrade": L_("Mise à jour vers une nouvelle version"),
+           "software-repair": L_("Réparation d'un logiciel")}
 AGENT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "agents")
 
 
@@ -803,6 +804,14 @@ def _store_inventory(dev, inv):
         from . import winget
         skip = {r[0].lower() for r in db().execute("SELECT winget_id FROM win_apps WHERE winget_id != ''")}
         clean["software"] = winget.upgrades(inv["software"][:3000], skip)[:300]
+    if dev["os_family"] == "windows" and isinstance(inv.get("software_aside"), list):
+        # Logiciels que l'agent a mis de côté, avec la raison (agents 2.214.0 et plus) : ils ne comptent pas comme
+        # « à mettre à jour », mais la fiche du poste les montre et propose de les réparer.
+        from . import winget
+        clean["software_aside"] = [{"id": _text(a.get("id"), 128), "version": _text(a.get("version"), 60),
+                                    "reason": _text(a.get("reason"), 300)}
+                                   for a in inv["software_aside"][:100]
+                                   if isinstance(a, dict) and winget.ID_RE.match(str(a.get("id") or ""))]
     if inv.get("software_note"):
         clean["software_note"] = _text(inv.get("software_note"), 300)
     from . import update_blocks
@@ -1079,6 +1088,10 @@ def _payload(dev, cmd):
         fallback = winget_fallback.descriptors(out["software"])
         if fallback:
             out["software_fallback"] = fallback
+    if cmd["action"] == "software-repair":
+        # Réinstallation (désinstaller puis poser la nouvelle version) ou simple remise en jeu d'un logiciel mis de côté.
+        out["software"] = params.get("software") or []
+        out["mode"] = "retry" if params.get("mode") == "retry" else "reinstall"
     if cmd["action"] == "wake-relay":
         out["wake"] = {"broadcast": params.get("broadcast", ""), "macs": params.get("macs", [])}
     if cmd["action"] == "run-script":
@@ -2607,7 +2620,7 @@ def fleet_device(dev_id):
         from . import adb
         adb_view = adb.view(dev)
     from . import reservations
-    return render_template("fleet_device.html", android_view=android_view, adb_view=adb_view, address=main_address(dev), mon=mon,
+    return render_template("fleet_device.html", software_aside=_aside_view(dev, inv), android_view=android_view, adb_view=adb_view, address=main_address(dev), mon=mon,
                            reservation=reservations.view(dev), min_password=config.MIN_PASSWORD, device_groups=groups.listing("device"), memberships=groups.memberships("device", dev_id), dev=dev, inv=inv, color=color, reason=reason, history=history,
                            wake_offer=wake.offer(dev, wake.context()), net=wake.info(dev), wake_controls=wake.controls(dev),
                            remote_ready=version_key(dev["agent_version"]) >= (2, 4),
@@ -2617,6 +2630,7 @@ def fleet_device(dev_id):
                            # Agents Linux (familles debian, rhel) et Windows : l'agent Android ne mesure pas l'espace disque.
                            disk_usage=version_key(dev["agent_version"]) >= (2, 186) and dev["os_family"] != "android",
                            gpu_offers=gpu_driver_offers(dev), gpu_busy=any(c["action"] == "gpu-driver" for c in waiting),
+                           repairing=any(c["action"] == "software-repair" for c in waiting),
                            remove_pkg=can("fleet.remove") and version_key(dev["agent_version"]) >= (2, 187) and dev["os_family"] in ("debian", "rhel"),
                            action_label=action_label, agent_outdated=agent_outdated(dev), server_version=config.VERSION,
                            wazuh=_wazuh_panel(dev),
@@ -2631,6 +2645,18 @@ def fleet_device(dev_id):
                            select_version=".".join(map(str, SELECT_UPDATES)),
                            label=status_label(dev, color), presence=availability,
                            planned=schedules.covering(db(), dev_id))
+
+
+def _aside_view(dev, inv):
+    """Logiciels que l'agent a mis de côté (agents 2.214.0 et plus) : identifiant, nom lisible, version installée et la
+    raison, pour que la fiche du poste le dise au lieu de laisser le logiciel disparaître de la liste."""
+    rows = [a for a in (inv.get("software_aside") or []) if isinstance(a, dict) and a.get("id")]
+    if not rows or dev["os_family"] != "windows":
+        return []
+    from . import winget
+    found = winget.names([a["id"] for a in rows])
+    return sorted(({"id": a["id"], "name": found.get(a["id"], a["id"]), "version": a.get("version") or "",
+                    "reason": a.get("reason") or ""} for a in rows), key=lambda a: a["name"].lower())
 
 
 def _wazuh_panel(dev):
@@ -2743,6 +2769,16 @@ def fleet_action(dev_id):
             return _back_to_origin(dev_id)
         params.update(url=offer["latest"]["url"], version=offer["latest"]["version"], gpu=offer["name"],
                       label=f"{offer['name']} {offer['installed']} → {offer['latest']['version']}")
+    if action == "software-repair":
+        # Logiciel mis de côté par l'agent : « Réinstaller » (désinstallation puis pose de la nouvelle version) ou
+        # « Réessayer ». L'identifiant vient de l'inventaire du poste, jamais du formulaire seul.
+        pid = request.form.get("software", "").strip()
+        aside = {str(a.get("id")): a for a in (inventory(dev).get("software_aside") or []) if isinstance(a, dict)}
+        if dev["os_family"] != "windows" or pid not in aside:
+            abort(400)
+        params["software"] = [pid]
+        params["mode"] = "retry" if request.form.get("mode") == "retry" else "reinstall"
+        params["label"] = pid
     if action == "remove-package":
         name = request.form.get("package", "").strip()
         kind = request.form.get("kind", "")

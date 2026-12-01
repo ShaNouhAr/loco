@@ -110,6 +110,13 @@ handed out; deleting the group does too.
   keep up to date (App Installer, Edge, WebView2, Teams, OneDrive, Terminal) are never offered. Limits: the
   programs installed for a single user (in their profile) are not seen by the SYSTEM account; without App Installer (some editions of Windows Server), the page
   says so and only the Windows updates remain. Agents 2.175.0 and later.
+- **Software set aside, and repairing it (Windows)**: what winget cannot update on a device leaves the pending
+  updates, but the device page keeps it in *Software set aside*, with the reason and two buttons: *Reinstall*
+  (loco downloads the latest installer, uninstalls the software, then installs it — the download comes first, so a
+  device never loses a program that could not be put back; an installation interrupted by a shutdown is picked up at
+  the next update) and *Retry* (the software simply goes back in the list). When winget refuses to upgrade because
+  the installer technology changed (0x8A15008E), loco repairs it by itself, once per version. Right: *Update a
+  device*. Agents 2.214.0 and later.
 - **Update to a new version of the system**: when the next major version is published, the device's
   page says so ("Update to Debian 13 (trixie)", next to the system's name and at the top of the *Updates*
   tab), as does My fleet, which also has the *Situation › Update to a new version* filter. The status light does not

@@ -110,6 +110,13 @@ distribuidos; eliminar el grupo también.
   mantienen al día (App Installer, Edge, WebView2, Teams, OneDrive, Terminal) nunca se proponen. Límites: los
   programas instalados para un solo usuario (en su perfil) no los ve la cuenta SYSTEM; sin App Installer (algunas ediciones de Windows Server), la ficha
   lo indica y solo quedan las actualizaciones de Windows. Agentes 2.175.0 y posteriores.
+- **Programas apartados y su reparación (Windows)**: lo que winget no sabe actualizar en un equipo sale de las
+  actualizaciones pendientes, pero la ficha del equipo lo conserva en *Programas apartados*, con el motivo y dos
+  botones: *Reinstalar* (loco descarga el último instalador, desinstala el programa y lo vuelve a poner — primero la
+  descarga, para que un equipo nunca pierda un programa que no se pudiera volver a poner; una instalación
+  interrumpida por un apagado se retoma en la siguiente actualización) y *Reintentar* (el programa simplemente
+  vuelve a la lista). Cuando winget se niega a actualizar porque la tecnología de instalación cambió (0x8A15008E),
+  loco lo repara por sí solo, una vez por versión. Permiso: *Actualizar un equipo*. Agentes 2.214.0 y posteriores.
 - **Actualizar a una nueva versión del sistema**: cuando se publica la siguiente versión principal, la ficha del
   equipo lo indica («Actualizar a Debian 13 (trixie)», junto al nombre del sistema y al principio de la pestaña *Actualizaciones*),
   igual que Mi parque, que también tiene el filtro *Situación › Actualización a una nueva versión*. El indicador no

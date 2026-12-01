@@ -2,6 +2,16 @@
 
 # Changelog
 
+## 2.214.0 — 2026-12-01
+
+- **A software whose installer changed technology is really updated now.** winget refuses to upgrade over it ("the install technology is different", 0x8A15008E — Audacity, among others): loco now downloads the new installer, uninstalls the old version and installs the new one. The installer is fetched *before* anything is uninstalled, so a machine never loses a piece of software that could not be put back; and if the machine stops in the middle, the installation is picked up again at the next update.
+- **Software set aside is shown on the device page, with its reason**, instead of quietly leaving the list of updates. Each one offers *Reinstall* (uninstall, then install the latest version) and *Retry* (simply put it back in the list).
+- **No more cascade of "Windows Installer is busy" (MSI 1618).** When another installation held the lock, every following software failed in turn — up to a dozen failures for a single cause. The series now stops once, naming what holds the lock, and the untried software is not counted as failed.
+- **An installation frozen for good no longer blocks the machine's updates.** An installer that has consumed neither processor nor input/output for ten minutes will never finish: loco stops it, with everything it started, to release Windows Installer. The agent's own update is never stopped, nor an installation that is still working.
+- **A Windows Update breakdown says what it is and what to check.** "Exception from HRESULT: 0x80072EFE" became a readable message with the probable cause and the remedy; a dropped connection is retried twice before the update is declared failed.
+- **An installer that asks for a confirmation is retried in the signed-in session** (1602/1601, Microsoft VSTOR among others), where its window can really appear. With nobody signed in, it is retried later instead of being set aside.
+- **A file still in use no longer sets a piece of software aside** (0x80070020): the software stays in the list, with the remedy.
+
 ## 2.213.0 — 2026-11-30
 
 - **The devices' proxy relays everything again, and only caches Windows Update.** Limiting it to Windows Update (2.212.0's default) cut everything else on the machine: a Windows proxy applies to the whole machine and cannot target a few domains, so winget could no longer download anything and the software updates failed one after another (0x80072EFF, 0x80072F19, "Forbidden (403)" — measured on a real Windows 11 behind the proxy). *All traffic* is the default again; the proxy itself keeps nothing, the Windows Update cache is still held by loco. *Windows Update only* stays available, and now says plainly what it refuses.

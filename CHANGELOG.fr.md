@@ -2,6 +2,16 @@
 
 # Journal des versions
 
+## 2.214.0 — 2026-12-01
+
+- **Un logiciel dont l'installeur a changé de technologie se met vraiment à jour.** winget refuse de passer par-dessus (« la technologie d'installation est différente », 0x8A15008E — Audacity, entre autres) : loco télécharge désormais le nouvel installeur, désinstalle l'ancienne version et pose la nouvelle. L'installeur est récupéré *avant* toute désinstallation, pour qu'un poste ne perde jamais un logiciel qu'on ne saurait pas reposer ; et si le poste s'arrête au milieu, l'installation est reprise à la mise à jour suivante.
+- **Les logiciels mis de côté sont montrés sur la fiche du poste, avec leur raison**, au lieu de quitter discrètement la liste des mises à jour. Chacun propose *Réinstaller* (désinstaller puis poser la dernière version) et *Réessayer* (le remettre simplement dans la liste).
+- **Plus de cascade de « Windows Installer est occupé » (MSI 1618).** Quand une autre installation tenait le verrou, tous les logiciels suivants échouaient à la file — jusqu'à une douzaine d'échecs pour une seule cause. La série s'arrête maintenant une fois, en nommant ce qui tient le verrou, et les logiciels non essayés ne sont pas comptés en échec.
+- **Une installation définitivement figée ne bloque plus les mises à jour du poste.** Un installeur qui n'a plus consommé ni processeur ni entrées-sorties pendant dix minutes ne finira jamais : loco l'arrête, avec tout ce qu'il a lancé, pour libérer Windows Installer. La mise à jour de l'agent n'est jamais arrêtée, ni une installation qui travaille encore.
+- **Une panne de Windows Update dit ce qu'elle est et quoi vérifier.** « Exception de HRESULT : 0x80072EFE » devient un message lisible avec la cause probable et le remède ; une liaison coupée est reprise deux fois avant de déclarer la mise à jour en échec.
+- **Un installeur qui demande une confirmation est rejoué dans la session ouverte** (1602/1601, Microsoft VSTOR entre autres), là où sa fenêtre peut vraiment s'afficher. Sans personne de connecté, il est repris plus tard au lieu d'être mis de côté.
+- **Un fichier encore utilisé ne met plus un logiciel de côté** (0x80070020) : le logiciel reste dans la liste, avec le remède.
+
 ## 2.213.0 — 2026-11-30
 
 - **Le proxy des postes relaie de nouveau tout, et ne met en cache que Windows Update.** Le limiter à Windows Update (défaut de la 2.212.0) coupait tout le reste du poste : le proxy de Windows vaut pour toute la machine et ne sait pas viser quelques domaines, si bien que winget ne pouvait plus rien télécharger et que les mises à jour de logiciels échouaient les unes après les autres (0x80072EFF, 0x80072F19, « Interdit (403) » — mesuré sur un vrai Windows 11 derrière le proxy). *Tout le trafic* redevient le réglage par défaut ; le proxy lui-même ne garde rien, le cache de Windows Update reste tenu par loco. *Windows Update seulement* reste disponible, et dit maintenant clairement ce qu'il refuse.

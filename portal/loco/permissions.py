@@ -311,7 +311,7 @@ ACTION_PERMISSIONS = {"scan": "fleet.scan", "update": "fleet.update", "install-a
                       "run-script": "scripts.run", "reboot": "fleet.reboot", "uninstall": "fleet.remove", "forget": "fleet.remove",
                       "wake": "fleet.wake", "wake-relay": "fleet.wake",
                       "install-apk": "fleet.install", "agent-update": "fleet.update", "wazuh": "wazuh.install",
-                      "os-upgrade": "fleet.update"}
+                      "os-upgrade": "fleet.update", "software-repair": "fleet.update"}
 
 
 def expand(values):

@@ -262,6 +262,26 @@
       {% if windows and inv.software_note %}<div class="note warn">{{ _("Logiciels hors catalogue : %(note)s", note=inv.software_note) }}<br><span class="small">{{ _("Tant que ce relevé échoue, loco ne sait pas quels logiciels sont installés sur ce poste : la liste ci-dessus peut être incomplète.") }}</span></div>{% endif %}
       {% if sel %}</form>{% endif %}
 
+      {# Logiciels que l'agent a mis de côté : dits franchement, avec leur raison et de quoi les remettre en marche. #}
+      {% if software_aside %}
+      <div class="panel-h sub"><h2>{{ _("Logiciels mis de côté") }}</h2><div class="aside">{{ software_aside|length }}</div></div>
+      <p class="hint update-select-hint">{{ _("winget ne sait pas mettre ces logiciels à jour sur ce poste : ils ne sont plus comptés dans les mises à jour en attente. « Réinstaller » désinstalle le logiciel puis pose la dernière version ; « Réessayer » le remet simplement dans la liste.") }}</p>
+      <div class="table-wrap">
+        <table class="update-table aside-table">
+          <tbody>
+          {% for s in software_aside %}
+            <tr data-update-row="{{ s.id }}"><td class="upd-name">{{ s.name }} <span class="tag">{{ _("mis de côté") }}</span><span class="sub">{{ s.reason }}</span><span class="sub mono">{{ s.id }}</span></td><td class="mono muted right">{{ s.version }}</td>
+            {% if can('fleet.update') and active %}<td class="right nowrap aside-act"><div class="row-actions">
+              {{ action('software-repair', _('Réinstaller'), 'btn sm ghost', confirm=_('Réinstaller %(name)s sur %(dev)s ?', name=s.name, dev=devname), text=_("loco télécharge d'abord l'installeur de la dernière version, puis désinstalle le logiciel et le réinstalle. Les réglages et les fichiers de l'utilisateur ne sont pas touchés, mais l'opération ne se défait pas. Si l'installation échoue, loco la reprend tout seul à la mise à jour suivante."), ok=_('Réinstaller'), busy=_('Réparation en cours') if repairing else '', fields={'software': s.id, 'mode': 'reinstall'}) }}
+              {{ action('software-repair', _('Réessayer'), 'btn sm ghost', busy=_('Réparation en cours') if repairing else '', fields={'software': s.id, 'mode': 'retry'}) }}
+            </div></td>{% endif %}
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% endif %}
+
       {% if gpu_offers %}
       {# Pilote NVIDIA : comparé au dernier publié par NVIDIA (Game Ready, WHQL) ; posé seulement à la demande, jamais avec « Mettre à jour ». #}
       <div class="panel-h sub"><h2>{{ _("Pilote graphique") }}</h2><div class="aside">NVIDIA Game Ready</div></div>

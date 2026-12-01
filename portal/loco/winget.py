@@ -263,6 +263,27 @@ def upgrades(installed, skip=()):
     return sorted(out, key=lambda s: s["name"].lower())
 
 
+def names(ids):
+    """Noms affichables de ces identifiants winget, d'après l'index local : {id: nom}. Index absent ou identifiant
+    inconnu : rien pour celui-là (l'appelant montre l'identifiant). L'index n'est jamais téléchargé ici."""
+    wanted = sorted({str(i) for i in ids or () if ID_RE.match(str(i))})
+    if not wanted or not os.path.isfile(INDEX):
+        return {}
+    found = {}
+    try:
+        with sqlite3.connect(f"file:{INDEX}?mode=ro", uri=True) as conn:
+            for start in range(0, len(wanted), 400):
+                part = wanted[start:start + 400]
+                for pid, name in conn.execute(
+                        "SELECT DISTINCT i.id, n.name FROM manifest m JOIN ids i ON i.rowid = m.id "
+                        "JOIN names n ON n.rowid = m.name "
+                        f"WHERE i.id IN ({','.join('?' * len(part))})", part).fetchall():
+                    found.setdefault(pid, str(name)[:120])
+    except sqlite3.Error:
+        return {}
+    return found
+
+
 def _connect():
     try:
         path = refresh_index()

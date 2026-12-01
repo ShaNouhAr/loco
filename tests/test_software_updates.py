@@ -9,7 +9,7 @@ import unittest
 from unittest import mock
 
 import test_portal as fixture
-from test_fleet import Agent, FleetTest, WINDOWS, device
+from test_fleet import Agent, FleetTest, LINUX, WINDOWS, device
 from loco import fleet, winget
 from loco.db import transaction
 
@@ -54,7 +54,7 @@ class SoftwareTest(FleetTest):
         with transaction() as conn:
             conn.execute("DELETE FROM update_blocks")
 
-    def machine(self, software=INSTALLED, note=None, updates=()):
+    def machine(self, software=INSTALLED, note=None, updates=(), aside=None):
         agent = Agent(WINDOWS, "192.168.43.50")
         agent.enroll()
         inv = {"updates": list(updates), "apps": [], "reboot_required": False, "error": ""}
@@ -62,6 +62,8 @@ class SoftwareTest(FleetTest):
             inv["software"] = software
         if note:
             inv["software_note"] = note
+        if aside is not None:
+            inv["software_aside"] = aside
         agent.checkin(inv)
         return agent
 
@@ -70,6 +72,10 @@ class SoftwareTest(FleetTest):
 
     def page(self, agent):
         return self.admin.c.get(f"/fleet/{device(agent.uid)['id']}").get_data(as_text=True)
+
+    def queue(self, uid, action, **form):
+        dev = device(uid)
+        return self.admin.post(f"/fleet/{dev['id']}/action", dict(form, action=action), page=f"/fleet/{dev['id']}")
 
 
 class TestDetection(SoftwareTest):
@@ -244,12 +250,15 @@ class TestWindowsAgentSource(unittest.TestCase):
         self.assertIn("result == 0x8A150014 || result == 0x8A15002B", self.src)
         self.assertIn('RunWingetUpgrade(winget, arguments + " --locale en-US"', self.src)     # installeur anglais sur un Windows français
         self.assertIn('Path.Combine(Root, "winget-skip.json")', self.src)
-        self.assertIn("if (!lastExport.TryGetValue(pid, out now) || now != skip[pid]) skip.Remove(pid);", self.src)
+        self.assertIn("if (!lastExport.TryGetValue(pid, out now) || now != skip[pid].Version) skip.Remove(pid);", self.src)
+        # La raison part au serveur avec la version : la fiche du poste le dit au lieu de le faire disparaître.
+        self.assertIn('{ "version", kv.Value.Version }, { "reason", kv.Value.Reason }', self.src)
+        self.assertIn('inv["software_aside"] = aside;', self.src)
 
     def test_a_software_failure_is_reported_and_remains_eligible_for_retry(self):
         self.assertIn('if (action == "update" && !UpgradeSoftware(software, softwareFallback as Dictionary<string, object>, lines, progress, markPkg)) ok = false;', self.src)
         self.assertIn('if (!DirectInstall(pid, (Dictionary<string, object>)descObj, lines, markPkg)) ok = false;', self.src)
-        self.assertIn('string reason = MsiBusy(code, output)', self.src)
+        self.assertIn('string reason = WingetMessage(output, code) + DownloadHint(code) + LockedFileHint(code);', self.src)
         self.assertIn('lines.Add(Lang.T("ÉCHEC : ", "FAILED: ", "FALLO: ") + pid + " : " + reason', self.src)
         self.assertIn("static string InstallDir(string wingetId, string winget, string libraries)", self.src)
         self.assertIn("static int CloseApp(string dir)", self.src)
@@ -261,10 +270,82 @@ class TestWindowsAgentSource(unittest.TestCase):
     def test_a_software_that_fails_the_same_way_three_times_is_set_aside(self):
         # Rester éligible, oui ; repasser une demi-heure dessus à chaque mise à jour du poste, non.
         self.assertIn('Path.Combine(Root, "winget-fails.json")', self.src)
-        self.assertIn("if (!MsiBusy(code, output) && !DownloadRefused(code) && RememberFailure(pid, code) >= 3)", self.src)
+        self.assertIn("if (!Elsewhere(code) && RememberFailure(pid, code) >= 3)", self.src)
+        self.assertIn("return DownloadRefused(code) || FileLocked(code);", self.src)
         self.assertIn("ForgetFailure(pid);", self.src)                       # réussite : le compteur repart de zéro
         # Windows Installer occupé : ce n'est pas la faute du logiciel, cet échec-là ne compte pas.
         self.assertIn('string key = (seen ?? "") + "|" + unchecked((uint)code).ToString("X8");', self.src)
+
+    def test_the_msi_lock_stops_the_series_instead_of_a_cascade_of_1618(self):
+        """Relevé sur un vrai parc : un msiexec étranger gardait le verrou et les douze logiciels suivants
+        échouaient l'un après l'autre en « MSI 1618 ». La série s'arrête maintenant une seule fois, en nommant
+        ce qui tient le verrou, et les logiciels non essayés ne sont pas comptés en échec."""
+        self.assertIn("static void MsiStopsSeries(int done, List<string> lines)", self.src)
+        self.assertIn("else if (MsiBusy(code, output))", self.src)
+        self.assertIn("MsiStopsSeries(rank - 1, lines);", self.src)
+        self.assertIn("string holders = MsiHolders();", self.src)
+
+    def test_a_frozen_msi_installation_is_stopped_to_release_the_lock(self):
+        """L'activité d'une installation qui n'est pas à nous se lit sur son processus (temps processeur et
+        entrées-sorties). Sans activité pendant toute l'attente, elle ne finira jamais : arrêtée avec son arbre."""
+        self.assertIn("static extern bool GetProcessIoCounters(IntPtr process, out IoCounters counters);", self.src)
+        self.assertIn("return p.TotalProcessorTime.Ticks + (long)(io.Reads + io.Writes + io.Others);", self.src)
+        self.assertIn("static bool FreeMsiLock(List<string> lines, Dictionary<int, long> before)", self.src)
+        self.assertIn("if (now < 0 || now != old) continue;", self.src)       # en mouvement ou illisible : on n'y touche pas
+        self.assertIn("KillProcessTree(p.Pid);", self.src)
+        self.assertIn('"/PID " + pid + " /T /F"', self.src)                   # l'arbre entier, comme pour nos installeurs
+        # Jamais la mise à jour de l'agent loco : elle doit aboutir.
+        self.assertIn('one.Ours = line.IndexOf("loco-client", StringComparison.OrdinalIgnoreCase) >= 0', self.src)
+        self.assertIn("if (p.Ours || !before.TryGetValue(p.Pid, out old) || old < 0) continue;", self.src)
+        self.assertIn("return FreeMsiLock(lines, activity);", self.src)
+
+    def test_a_windows_update_breakdown_is_readable_and_retried(self):
+        """« Exception de HRESULT : 0x80072EFE » ne dit rien à personne : code lisible, cause et remède, et deux
+        reprises quand la liaison casse (proxy qui vient d'être posé, cache qui redémarre)."""
+        self.assertIn("static bool UpdateLinkDown(int hresult)", self.src)
+        self.assertIn("static readonly int[] UpdateRetryWaits = { 3000, 15000 };", self.src)
+        self.assertIn("if (attempt >= UpdateRetryWaits.Length || !UpdateLinkDown(e.HResult)) throw;", self.src)
+        self.assertIn("static string UpdateFailure(Exception e)", self.src)
+        self.assertIn("static string LinkHint()", self.src)
+        self.assertEqual(self.src.count("lines.Add(UpdateFailure(e));"), 2)   # mise à jour ET passage de version
+        self.assertNotIn('"Windows Update: ") + e.Message', self.src)
+
+    def test_a_software_whose_installer_technology_changed_is_really_reinstalled(self):
+        """0x8A15008E (Audacity) : winget refuse la mise à niveau. loco désinstalle puis réinstalle — l'installeur
+        est téléchargé AVANT, pour ne jamais désinstaller un logiciel qu'on ne saurait pas reposer."""
+        self.assertIn("static bool Reinstall(string pid, string winget, string libraries, List<string> lines,", self.src)
+        self.assertIn('"download --id ', self.src)
+        self.assertIn("rien n'a été désinstallé", self.src)
+        self.assertIn('"uninstall --id ', self.src)
+        self.assertIn("install --manifest", self.src)                         # posé depuis ce qui est déjà téléchargé
+        self.assertIn("if (!RepairAlreadyTried(pid))", self.src)              # une fois par version, pas en boucle
+        self.assertIn('Path.Combine(Root, "winget-repair.json")', self.src)
+        self.assertIn("try { File.Delete(WingetRepairPath); } catch (Exception) { }", self.src)
+
+    def test_nothing_stays_uninstalled_after_an_interrupted_repair(self):
+        """Le poste peut s'arrêter entre la désinstallation et l'installation (déjà vu sur un vrai poste avec le MSI
+        de l'agent) : le logiciel est alors reposé à la mise à jour suivante, trois fois au plus."""
+        self.assertIn('Path.Combine(Root, "winget-missing.json")', self.src)
+        self.assertIn('SetMissing(pid, "0");', self.src)
+        self.assertIn("ClearMissing(pid);", self.src)
+        self.assertIn("static void RestoreMissing(string winget, string libraries, List<string> lines,", self.src)
+        self.assertIn("RestoreMissing(winget, libraries, lines, markPkg);", self.src)
+        self.assertIn("if (!int.TryParse(missing[pid], out tries) || tries >= 3) continue;", self.src)
+
+    def test_an_installer_that_asks_for_a_confirmation_is_retried_in_the_open_session(self):
+        """1602/1601 (Microsoft VSTOR) : « annulé » parce qu'aucune fenêtre ne peut s'afficher en session 0. Rejoué
+        dans la session console active ; sans personne de connecté, repris plus tard sans être mis de côté."""
+        self.assertIn('|| InteractiveInstaller.IsMatch(output ?? "")', self.src)
+        self.assertIn("if (!retriedInSession)", self.src)
+        self.assertIn("son installeur demande une confirmation : repris quand un utilisateur sera connecté", self.src)
+        self.assertIn("l'installeur demande une confirmation, même dans la session ouverte", self.src)
+
+    def test_a_file_still_in_use_does_not_set_the_software_aside(self):
+        """0x80070020 (TeraTerm) : un fichier du logiciel est tenu par un autre processus. Ce n'est pas le logiciel
+        qui est en faute : il reste proposé, avec le remède."""
+        self.assertIn("static bool FileLocked(int code)", self.src)
+        self.assertIn("return r == 0x80070020 || r == 0x80070021;", self.src)
+        self.assertIn("static string LockedFileHint(int code)", self.src)
 
     def test_a_download_the_proxy_refused_does_not_set_the_software_aside(self):
         """Mesuré en labo : derrière un proxy limité à Windows Update, winget ne télécharge plus rien
@@ -379,6 +460,69 @@ class TestWindowsTraySource(unittest.TestCase):
         self.assertIn('string text = (version == "" ? "loco" : "loco " + version) + " · " + status.Reason;', self.src)
         self.assertIn('menu.Items.Add(new ToolStripMenuItem((version == "" ? "loco" : "loco " + version)', self.src)
         self.assertIn('Lang.T("\\r\\nVersion de l\'agent : ", "\\r\\nAgent version: ", "\\r\\nVersión del agente: ") + version', self.src)
+
+
+ASIDE = [{"id": "Audacity.Audacity", "version": "3.7.1",
+          "reason": "l'installeur a changé de technologie et la réinstallation n'a pas abouti"},
+         {"id": "Example.Tool", "version": "1.0", "reason": "déjà à jour (l'éditeur gère lui-même ses versions)"},
+         {"id": "bad id; rm", "version": "1.0", "reason": "jeté"}]
+
+
+class TestSetAside(SoftwareTest):
+    """Logiciels que l'agent a mis de côté (agents 2.214.0 et plus) : ils quittent les mises à jour en attente, mais la
+    fiche du poste les montre avec leur raison et propose de les réparer."""
+
+    def test_kept_with_their_reason_and_not_counted_as_updates(self):
+        agent = self.machine(aside=ASIDE)
+        inv = fleet.inventory(device(agent.uid))
+        self.assertEqual([(a["id"], a["version"]) for a in inv["software_aside"]],
+                         [("Audacity.Audacity", "3.7.1"), ("Example.Tool", "1.0")])        # identifiant invalide écarté
+        self.assertIn("changé de technologie", inv["software_aside"][0]["reason"])
+        self.assertEqual(device(agent.uid)["software_updates"], 5)                         # inchangé : ils ne comptent pas
+
+    def test_the_device_page_says_it_and_offers_to_repair(self):
+        agent = self.machine(aside=ASIDE)
+        html = self.page(agent)
+        self.assertIn("Logiciels mis de côté", html)
+        self.assertIn("Audacity", html)                                                    # nom lisible pris dans l'index
+        self.assertIn("changé de technologie", html)
+        self.assertIn('name="software" value="Audacity.Audacity"', html)
+        self.assertIn('value="reinstall"', html)
+        self.assertIn('value="retry"', html)
+
+    def test_reinstall_and_retry_reach_the_agent(self):
+        agent = self.machine(aside=ASIDE)
+        self.assertEqual(self.queue(agent.uid, "software-repair", software="Audacity.Audacity").status_code, 302)
+        cmd, = self.commands(agent)
+        self.assertEqual((cmd["action"], cmd["software"], cmd["mode"]), ("software-repair", ["Audacity.Audacity"], "reinstall"))
+        agent.result(cmd["id"], "success", "OK : Audacity.Audacity réinstallé")
+        self.assertEqual(self.queue(agent.uid, "software-repair", software="Example.Tool", mode="retry").status_code, 302)
+        cmd, = self.commands(agent)
+        self.assertEqual((cmd["software"], cmd["mode"]), (["Example.Tool"], "retry"))
+
+    def test_only_software_the_agent_set_aside_may_be_repaired(self):
+        agent = self.machine(aside=ASIDE)
+        for bad in ("7zip.7zip", "bad id; rm", "", "Absent.FromIndex"):
+            self.assertEqual(self.queue(agent.uid, "software-repair", software=bad).status_code, 400, bad)
+        linux = Agent(LINUX, "192.168.43.51")
+        linux.enroll()
+        linux.checkin({"updates": [], "apps": [], "reboot_required": False, "error": ""})
+        self.assertEqual(self.queue(linux.uid, "software-repair", software="Audacity.Audacity").status_code, 400)
+
+    def test_the_mcp_view_of_a_device_lists_them_too(self):
+        agent = self.machine(aside=ASIDE)
+        from loco import mcp
+        with fixture.loco.app.test_request_context():
+            view = mcp._get_device({"device": device(agent.uid)["id"]})
+        self.assertEqual([(a["id"], a["installed_version"]) for a in view["software_set_aside"]],
+                         [("Audacity.Audacity", "3.7.1"), ("Example.Tool", "1.0")])
+        self.assertIn("changé de technologie", view["software_set_aside"][0]["reason"])
+
+    def test_names_come_from_the_index_and_never_download_it(self):
+        self.assertEqual(winget.names(["7zip.7zip", "bad id; rm", "Absent.FromIndex"]), {"7zip.7zip": "7-Zip"})
+        self.refresh.assert_not_called()
+        os.unlink(self.index)
+        self.assertEqual(winget.names(["7zip.7zip"]), {})
 
 
 if __name__ == "__main__":
