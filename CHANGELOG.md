@@ -2,6 +2,14 @@
 
 # Changelog
 
+## 2.216.0 — 2026-12-01
+
+- **The agent update comes first.** Like Winget-AutoUpdate or Tactical RMM, loco now updates its Windows agent before anything else: an update or a software installation waits for the new agent (*after the agent update* on the device's page, one hour at most). A passing refusal ("Windows Installer busy (1618)", or an agent install still running that an older agent reported as "msiexec wrote nothing") no longer lifts the wait — that is how a device got its update on the old agent and stayed stuck on *installing Microsoft.VSTOR · software 4/7*.
+  - If loco is updated **during** a long series, the agent sees it at its next progress report and stops before the next item: what is installed stays installed, the action goes back to the queue, the agent updates itself and the new agent resumes the rest.
+  - The agent no longer reports a failure while its own installer is still running (its log is read even while msiexec holds it open).
+- **Windows Update cut off (0x80072EFE…) even though the machine "has Internet": the report now says why.** The agent tests the path like Microsoft's troubleshooting does, as SYSTEM and through the WinHTTP proxy: which proxy, refusing or silent; DNS sending Windows Update's servers to a private address or to loco; a firewall cutting HTTPS; or TLS inspection (certificate issued by the firewall instead of Microsoft, with the domains to exempt). If loco's own proxy cuts Windows Update while the machine reaches Microsoft directly, Windows Update goes direct for 24 hours and the search is retried; loco's proxy is recognised even when its marker was lost. On demand: `loco-client.exe wu-diagnose`. New built-in script **Réinitialiser Windows Update** (services, SoftwareDistribution, catroot2).
+- **Linux: HTTPS repositories unreachable directly are relayed by loco.** On a network without direct HTTPS (firewall, mandatory proxy, captive portal: "Connection failed", "NOSPLIT"), the agent retries those repositories through loco's proxy (CONNECT, never decrypted, APT still checks signatures), like squid-deb-proxy, and keeps that path only for the repositories it fixes.
+
 ## 2.215.0 — 2026-12-01
 
 - **Code mode for LLMs.** Instead of calling loco's tools one by one, an LLM can now write a short script that chains them — "for every Windows device with pending updates, start the update and tell me which ones refused" — and get back only what it needs. Enable *Run a script* and *Code-mode functions* on a key: the client then only sees these two tools, which keeps its context small, and every other tool ticked on the key becomes a function of `loco` in its scripts (`loco.list_devices()`, `loco.update_device(device=12)`…).

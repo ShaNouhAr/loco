@@ -2,6 +2,14 @@
 
 # Journal des versions
 
+## 2.216.0 — 2026-12-01
+
+- **La mise à jour de l'agent passe d'abord.** Comme Winget-AutoUpdate ou Tactical RMM, loco met maintenant à jour son agent Windows avant tout le reste : une mise à jour ou une installation de logiciel attend le nouvel agent (*après la mise à jour de l'agent* sur la fiche du poste, une heure au plus). Un refus passager (« Windows Installer occupé (1618) », ou une installation de l'agent encore en cours qu'un agent plus ancien disait « msiexec n'a rien écrit ») ne lève plus l'attente — c'est ainsi qu'un poste recevait sa mise à jour sur l'ancien agent et restait bloqué sur *installation de Microsoft.VSTOR · logiciel 4/7*.
+  - Si loco est mis à jour **pendant** une longue série, l'agent le voit à son avancement suivant et s'arrête avant l'élément suivant : ce qui est installé le reste, l'action repart en file, l'agent se met à jour et le nouvel agent reprend la suite.
+  - L'agent ne signale plus d'échec pendant que son propre installeur tourne encore (son journal est lu même quand msiexec le tient ouvert).
+- **Windows Update coupé (0x80072EFE…) alors que le poste « a Internet » : le rapport dit maintenant pourquoi.** L'agent teste le chemin comme les outils de dépannage de Microsoft, en SYSTEM et par le proxy WinHTTP : quel proxy, qui refuse ou se tait ; DNS qui envoie les serveurs de Windows Update vers une adresse privée ou vers loco ; pare-feu qui coupe le HTTPS ; ou inspection TLS (certificat émis par le pare-feu au lieu de Microsoft, avec les domaines à exempter). Si c'est le proxy de loco qui coupe Windows Update alors que le poste joint Microsoft en direct, Windows Update passe en direct 24 heures et la recherche est relancée ; le proxy de loco est reconnu même quand son marqueur s'est perdu. À la demande : `loco-client.exe wu-diagnose`. Nouveau script intégré **Réinitialiser Windows Update** (services, SoftwareDistribution, catroot2).
+- **Linux : les dépôts HTTPS injoignables en direct passent par loco.** Sur un réseau sans HTTPS direct (pare-feu, proxy obligatoire, portail captif : « Connection failed », « NOSPLIT »), l'agent réessaie ces dépôts par le proxy de loco (CONNECT, jamais déchiffré, APT vérifie toujours les signatures), comme squid-deb-proxy, et ne garde ce chemin que pour les dépôts qu'il répare.
+
 ## 2.215.0 — 2026-12-01
 
 - **Mode code pour les LLM.** Au lieu d'appeler les outils de loco un par un, un LLM peut maintenant écrire un court script qui les enchaîne — « pour chaque poste Windows qui a des mises à jour en attente, lance la mise à jour et dis-moi lesquels ont refusé » — et ne récupérer que ce dont il a besoin. Activez *Exécuter un script* et *Fonctions du mode code* sur une clé : le client ne voit alors plus que ces deux outils, ce qui allège son contexte, et chaque autre outil coché sur la clé devient une fonction de `loco` dans ses scripts (`loco.list_devices()`, `loco.update_device(device=12)`…).

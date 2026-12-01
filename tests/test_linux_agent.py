@@ -412,9 +412,10 @@ class TestServiceLoop(unittest.TestCase):
     """Boucle de contact : premier contact en deux temps (partiel puis complet), puis contacts rapprochés tant que le
     serveur demande un intervalle court, et arrêt au retour au repos — sans refaire l'inventaire."""
 
-    def _run(self, answers, state, relaunched=None):
+    def _run(self, answers, state, relaunched=None, ran=None):
         calls, seq = [], iter(answers)
         relaunched = [] if relaunched is None else relaunched
+        ran = [] if ran is None else ran
         def fake_checkin(conf, data):
             calls.append(data)
             return next(seq)
@@ -431,7 +432,7 @@ class TestServiceLoop(unittest.TestCase):
              mock.patch.object(agent, "checkin", fake_checkin), \
              mock.patch.object(agent, "_apply_answer", lambda a, s: None), \
              mock.patch.object(agent, "forward_logs", lambda *a: None), \
-             mock.patch.object(agent, "_run_commands", lambda *a: False), \
+             mock.patch.object(agent, "_run_commands", lambda conf, answer, state: ran.append(answer.get("commands")) and False), \
              mock.patch.multiple(agent, self_update=lambda conf, wanted: bool(wanted) and wanted != agent.VERSION,
                                  relaunch=lambda: relaunched.append(len(calls)) or 0,
                                  forget_package_key=lambda: False), \
@@ -485,6 +486,17 @@ class TestSelfUpdate(unittest.TestCase):
                    {"interval": 10, "commands": []}]
         rc, calls = TestServiceLoop._run(self, answers, dict(self.known), relaunched)
         self.assertEqual((len(calls), relaunched), (2, [2]))
+
+    def test_the_agent_update_comes_before_the_actions_of_the_same_answer(self):
+        """Comme sous Windows : une mise à jour du poste reçue en même temps que la nouvelle version est faite par le
+        nouveau code (le serveur la renvoie au poste relancé, qui ne la tient pas)."""
+        relaunched, ran = [], []
+        answers = [{"interval": 120, "commands": [{"id": 7, "action": "update"}], "agent_version": "99.0.0"}]
+        TestServiceLoop._run(self, answers, dict(self.known), relaunched, ran)
+        self.assertEqual((relaunched, ran), ([1], []))                      # relancé avant, rien exécuté par l'ancien code
+        ran.clear()
+        TestServiceLoop._run(self, [{"interval": 120, "commands": [{"id": 7, "action": "update"}]}], dict(self.known), [], ran)
+        self.assertEqual(ran, [[{"id": 7, "action": "update"}]])           # sans nouvelle version : exécutée comme avant
 
     def test_nothing_is_relaunched_without_a_new_version(self):
         relaunched = []
@@ -717,6 +729,107 @@ class TestEnrollmentKeyDoesNotStay(unittest.TestCase):
                 mock.patch.object(agent.sys, "stderr"):
             env.pop("LOCO_ENROLL_KEY", None)
             self.assertEqual(agent.main(["enroll", "--server", "https://loco.test"]), 2)   # sans clé : mode d'emploi
+
+
+# Sortie d'apt-get update relevée sur un Zorin OS (Ubuntu 24.04) d'un réseau sans sortie HTTPS directe (2026-12-01) :
+# les dépôts du système passent par le cache de loco, les dépôts HTTPS de tiers échouent en direct.
+APT_HTTPS_DOWN = """Hit:1 http://archive.ubuntu.com/ubuntu noble InRelease
+Hit:2 http://packages.zorinos.com/stable noble InRelease
+Err:3 https://brave-browser-apt-release.s3.brave.com stable InRelease
+  Connection failed [IP: 18.245.175.4 443]
+Err:4 https://deb.termius.com squeeze InRelease
+  Connection failed [IP: 52.222.154.100 443]
+Err:5 https://dl.winehq.org/wine-builds/ubuntu noble InRelease
+  Clearsigned file isn't valid, got 'NOSPLIT' (does the network require authentication?)
+Err:6 https://ppa.example.org/abandoned noble InRelease
+  404  Not Found [IP: 203.0.113.9 443]
+Reading package lists...
+W: Some index files failed to download. They have been ignored, or old ones used instead.
+"""
+APT_HTTPS_RELAYED = """Hit:1 http://archive.ubuntu.com/ubuntu noble InRelease
+Hit:2 http://packages.zorinos.com/stable noble InRelease
+Get:3 https://brave-browser-apt-release.s3.brave.com stable InRelease [3 kB]
+Get:4 https://deb.termius.com squeeze InRelease [2 kB]
+Err:5 https://dl.winehq.org/wine-builds/ubuntu noble InRelease
+  Received HTTP code 403 from proxy after CONNECT
+Err:6 https://ppa.example.org/abandoned noble InRelease
+  404  Not Found [IP: 203.0.113.9 443]
+Reading package lists...
+"""
+
+
+class TestHttpsRepositoriesThroughLoco(unittest.TestCase):
+    """Dépôts HTTPS injoignables en direct : un nouvel essai par le relais de loco, gardé pour ceux qu'il fait lire."""
+
+    def setUp(self):
+        import tempfile
+        self.folder = tempfile.mkdtemp(prefix="lr-relay-")
+        self.addCleanup(__import__("shutil").rmtree, self.folder, True)
+        self.file = os.path.join(self.folder, "02loco-https-relay")
+        for name, value in (("APT_RELAY_FILE", self.file), ("_APT_RELAY", {"url": "http://192.168.10.18:3128"})):
+            patcher = mock.patch.object(agent, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.calls = []
+
+    def apt(self, *outputs):
+        outputs = list(outputs)
+
+        def run(cmd, timeout=7200):
+            if cmd[:2] == ["apt-get", "update"]:
+                self.calls.append(cmd)
+                return 0, outputs.pop(0) if len(outputs) > 1 else outputs[0]
+            return 1, ""
+        return run
+
+    def test_repositories_failing_directly_are_retried_through_loco_and_remembered(self):
+        with mock.patch.object(agent, "run", self.apt(APT_HTTPS_DOWN, APT_HTTPS_RELAYED)):
+            code, out = agent.apt_update()
+        self.assertEqual((code, out), (0, APT_HTTPS_RELAYED))
+        self.assertEqual(len(self.calls), 2)
+        options = " ".join(self.calls[1])
+        for host in ("brave-browser-apt-release.s3.brave.com", "deb.termius.com", "dl.winehq.org"):
+            self.assertIn(f"Acquire::https::Proxy::{host}=http://192.168.10.18:3128", options)
+        self.assertNotIn("ppa.example.org", options)                     # 404 : le dépôt répond, le relais n'y peut rien
+        with open(self.file) as f:
+            text = f.read()
+        self.assertIn('Acquire::https::Proxy::brave-browser-apt-release.s3.brave.com "http://192.168.10.18:3128";', text)
+        self.assertIn('Acquire::https::Proxy::deb.termius.com "http://192.168.10.18:3128";', text)
+        self.assertNotIn("winehq", text)                                 # refusé par le relais aussi : pas gardé
+        self.assertEqual(oct(os.stat(self.file).st_mode & 0o777), "0o644")
+        failed = agent.apt_unreachable(out)
+        self.assertEqual(sorted(failed), ["https://dl.winehq.org/wine-builds/ubuntu noble", "https://ppa.example.org/abandoned noble"])
+
+    def test_known_relays_are_not_retried_and_nothing_happens_without_a_relay(self):
+        agent.remember_relay(["brave-browser-apt-release.s3.brave.com", "deb.termius.com", "dl.winehq.org"], "http://192.168.10.18:3128")
+        with mock.patch.object(agent, "run", self.apt(APT_HTTPS_DOWN)):
+            agent.apt_update()
+        self.assertEqual(len(self.calls), 1)                             # déjà relayés : un seul passage
+        agent._APT_RELAY["url"] = ""
+        os.unlink(self.file)
+        self.calls.clear()
+        with mock.patch.object(agent, "run", self.apt(APT_HTTPS_DOWN)):
+            self.assertEqual(agent.apt_update(), (0, APT_HTTPS_DOWN))
+        self.assertEqual(len(self.calls), 1)
+        self.assertFalse(os.path.exists(self.file))
+
+    def test_the_server_announces_and_withdraws_the_relay(self):
+        state = {}
+        agent.apply_https_relay({"apt_https_relay": {"host": "loco.example.lan", "port": 3128}}, state)
+        self.assertEqual((state["apt_relay"], agent.apt_relay_url()), ("http://loco.example.lan:3128",) * 2)
+        agent.remember_relay(["deb.termius.com"], agent.apt_relay_url())
+        agent.apply_https_relay({}, state)                                # serveur plus ancien : rien ne change
+        self.assertTrue(os.path.exists(self.file))
+        for bad in ({"host": 'x"; Acquire::Foo "y', "port": 3128}, {"host": "loco", "port": True}, {"host": "loco", "port": 70000}, None):
+            agent.apply_https_relay({"apt_https_relay": bad}, state)
+            self.assertEqual(agent.apt_relay_url(), "")
+        self.assertFalse(os.path.exists(self.file))                      # plus proposé : le relais part du poste
+
+    def test_the_relay_file_follows_a_new_server_address(self):
+        self.assertIn("/etc/apt/apt.conf.d/02loco-https-relay", agent.SOURCE_FILES)
+        moved = agent._moved('Acquire::https::Proxy::deb.termius.com "http://192.168.10.18:3128";\n',
+                             "https://192.168.10.18:8443", "https://192.168.10.40:8443")
+        self.assertEqual(moved, 'Acquire::https::Proxy::deb.termius.com "http://192.168.10.40:3128";\n')
 
 
 if __name__ == "__main__":

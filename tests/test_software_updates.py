@@ -244,7 +244,7 @@ class TestWindowsAgentSource(unittest.TestCase):
         self.assertIn('"upgrade --id \\"" + pid + "\\" --exact --source winget --silent --accept-package-agreements', self.src)
         self.assertIn('new Regex(@"^[A-Za-z0-9][A-Za-z0-9.+_-]{0,127}$")', self.src)
         self.assertIn("result == 0x8A15002B", self.src)
-        self.assertIn("if (!selection && !InstallCatalogApps(", self.src)
+        self.assertIn("if (!selection && !yielded && !InstallCatalogApps(", self.src)
 
     def test_what_winget_cannot_update_is_set_aside_until_its_version_changes(self):
         self.assertIn("result == 0x8A150014 || result == 0x8A15002B", self.src)
@@ -256,7 +256,7 @@ class TestWindowsAgentSource(unittest.TestCase):
         self.assertIn('inv["software_aside"] = aside;', self.src)
 
     def test_a_software_failure_is_reported_and_remains_eligible_for_retry(self):
-        self.assertIn('if (action == "update" && !UpgradeSoftware(software, softwareFallback as Dictionary<string, object>, lines, progress, markPkg)) ok = false;', self.src)
+        self.assertIn('if (action == "update" && !yielded && !UpgradeSoftware(software, softwareFallback as Dictionary<string, object>, lines, progress, markPkg)) ok = false;', self.src)
         self.assertIn('if (!DirectInstall(pid, (Dictionary<string, object>)descObj, lines, markPkg)) ok = false;', self.src)
         self.assertIn('string reason = WingetMessage(output, code) + DownloadHint(code) + LockedFileHint(code);', self.src)
         self.assertIn('lines.Add(Lang.T("ÉCHEC : ", "FAILED: ", "FALLO: ") + pid + " : " + reason', self.src)
@@ -373,6 +373,66 @@ class TestWindowsAgentSource(unittest.TestCase):
         self.assertIn("bool free = ReleaseInstaller(released);", self.src)       # ce qui occupe est arrêté avant le MSI
         self.assertIn("MainEngineThread is returning", self.src)
         self.assertIn('"Windows Installer est occupé par une autre installation (1618)"', self.src)
+
+    def test_the_agent_update_comes_before_the_rest_of_a_series(self):
+        """Comme Winget-AutoUpdate (qui se met à jour avant toute application) et Tactical RMM (qui traite sa propre
+        mise à jour à part) : une nouvelle version de loco vue pendant une série d'installations passe avant la suite.
+        Cas remonté (2026-12-01) : un agent 2.214.0 restait sur « installation de Microsoft.VSTOR · logiciel 4/7 »
+        avec « Mise à jour de l'agent · au prochain contact » à côté."""
+        self.assertIn("NoteOffer(Post(Str(conf, \"server\"), \"/agent/api/result\", report, Str(conf, \"token\")));", self.src)
+        self.assertIn("NoteOffer(answer);", self.src)
+        # Un point d'arrêt avant chaque mise à jour Windows, chaque logiciel du catalogue et chaque logiciel winget.
+        self.assertEqual(self.src.count("if (YieldToAgentUpdate(lines)) return ok;"), 2)
+        self.assertIn("if (YieldToAgentUpdate(lines)) break;", self.src)
+        self.assertIn("if (YieldToAgentUpdate(lines)) { YieldReport(conf, id, lines);", self.src)      # avant une nouvelle version de Windows
+        self.assertIn('Report(conf, id, "deferred", string.Join("\\n", lines), null, null);', self.src)
+        self.assertIn("RemoteControl.Checkin.Set();", self.src)           # contact tout de suite : il apporte le MSI
+        # Jamais en boucle : une action ne cède sa place qu'une fois, et seulement si l'essai peut partir maintenant.
+        self.assertIn("yieldedCommands.Contains(yieldingCommand)", self.src)
+        self.assertIn("|| !SelfUpdateReady(wanted, out tries))", self.src)
+
+    def test_a_running_agent_msi_is_not_reported_as_a_failure(self):
+        """« msiexec n'a rien écrit » partait au serveur pendant que le MSI de l'agent tournait encore (journal sans
+        résultat, ou tenu ouvert par msiexec) : le serveur cessait alors d'attendre le nouvel agent."""
+        self.assertIn("if (SelfUpdateRunning(wanted)) return \"\";", self.src)
+        self.assertIn('string name = "loco-client-" + wanted + ".msi";', self.src)
+        self.assertIn("FileShare.ReadWrite | FileShare.Delete", self.src)
+        self.assertNotIn('File.ReadAllLines(Path.Combine(Root, "update.log"))', self.src)
+
+    def test_a_dropped_windows_update_link_is_diagnosed(self):
+        """0x80072EFE « malgré Internet » : un navigateur sort quand Windows Update (SYSTEM, proxy WinHTTP, certificats
+        épinglés) ne le peut pas. Comme les outils de dépannage de Microsoft, l'agent teste le chemin et nomme la panne."""
+        for probe in ('"fe3cr.delivery.mp.microsoft.com", "slscr.update.microsoft.com"',
+                      'GetValue("WinHttpSettings")',                       # proxy lu sans dépendre de la langue de netsh
+                      '"CONNECT " + host + ":443 HTTP/1.1',
+                      'issuer.IndexOf("Microsoft", StringComparison.OrdinalIgnoreCase) < 0',   # inspection TLS
+                      "un équipement du réseau inspecte le HTTPS",
+                      "le DNS du poste envoie ",
+                      "return found != \"\" && redirect != \"\" ? redirect : found;",   # loco relaie par SNI : DNS en cause seulement si ça échoue
+                      'if (cmd == "wu-diagnose")',                     # diagnostic à la demande, sans rien changer
+                      "if (direct == \"\" && locoProxy && !heal)",
+                      "un pare-feu bloque la sortie HTTPS du poste",
+                      "string found = WuDiagnose();"):
+            self.assertIn(probe, self.src)
+        self.assertIn("TotalMinutes < 10) return wuDiagnosis;", self.src)    # un diagnostic au plus toutes les 10 min
+        # Codes relevés en vrai derrière un proxy qui refuse (0x80244017), ou attendus d'un filtre, d'une inspection TLS.
+        for code in ("0x80244017", "0x80244018", "0x8024401B", "0x80072EFD", "0x80072F8F", "0x80072F7D"):
+            self.assertIn("case " + code + ":", self.src)
+        # Inspection TLS : Windows Update rend 0x800B0109 (racine non approuvée, mesuré), diagnostiqué sans reprise.
+        self.assertIn("case 0x800B0109:", self.src)
+        self.assertIn("if (!UpdateLinkDown(e.HResult) && !UpdateTrustBroken(e.HResult)) throw;", self.src)
+        self.assertIn('"certificat de la source des mises à jour refusé"', self.src)
+
+    def test_loco_proxy_breaking_windows_update_is_set_aside(self):
+        """Le proxy de loco qui coupe Windows Update alors que le direct passe (mode « Windows Update seulement » de la
+        2.212.0) : Windows Update passe en direct 24 h, la recherche est relancée ; un proxy d'entreprise n'est jamais
+        touché, mais celui de loco est reconnu même sans son marqueur."""
+        self.assertIn("if (direct == \"\" && locoProxy)", self.src)
+        self.assertIn("const int WuProxyBypassHours = 24;", self.src)
+        self.assertIn("if (v is Dictionary<string, object> && WuProxyBypassed())", self.src)
+        self.assertIn("if (!wuWentDirect) throw;", self.src)
+        self.assertIn("if (!File.Exists(WuProxyMarker) && !IsLocoProxy(WinHttpProxy())) return;", self.src)
+        self.assertIn('if (bypass != "") inv["warning"] = bypass;', self.src)      # dit sur la fiche, jamais en silence
 
     def test_restart_from_loco_is_immediate(self):
         """« Redémarrer » dans loco : tout de suite, plus d'une minute d'attente (Windows /t 0, Linux « now »).

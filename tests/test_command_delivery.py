@@ -404,6 +404,8 @@ class TestUpdateWaitsForTheAgent(DeliveryTest):
         self.checkin()
         self.assertEqual(self.commands()[update]["state"], "queued")
         fleet._AGENT_UPDATE_HOLD[self.dev] -= fleet.AGENT_UPDATE_MINUTES * 60 + 1
+        self.assertEqual(self.checkin()["commands"], [])                     # bien plus qu'un quart d'heure : l'agent réessaie
+        fleet._AGENT_UPDATE_HOLD[self.dev] -= fleet.AGENT_UPDATE_HOLD_MINUTES * 60
         self.assertEqual([c["id"] for c in self.checkin()["commands"]], [update])
 
     def test_an_agent_that_cannot_update_itself_says_so_and_stops_holding(self):
@@ -412,12 +414,87 @@ class TestUpdateWaitsForTheAgent(DeliveryTest):
         self.checkin()
         self.assertEqual(self.commands()[update]["state"], "queued")
         # agents 2.212.0 et plus : « agent_update » dit ce que msiexec a écrit quand l'installation n'a pas abouti.
-        answer = self.checkin(agent_update="2.212.0 : Installation success or error status: 1618.")
+        answer = self.checkin(agent_update="2.212.0 : Installation success or error status: 1603.")
         self.assertEqual([c["id"] for c in answer["commands"]], [update])     # on n'attend pas une mise à jour qui échoue
         asked = [c for c in self.commands().values() if c["action"] == "agent-update"][-1]
         self.assertEqual(asked["state"], "failed")
-        self.assertIn("1618", asked["output"])
+        self.assertIn("1603", asked["output"])
         self.assertIn("update.log", asked["output"])                          # où regarder sur le poste
+
+    def test_a_passing_refusal_keeps_the_agent_update_first(self):
+        """Cas remonté (Thomas, 2026-12-01) : l'agent disait « msiexec n'a rien écrit » pendant que son MSI tournait
+        encore, ou « Windows Installer occupé (1618) » ; le serveur cessait d'attendre et envoyait la mise à jour à
+        l'ancien agent, qui restait bloqué sur un logiciel. Ces refus passagers ne lèvent plus l'attente."""
+        update = self.queue("update")
+        self.admin.post(f"/fleet/{self.dev}/action", {"action": "agent-update"}, page=f"/fleet/{self.dev}")
+        self.checkin()
+        for failure in ("2.214.0 : msiexec n'a rien écrit", "2.214.0 : msiexec wrote nothing", "2.214.0 : msiexec no escribió nada",
+                        "2.215.0 : Windows Installer est occupé par une autre installation (1618) : msiexec 4242 — l'agent l'arrête",
+                        "2.215.0 : Installation success or error status: 1618."):
+            with self.subTest(failure):
+                self.assertEqual(self.checkin(agent_update=failure)["commands"], [])
+                self.assertEqual(self.commands()[update]["state"], "queued")
+                asked = [c for c in self.commands().values() if c["action"] == "agent-update"][-1]
+                self.assertEqual(asked["state"], "running")                  # toujours attendue, pas en échec
+        self.agent.ident["agent_version"] = config.VERSION
+        self.assertEqual([c["id"] for c in self.checkin()["commands"]], [update])
+
+    def test_software_installs_wait_for_the_new_agent_too(self):
+        install = self.queue("install-app", app="7zip")
+        repair = self.queue("software-repair", package="Audacity.Audacity", mode="reinstall")
+        script = self.queue("run-script")
+        answer = self.checkin()
+        self.assertNotIn(install, [c["id"] for c in answer["commands"]])
+        self.assertNotIn(repair, [c["id"] for c in answer["commands"]])
+        self.assertEqual(self.commands()[install]["state"], "queued")
+        self.assertEqual(self.commands()[repair]["state"], "queued")
+        self.assertNotEqual(self.commands()[script]["state"], "queued")      # un script n'attend pas
+        page = self.admin.c.get(f"/fleet/{self.dev}").get_data(as_text=True)
+        self.assertIn(f"après la mise à jour de l'agent ({config.VERSION})", page)
+
+    def test_a_series_interrupted_for_the_agent_update_is_queued_again(self):
+        """Agents 2.216.0 et plus : une nouvelle version de loco pendant une longue série d'installations est vue dans
+        la réponse à l'avancement ; l'agent s'arrête entre deux éléments (« deferred ») et se met à jour d'abord."""
+        self.agent.ident["agent_version"] = config.VERSION
+        update = self.queue("update")
+        self.assertEqual([c["id"] for c in self.checkin()["commands"]], [update])
+        progress = self.agent.post("/agent/api/result", {"id": update, "state": "running", "output": ""}, self.agent.token).get_json()
+        self.assertNotIn("agent_msi", progress)                               # agent à jour : rien à lui proposer
+        self.agent.ident["agent_version"] = self.OLD                          # loco vient d'être mis à jour pendant l'action
+        self.checkin()
+        with transaction() as conn:
+            conn.execute("UPDATE device_commands SET state='running', attempts=1 WHERE id=?", (update,))
+        progress = self.agent.post("/agent/api/result", {"id": update, "state": "running", "output": ""}, self.agent.token).get_json()
+        self.assertEqual(progress["agent_msi"], {"version": config.VERSION})
+        answer = self.agent.post("/agent/api/result", {"id": update, "state": "deferred",
+                                                       "output": "OK : 7zip.7zip\nMise à jour de l'agent d'abord"}, self.agent.token)
+        self.assertEqual(answer.status_code, 200)
+        command = self.commands()[update]
+        self.assertEqual((command["state"], command["sent_at"], command["progress"], command["attempts"]), ("queued", "", "", 0))
+        self.assertEqual(self.checkin()["commands"], [])                     # elle attend le nouvel agent
+        self.agent.ident["agent_version"] = config.VERSION
+        self.assertEqual([c["id"] for c in self.checkin()["commands"]], [update])
+        self.agent.result(update, "success", "OK : WinMerge.WinMerge")
+        # Le compte rendu garde ce que l'ancien agent avait déjà fait, puis ce que le nouveau a fini.
+        self.assertEqual(self.commands()[update]["output"], "OK : 7zip.7zip\nMise à jour de l'agent d'abord\nOK : WinMerge.WinMerge")
+
+    def test_only_a_running_action_can_be_deferred(self):
+        update = self.queue("update")
+        with transaction() as conn:
+            conn.execute("UPDATE device_commands SET state='success' WHERE id=?", (update,))
+        self.agent.post("/agent/api/result", {"id": update, "state": "deferred", "output": ""}, self.agent.token)
+        self.assertEqual(self.commands()[update]["state"], "success")
+
+    def test_linux_and_current_agents_get_no_agent_offer_with_their_results(self):
+        linux = Agent(LINUX, "192.168.43.62")
+        linux.ident["agent_version"] = self.OLD
+        linux.enroll()
+        dev = device(linux.uid)["id"]
+        with transaction() as conn:
+            command = conn.execute("INSERT INTO device_commands (device_id, action, params, state, created_at, created_by) "
+                                   "VALUES (?,'update','{}','running',?,'admin')", (dev, fleet._now())).lastrowid
+        answer = linux.post("/agent/api/result", {"id": command, "state": "running", "output": ""}, linux.token).get_json()
+        self.assertNotIn("agent_msi", answer)
 
     def test_a_linux_agent_is_not_held_back(self):
         linux = Agent(LINUX, "192.168.43.61")

@@ -198,6 +198,11 @@ curl -fsSL https://SERVIDOR:8443/linux/setup.sh | sudo sh -s -- --distribution u
 
 `--cache-only` configura la caché APT sin repositorio local. `--no-proxy` configura el repositorio sin caché.
 Los repositorios oficiales del equipo siguen configurados como antes; los que se sirven en HTTPS salen en directo.
+Cuando uno de ellos no es accesible en directo (cortafuegos, proxy obligatorio, página de un portal cautivo en lugar
+del archivo — «NOSPLIT»), el agente lo reintenta por el proxy de loco (`CONNECT`, nunca descifrado; APT sigue
+verificando las firmas), como squid-deb-proxy, y conserva ese camino, solo para ese repositorio, si funciona
+(`/etc/apt/apt.conf.d/02loco-https-relay`). El relé se ofrece mientras el proxy retransmite todo el tráfico (página
+*Windows Update*); si no, se retira de los equipos.
 Tras una actualización mayor del equipo, vuelva a lanzar el script para seleccionar su nuevo repositorio.
 Al cambiar de repositorio, se limpian los `.deb` en caché en el equipo para evitar reutilizar
 un archivo procedente de la versión anterior. Los paquetes ya instalados no se reinstalan

@@ -197,7 +197,12 @@ curl -fsSL https://SERVER:8443/linux/setup.sh | sudo sh -s -- --distribution ubu
 ```
 
 `--cache-only` configures the APT cache without a local repository. `--no-proxy` configures the repository without a cache.
-The device's official repositories stay configured as before; those served over HTTPS go out directly.
+The device's official repositories stay configured as before; those served over HTTPS go out directly. When
+one of them cannot be reached directly (firewall, mandatory proxy, captive portal page instead of the file —
+"NOSPLIT"), the agent retries it through loco's proxy (`CONNECT`, never decrypted; APT still checks the signatures),
+like squid-deb-proxy, and keeps that path for this repository only if it works
+(`/etc/apt/apt.conf.d/02loco-https-relay`). The relay is offered while the proxy relays all traffic (*Windows
+Update* page); it is removed from the devices otherwise.
 After a major upgrade of the device, run the script again to select its new repository.
 When the repository changes, the `.deb` files cached on the device are cleaned to avoid reusing
 a file from the old version. The packages already installed are not reinstalled

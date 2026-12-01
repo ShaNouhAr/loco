@@ -162,6 +162,51 @@ if ((@(Open).Count -eq 0) -and -not (Held)) {
 }
 '''
 
+# Réinitialise Windows Update comme le font les outils de gestion de parc (et l'utilitaire de résolution des problèmes de
+# Microsoft) : services arrêtés, cache de téléchargement et catalogue des signatures mis de côté, services relancés.
+# Le proxy WinHTTP n'est jamais touché (il peut être celui de l'entreprise) : il est seulement affiché. Sorties sans
+# accent (page de code du poste).
+RESET_WU_WINDOWS = r'''# loco - Reinitialiser Windows Update : services arretes, cache vide (SoftwareDistribution, catroot2), services relances.
+$ErrorActionPreference = 'Continue'
+$services = 'wuauserv', 'usosvc', 'bits', 'dosvc', 'cryptsvc'
+
+foreach ($s in $services) { Stop-Service -Name $s -Force -ErrorAction SilentlyContinue }
+for ($i = 0; $i -lt 30; $i++) {
+    $running = @(Get-Service -Name 'wuauserv', 'bits', 'cryptsvc' -ErrorAction SilentlyContinue | Where-Object { $_.Status -ne 'Stopped' })
+    if ($running.Count -eq 0) { break }
+    Start-Sleep -Seconds 2
+}
+
+$stamp = Get-Date -Format 'yyyyMMddHHmmss'
+$ok = $true
+foreach ($dir in (Join-Path $env:SystemRoot 'SoftwareDistribution'), (Join-Path $env:SystemRoot 'System32\catroot2')) {
+    if (-not (Test-Path $dir)) { continue }
+    $leaf = Split-Path $dir -Leaf
+    try {
+        Rename-Item -Path $dir -NewName ($leaf + '.loco-' + $stamp) -ErrorAction Stop
+        Write-Output ('Mis de cote : ' + $dir)
+    } catch {
+        $ok = $false
+        Write-Output ('Impossible de mettre de cote ' + $dir + ' : ' + $_.Exception.Message)
+    }
+    # Copies des reinitialisations precedentes : gardees une semaine.
+    Get-ChildItem -Path (Split-Path $dir -Parent) -Filter ($leaf + '.loco-*') -Directory -ErrorAction SilentlyContinue |
+        Where-Object { $_.CreationTime -lt (Get-Date).AddDays(-7) } |
+        ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+foreach ($s in 'cryptsvc', 'bits', 'wuauserv', 'usosvc', 'dosvc') { Start-Service -Name $s -ErrorAction SilentlyContinue }
+Get-Service -Name 'wuauserv', 'bits', 'cryptsvc' -ErrorAction SilentlyContinue | ForEach-Object { Write-Output ('Service ' + $_.Name + ' : ' + $_.Status) }
+Write-Output 'Proxy WinHTTP du poste (utilise par Windows Update) :'
+& netsh.exe winhttp show proxy | Where-Object { $_.Trim() -ne '' } | ForEach-Object { Write-Output ('  ' + $_.Trim()) }
+if ($ok) {
+    Write-Output 'Windows Update reinitialise : lancez une nouvelle recherche depuis loco (inventaire ou mise a jour).'
+} else {
+    Write-Output 'Reinitialisation incomplete : redemarrez le poste puis relancez ce script.'
+    exit 1
+}
+'''
+
 BUILTINS = [
     {
         "flag": "nvidia_driver",
@@ -184,6 +229,14 @@ BUILTINS = [
         "description": "Arrête l'installation qui occupe Windows Installer (toutes les installations échouent en 1618, y "
                        "compris la mise à jour de l'agent loco) ; Windows l'annule proprement. L'agent réessaie ensuite.",
         "content": UNBLOCK_MSI_WINDOWS,
+    },
+    {
+        "flag": "reset_wu_windows",
+        "name": "Réinitialiser Windows Update",
+        "platform": "windows",
+        "description": "Quand Windows Update échoue toujours alors que le réseau fonctionne : arrête ses services, met "
+                       "de côté son cache (SoftwareDistribution, catroot2) et les relance. Affiche le proxy WinHTTP.",
+        "content": RESET_WU_WINDOWS,
     },
     {
         "flag": "clean_temp_windows",

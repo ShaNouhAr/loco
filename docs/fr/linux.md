@@ -197,7 +197,12 @@ curl -fsSL https://SERVEUR:8443/linux/setup.sh | sudo sh -s -- --distribution ub
 ```
 
 `--cache-only` configure le cache APT sans dépôt local. `--no-proxy` configure le dépôt sans cache.
-Les dépôts officiels du poste restent configurés comme auparavant ; ceux servis en HTTPS sortent en direct.
+Les dépôts officiels du poste restent configurés comme auparavant ; ceux servis en HTTPS sortent en direct. Quand
+l'un d'eux n'est pas joignable en direct (pare-feu, proxy obligatoire, page d'un portail captif à la place du fichier
+— « NOSPLIT »), l'agent le réessaie par le proxy de loco (`CONNECT`, jamais déchiffré ; APT vérifie toujours les
+signatures), comme squid-deb-proxy, et ne garde ce chemin, pour ce dépôt seulement, que s'il fonctionne
+(`/etc/apt/apt.conf.d/02loco-https-relay`). Le relais est proposé tant que le proxy relaie tout le trafic (page
+*Windows Update*) ; sinon il est retiré des postes.
 Après une mise à niveau majeure du poste, relancez le script pour sélectionner son nouveau dépôt.
 Lors d'un changement de dépôt, les `.deb` en cache sur le poste sont nettoyés pour éviter la réutilisation
 d'un fichier provenant de l'ancienne version. Les paquets déjà installés ne sont pas réinstallés

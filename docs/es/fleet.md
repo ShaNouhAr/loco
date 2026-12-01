@@ -206,6 +206,25 @@ rechazo así no cuenta como un fallo de la actualización del agente (se reinten
 ya bloqueado con un agente más antiguo, el script integrado *Liberar Windows Installer* (Scripts) hace lo mismo;
 si no, reinicie el equipo.
 
+**La actualización del agente va primero**, como en Winget-AutoUpdate o Tactical RMM: su código es lo que más cambia
+de una versión a otra (instaladores, Windows Installer, Windows Update). En Windows, una actualización o una
+instalación de programas espera al nuevo agente (*tras la actualización del agente* en la ficha del equipo), una hora
+como máximo; un rechazo pasajero como «Windows Installer ocupado (1618)» no levanta la espera, solo un fallo real lo
+hace. Si loco se actualiza *durante* una serie larga, el agente lo ve en su siguiente aviso de avance y se detiene
+antes del elemento siguiente: lo instalado queda instalado, la acción vuelve a la cola, el agente se actualiza y el
+nuevo agente retoma el resto.
+
+**Windows Update cortado** (0x80072EFE, 0x80072F8F…) aunque el equipo «tiene Internet»: un navegador puede salir
+cuando Windows Update — cuenta SYSTEM, proxy WinHTTP, certificados fijados — no puede. El agente prueba entonces el
+camino como las herramientas de diagnóstico de Microsoft y nombra la avería en el informe: el proxy WinHTTP (cuál, que
+rechaza o calla), el DNS que envía los servidores de Windows Update a una dirección privada o a loco, un cortafuegos
+que corta el HTTPS, o una **inspección TLS** (certificado emitido por el cortafuegos en lugar de Microsoft — excluya
+`*.update.microsoft.com`, `*.delivery.mp.microsoft.com` y `*.windowsupdate.com`). Si es el proxy de loco el que corta
+Windows Update mientras el equipo alcanza Microsoft en directo, Windows Update pasa a directo durante 24 horas y la
+búsqueda se relanza. La misma prueba se lanza a demanda, sin cambiar nada: `"C:\Program Files\loco-client\loco-client.exe" wu-diagnose`
+(consola de administrador). Cuando la red va bien, el script integrado *Réinitialiser Windows Update* (Scripts) detiene sus
+servicios, aparta su caché (SoftwareDistribution, catroot2) y los vuelve a iniciar.
+
 ![Ficha de un equipo: supervisión en directo y en 24 horas](../media/es/poste.webp)
 
 ![Actualizaciones del parque, seguidas en directo](../media/es/mises-a-jour-fixe.webp)

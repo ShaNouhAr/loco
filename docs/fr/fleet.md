@@ -207,6 +207,25 @@ recours. Un tel refus ne compte pas comme un échec de la mise à jour de l'agen
 un poste déjà bloqué avec un agent plus ancien, le script intégré *Libérer Windows Installer* (Scripts) fait de
 même, sinon redémarrez le poste.
 
+**La mise à jour de l'agent passe d'abord**, comme chez Winget-AutoUpdate ou Tactical RMM : son code est ce qui change
+le plus d'une version à l'autre (installeurs, Windows Installer, Windows Update). Sous Windows, une mise à jour ou une
+installation de logiciel attend le nouvel agent (*après la mise à jour de l'agent* sur la fiche du poste), une heure
+au plus ; un refus passager comme « Windows Installer occupé (1618) » ne lève pas l'attente, seul un vrai échec le
+fait. Si loco est mis à jour *pendant* une longue série, l'agent le voit à son avancement suivant et s'arrête avant
+l'élément suivant : ce qui est installé le reste, l'action repart en file, l'agent se met à jour, et le nouvel agent
+reprend la suite.
+
+**Windows Update coupé** (0x80072EFE, 0x80072F8F…) alors que le poste « a Internet » : un navigateur peut sortir quand
+Windows Update — compte SYSTEM, proxy WinHTTP, certificats épinglés — ne le peut pas. L'agent teste alors le chemin
+comme le font les outils de dépannage de Microsoft et nomme la panne dans le rapport : le proxy WinHTTP (lequel, qui
+refuse ou se tait), le DNS qui envoie les serveurs de Windows Update vers une adresse privée ou vers loco, un pare-feu
+qui coupe le HTTPS, ou une **inspection TLS** (certificat émis par le pare-feu au lieu de Microsoft — exemptez
+`*.update.microsoft.com`, `*.delivery.mp.microsoft.com` et `*.windowsupdate.com`). Si c'est le proxy de loco qui coupe
+Windows Update alors que le poste joint Microsoft en direct, Windows Update passe en direct pendant 24 heures et la
+recherche est relancée. Le même examen se lance à la demande, sans rien changer : `"C:\Program Files\loco-client\loco-client.exe" wu-diagnose`
+(invite administrateur). Quand le réseau va bien, le script intégré *Réinitialiser Windows Update* (Scripts) arrête ses
+services, met de côté son cache (SoftwareDistribution, catroot2) et les relance.
+
 ![Fiche d'un poste : supervision en direct et sur 24 heures](../media/poste.webp)
 
 ![Mises à jour du parc, suivies en direct](../media/mises-a-jour-fixe.webp)

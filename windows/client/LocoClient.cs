@@ -50,7 +50,8 @@ namespace Loco
             string cmd = args.Length > 0 ? args[0] : "";
             if (cmd == "run-once") return Agent.RunOnce(null) ? 0 : 1;
             if (cmd == "status") { Agent.PrintStatus(); return 0; }
-            if (cmd != "") { Console.Error.WriteLine("Usage : loco-client.exe [run-once | status]"); return 2; }
+            if (cmd == "wu-diagnose") { Console.WriteLine(Agent.DiagnoseWindowsUpdate()); return 0; }
+            if (cmd != "") { Console.Error.WriteLine("Usage : loco-client.exe [run-once | status | wu-diagnose]"); return 2; }
             ServiceBase.Run(new ClientService());
             return 0;
         }
@@ -988,10 +989,36 @@ namespace Loco
                 case 0x80072EFF:        // liaison rompue
                 case 0x80072EE2:        // délai dépassé
                 case 0x80072EE7:        // nom introuvable
+                case 0x80072EFD:        // connexion impossible
                 case 0x80072F19:        // couche TLS refusée
+                case 0x80072F8F:        // négociation TLS refusée (certificat remplacé par une inspection TLS, horloge)
+                case 0x80072F7D:        // canal sécurisé en erreur
+                case 0x80072F78:        // réponse qui n'est pas celle d'un serveur (page d'un portail ou d'un filtre)
                 case 0x80190193:        // refusé par un intermédiaire (403)
+                case 0x80244017:        // refusé (HTTP 401) : ce que rend Windows Update quand un proxy refuse CONNECT (mesuré)
+                case 0x80244018:        // refusé (HTTP 403) : proxy ou filtre qui bloque Windows Update
+                case 0x8024401B:        // le proxy demande une authentification (407)
+                case 0x8024401C:        // délai dépassé (408)
+                case 0x80244021:        // intermédiaire en erreur (502)
                 case 0x8024402C:        // le proxy ne répond pas
+                case 0x80244023:        // intermédiaire hors délai (504)
                 case 0x80244022: return true;   // intermédiaire indisponible (503)
+                default: return false;
+            }
+        }
+
+        // Certificat du serveur refusé : ce n'est pas la liaison qui casse, c'est un équipement qui présente son propre
+        // certificat (inspection TLS : 0x800B0109 mesuré derrière un faux pare-feu de labo) ou une horloge fausse. Pas de
+        // reprise, mais le même diagnostic, qui nomme l'émetteur du certificat présenté.
+        static bool UpdateTrustBroken(int hresult)
+        {
+            switch (unchecked((uint)hresult))
+            {
+                case 0x800B0109:        // racine non approuvée
+                case 0x800B010A:        // chaîne incomplète
+                case 0x800B0101:        // certificat expiré ou pas encore valide (horloge)
+                case 0x800B010F:        // nom du certificat qui ne correspond pas
+                case 0x80096004: return true;   // signature du certificat invalide
                 default: return false;
             }
         }
@@ -1012,6 +1039,20 @@ namespace Loco
 
         static dynamic SearchUpdates(dynamic searcher)
         {
+            try { return SearchWithRetries(searcher); }
+            catch (Exception e)
+            {
+                if (!UpdateLinkDown(e.HResult) && !UpdateTrustBroken(e.HResult)) throw;
+                WuDiagnose();               // peut écarter le proxy de loco s'il coupait ce que le direct laisse passer
+                if (!wuWentDirect) throw;
+                wuWentDirect = false;
+                Log(Lang.T("Windows Update : nouvel essai en direct", "Windows Update: retrying directly", "Windows Update: nuevo intento en directo"));
+                return SearchOnce(searcher);
+            }
+        }
+
+        static dynamic SearchWithRetries(dynamic searcher)
+        {
             for (int attempt = 0; ; attempt++)
             {
                 try { return SearchOnce(searcher); }
@@ -1025,9 +1066,282 @@ namespace Loco
             }
         }
 
-        // Où regarder quand le poste n'arrive pas à joindre la source : le proxy est nommé quand c'est loco qui l'a posé.
+        // ===== Diagnostic de la liaison avec Windows Update =====
+        // Ce que font les outils de dépannage de Microsoft, en automatique et avec le compte du service (SYSTEM) : quel
+        // proxy WinHTTP Windows Update utilise, où le DNS envoie ses serveurs, si la connexion aboutit, et QUI présente
+        // le certificat — un pare-feu qui inspecte le HTTPS remplace celui de Microsoft, et Windows Update, qui épingle
+        // ses certificats, coupe alors la liaison (0x80072EFE, 0x80072F8F). Le rapport nomme ce qui casse au lieu de
+        // « vérifiez l'accès Internet » (un navigateur peut très bien sortir quand Windows Update ne le peut pas).
+        static readonly string[] WuProbeHosts = { "fe3cr.delivery.mp.microsoft.com", "slscr.update.microsoft.com" };
+        static string wuDiagnosis;
+        static DateTime wuDiagnosisAt = DateTime.MinValue;
+        static volatile string agentServer = "";      // adresse du serveur loco, pour reconnaître son proxy et ses adresses
+        static bool wuWentDirect;                      // le diagnostic vient de retirer le proxy de loco qui coupait la liaison
+        // Proxy de loco mis de côté sur ce poste parce qu'il coupait Windows Update alors que le direct passe : il n'est
+        // pas reposé avant WuProxyBypassHours (puis l'est de nouveau, et le diagnostic tranche encore s'il casse).
+        static readonly string WuProxyBypassMarker = Path.Combine(Root, "winhttp-proxy-bypass");
+        const int WuProxyBypassHours = 24;
+
+        // « loco-client.exe wu-diagnose » (compte SYSTEM ou administrateur) : le même diagnostic à la demande, qui ne
+        // change rien sur le poste (le proxy de loco n'est pas retiré).
+        public static string DiagnoseWindowsUpdate()
+        {
+            var conf = ReadJson(ConfigPath);
+            if (conf != null) agentServer = Str(conf, "server");
+            string proxy = WinHttpProxy();
+            return Lang.T("Proxy WinHTTP : ", "WinHTTP proxy: ", "Proxy WinHTTP: ") + (proxy == "" ? Lang.T("aucun (accès direct)", "none (direct access)", "ninguno (acceso directo)") : proxy)
+                + "\n" + WuDiagnoseNow(false);
+        }
+
+        static string WuDiagnose()
+        {
+            if (wuDiagnosis != null && (DateTime.UtcNow - wuDiagnosisAt).TotalMinutes < 10) return wuDiagnosis;
+            string found;
+            try { found = WuDiagnoseNow(true); }
+            catch (Exception e) { found = ""; Log(Lang.T("diagnostic Windows Update impossible : ", "Windows Update diagnosis failed: ", "diagnóstico de Windows Update imposible: ") + e.Message); }
+            wuDiagnosis = found;
+            wuDiagnosisAt = DateTime.UtcNow;
+            return found;
+        }
+
+        static string WuDiagnoseNow(bool heal)
+        {
+            string proxy = WinHttpProxy();
+            bool locoProxy = proxy != "" && (File.Exists(WuProxyMarker) || IsLocoProxy(proxy));
+            string cause = "", issuer;
+            foreach (string host in WuProbeHosts)
+            {
+                cause = ProbeWu(host, proxy, out issuer);
+                if (cause != "") break;
+            }
+            string path = proxy == "" ? Lang.T("en direct", "directly", "directamente")
+                : (locoProxy ? Lang.T("par le proxy de loco ", "through loco's proxy ", "por el proxy de loco ")
+                             : Lang.T("par le proxy WinHTTP ", "through the WinHTTP proxy ", "por el proxy WinHTTP ")) + proxy;
+            if (cause == "")
+                return Lang.T("au moment du diagnostic, le poste joignait bien Microsoft (" + path + ") : coupure passagère, ou Windows Update à réinitialiser (script intégré « Réinitialiser Windows Update »).",
+                              "when diagnosed, the machine did reach Microsoft (" + path + "): a passing outage, or Windows Update needs a reset (built-in script \"Réinitialiser Windows Update\").",
+                              "en el diagnóstico, el equipo sí alcanzaba Microsoft (" + path + "): corte pasajero, o Windows Update por restablecer (script integrado «Réinitialiser Windows Update»).");
+            if (proxy == "") return cause + ".";
+            // Par le proxy, ça casse : et en direct ?
+            string direct = "", ignored;
+            foreach (string host in WuProbeHosts)
+            {
+                direct = ProbeWu(host, "", out ignored);
+                if (direct != "") break;
+            }
+            if (direct == "" && locoProxy && !heal)
+                return Lang.T("le proxy de loco " + proxy + " coupe la liaison (" + cause + ") alors que le poste joint Microsoft en direct.",
+                              "loco's proxy " + proxy + " cuts the connection (" + cause + ") while the machine reaches Microsoft directly.",
+                              "el proxy de loco " + proxy + " corta la conexión (" + cause + ") mientras el equipo alcanza Microsoft directamente.");
+            if (direct == "" && locoProxy)
+            {
+                // Le proxy de loco casse Windows Update alors que le poste sort en direct : Windows Update passe en direct
+                // tout de suite (la recherche est relancée), le proxy est reposé plus tard.
+                try { File.WriteAllText(WuProxyBypassMarker, DateTime.UtcNow.ToString("o") + "\n" + cause); } catch (Exception) { }
+                ClearWuProxy(Lang.T("il coupait Windows Update, qui passe en direct", "it was cutting Windows Update off, which now goes direct", "cortaba Windows Update, que pasa a directo"));
+                wuWentDirect = WinHttpProxy() == "";
+                return Lang.T("le proxy de loco " + proxy + " coupait la liaison (" + cause + ") alors que le poste joint Microsoft en direct : Windows Update passe en direct pendant " + WuProxyBypassHours + " h.",
+                              "loco's proxy " + proxy + " was cutting the connection (" + cause + ") while the machine reaches Microsoft directly: Windows Update goes direct for " + WuProxyBypassHours + " h.",
+                              "el proxy de loco " + proxy + " cortaba la conexión (" + cause + ") mientras el equipo alcanza Microsoft directamente: Windows Update pasa a directo durante " + WuProxyBypassHours + " h.");
+            }
+            if (direct == "")
+                return cause + Lang.T(" ; en direct, le poste joint bien Microsoft : le proxy WinHTTP du poste est à revoir (netsh winhttp show proxy).",
+                                      "; directly, the machine does reach Microsoft: review the machine's WinHTTP proxy (netsh winhttp show proxy).",
+                                      "; en directo, el equipo sí alcanza Microsoft: revise el proxy WinHTTP del equipo (netsh winhttp show proxy).");
+            return cause + " (" + path + Lang.T(" ; en direct non plus : ", "; directly neither: ", "; en directo tampoco: ") + direct + ").";
+        }
+
+        // Proxy WinHTTP du poste (« hôte:port »), vide en accès direct. Lu dans le registre où netsh l'écrit
+        // (WinHttpSettings), sans dépendre de la langue de netsh.
+        static string WinHttpProxy()
+        {
+            try
+            {
+                using (var k = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64)
+                           .OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings\Connections"))
+                {
+                    var bin = k == null ? null : k.GetValue("WinHttpSettings") as byte[];
+                    if (bin == null || bin.Length < 16) return "";
+                    int flags = BitConverter.ToInt32(bin, 8), length = BitConverter.ToInt32(bin, 12);
+                    if ((flags & 2) == 0 || length <= 0 || 16 + length > bin.Length) return "";
+                    string list = Encoding.ASCII.GetString(bin, 16, length).Trim();
+                    // « http=hôte:port;https=hôte:port » : Windows Update passe par l'entrée https.
+                    string chosen = "";
+                    foreach (string part in list.Split(';'))
+                    {
+                        string p = part.Trim();
+                        if (p.StartsWith("https=", StringComparison.OrdinalIgnoreCase)) { chosen = p.Substring(6); break; }
+                        if (chosen == "") chosen = p.IndexOf('=') >= 0 ? p.Substring(p.IndexOf('=') + 1) : p;
+                    }
+                    int scheme = chosen.IndexOf("://", StringComparison.Ordinal);
+                    return (scheme >= 0 ? chosen.Substring(scheme + 3) : chosen).Trim().TrimEnd('/');
+                }
+            }
+            catch (Exception) { }
+            return "";
+        }
+
+        static bool SplitHostPort(string value, out string host, out int port)
+        {
+            host = value;
+            port = 80;
+            int colon = value.LastIndexOf(':');
+            int parsed;
+            if (colon > 0 && value.IndexOf(']') < colon && int.TryParse(value.Substring(colon + 1), out parsed)) { host = value.Substring(0, colon); port = parsed; }
+            host = host.Trim('[', ']');
+            return host != "" && port > 0 && port < 65536;
+        }
+
+        static IPAddress[] LocoAddresses()
+        {
+            Uri server;
+            if (!Uri.TryCreate(agentServer, UriKind.Absolute, out server)) return new IPAddress[0];
+            try { return Dns.GetHostAddresses(server.Host); } catch (Exception) { return new IPAddress[0]; }
+        }
+
+        // Le proxy WinHTTP du poste est-il celui de loco ? Le marqueur le dit d'ordinaire ; sans lui (perdu, ou posé
+        // par un agent plus ancien), son adresse le dit : celle du serveur loco.
+        static bool IsLocoProxy(string proxy)
+        {
+            string host; int port;
+            if (proxy == "" || !SplitHostPort(proxy, out host, out port)) return false;
+            Uri server;
+            if (Uri.TryCreate(agentServer, UriKind.Absolute, out server) && string.Equals(host, server.Host, StringComparison.OrdinalIgnoreCase)) return true;
+            IPAddress ip;
+            if (!IPAddress.TryParse(host, out ip)) return false;
+            foreach (var a in LocoAddresses()) if (a.Equals(ip)) return true;
+            return false;
+        }
+
+        static bool IsPrivate(IPAddress a)
+        {
+            if (IPAddress.IsLoopback(a)) return true;
+            if (a.AddressFamily == AddressFamily.InterNetworkV6) return a.IsIPv6LinkLocal || a.IsIPv6SiteLocal || (a.GetAddressBytes()[0] & 0xFE) == 0xFC;
+            byte[] b = a.GetAddressBytes();
+            return b[0] == 10 || (b[0] == 172 && b[1] >= 16 && b[1] <= 31) || (b[0] == 192 && b[1] == 168) || (b[0] == 169 && b[1] == 254);
+        }
+
+        // Réponse d'un proxy à CONNECT, jusqu'à la ligne vide (8 Ko au plus).
+        static string ReadHead(Stream stream)
+        {
+            var head = new StringBuilder();
+            var buffer = new byte[1];
+            while (head.Length < 8192 && stream.Read(buffer, 0, 1) == 1)
+            {
+                head.Append((char)buffer[0]);
+                if (head.Length >= 4 && head.ToString(head.Length - 4, 4) == "\r\n\r\n") break;
+            }
+            return head.ToString();
+        }
+
+        // Connexion de test vers « host » (port 443), directe ou par le proxy, comme Windows Update la ferait. Rend la
+        // cause lisible, ou "" quand le poste parle bien à Microsoft (issuer : émetteur du certificat présenté).
+        static string ProbeWu(string host, string proxy, out string issuer)
+        {
+            issuer = "";
+            string proxyHost = "";
+            int proxyPort = 0;
+            string redirect = "";
+            if (proxy != "" && !SplitHostPort(proxy, out proxyHost, out proxyPort)) proxy = "";
+            if (proxy == "")
+            {
+                IPAddress[] addresses;
+                try { addresses = Dns.GetHostAddresses(host); }
+                catch (Exception)
+                {
+                    return Lang.T("le nom " + host + " ne se résout pas (DNS du poste)", "the name " + host + " does not resolve (machine's DNS)", "el nombre " + host + " no se resuelve (DNS del equipo)");
+                }
+                // Redirection DNS : loco relaie par leur nom (SNI) les domaines de sa liste ; elle n'est mise en cause que
+                // si la connexion échoue vraiment par ce chemin.
+                var loco = LocoAddresses();
+                foreach (var a in addresses)
+                {
+                    if (loco.Contains(a))
+                        redirect = Lang.T("le DNS du poste envoie " + host + " vers loco (" + a + "), qui ne le relaie pas : retirez ce nom de la redirection DNS, ou ajoutez-le aux domaines de la page Windows Update de loco",
+                                          "the machine's DNS sends " + host + " to loco (" + a + "), which does not relay it: remove this name from the DNS redirection, or add it to the domains on loco's Windows Update page",
+                                          "el DNS del equipo envía " + host + " a loco (" + a + "), que no lo retransmite: quite este nombre de la redirección DNS, o añádalo a los dominios de la página Windows Update de loco");
+                    else if (IsPrivate(a))
+                        redirect = Lang.T("le DNS du poste envoie " + host + " vers une adresse privée (" + a + ") : redirection DNS à vérifier",
+                                          "the machine's DNS sends " + host + " to a private address (" + a + "): check the DNS redirection",
+                                          "el DNS del equipo envía " + host + " a una dirección privada (" + a + "): revise la redirección DNS");
+                    if (redirect != "") break;
+                }
+            }
+            string found = ProbeTls(host, proxy, proxyHost, proxyPort, out issuer);
+            return found != "" && redirect != "" ? redirect : found;
+        }
+
+        static string ProbeTls(string host, string proxy, string proxyHost, int proxyPort, out string issuer)
+        {
+            issuer = "";
+            string viaProxy = Lang.T("le proxy WinHTTP ", "the WinHTTP proxy ", "el proxy WinHTTP ") + proxy;
+            using (var client = new TcpClient())
+            {
+                bool connected;
+                try { connected = (proxy == "" ? client.ConnectAsync(host, 443) : client.ConnectAsync(proxyHost, proxyPort)).Wait(6000) && client.Connected; }
+                catch (Exception) { connected = false; }
+                if (!connected)
+                    return proxy == ""
+                        ? Lang.T("connexion impossible vers " + host + ":443 : un pare-feu bloque la sortie HTTPS du poste", "cannot connect to " + host + ":443: a firewall blocks the machine's outgoing HTTPS", "conexión imposible a " + host + ":443: un cortafuegos bloquea la salida HTTPS del equipo")
+                        : viaProxy + Lang.T(" ne répond pas", " does not answer", " no responde");
+                var stream = client.GetStream();
+                stream.ReadTimeout = stream.WriteTimeout = 8000;
+                if (proxy != "")
+                {
+                    string head;
+                    try
+                    {
+                        byte[] ask = Encoding.ASCII.GetBytes("CONNECT " + host + ":443 HTTP/1.1\r\nHost: " + host + ":443\r\n\r\n");
+                        stream.Write(ask, 0, ask.Length);
+                        head = ReadHead(stream);
+                    }
+                    catch (Exception) { head = ""; }
+                    var status = Regex.Match(head, @"^HTTP/\d(?:\.\d)?\s+(\d{3})");
+                    if (!status.Success) return viaProxy + Lang.T(" coupe la connexion sans répondre", " drops the connection without answering", " corta la conexión sin responder");
+                    if (status.Groups[1].Value != "200")
+                        return viaProxy + Lang.T(" refuse " + host + " (HTTP " + status.Groups[1].Value + ")", " refuses " + host + " (HTTP " + status.Groups[1].Value + ")", " rechaza " + host + " (HTTP " + status.Groups[1].Value + ")");
+                }
+                X509Certificate2 seen = null;
+                SslPolicyErrors errors = SslPolicyErrors.None;
+                bool handshake;
+                using (var ssl = new SslStream(stream, false, (sender, cert, chain, e) =>
+                       {
+                           if (cert != null) seen = new X509Certificate2(cert);
+                           errors = e;
+                           return true;            // on regarde le certificat, on n'échange rien
+                       }))
+                {
+                    try { ssl.AuthenticateAsClient(host, null, System.Security.Authentication.SslProtocols.Tls12, false); handshake = true; }
+                    catch (Exception) { handshake = false; }
+                }
+                if (seen != null) issuer = seen.Issuer;
+                if (seen != null && issuer.IndexOf("Microsoft", StringComparison.OrdinalIgnoreCase) < 0)
+                {
+                    string name = issuer;
+                    var cn = Regex.Match(issuer, @"CN=([^,]+)");
+                    if (cn.Success) name = cn.Groups[1].Value.Trim();
+                    return Lang.T("le certificat de " + host + " est émis par « " + name + " » et non par Microsoft : un équipement du réseau inspecte le HTTPS, ce que Windows Update refuse — exemptez *.update.microsoft.com, *.delivery.mp.microsoft.com et *.windowsupdate.com de l'inspection TLS",
+                                  "the certificate of " + host + " is issued by \"" + name + "\", not Microsoft: a network device inspects HTTPS, which Windows Update refuses — exempt *.update.microsoft.com, *.delivery.mp.microsoft.com and *.windowsupdate.com from TLS inspection",
+                                  "el certificado de " + host + " lo emite «" + name + "» y no Microsoft: un equipo de la red inspecciona el HTTPS, lo que Windows Update rechaza — excluya *.update.microsoft.com, *.delivery.mp.microsoft.com y *.windowsupdate.com de la inspección TLS");
+                }
+                if (!handshake || seen == null)
+                    return Lang.T("la connexion vers " + host + " est coupée pendant la négociation TLS : un pare-feu ou un filtrage web coupe le HTTPS de Windows Update",
+                                  "the connection to " + host + " is cut during the TLS handshake: a firewall or web filter cuts Windows Update's HTTPS",
+                                  "la conexión a " + host + " se corta durante la negociación TLS: un cortafuegos o un filtrado web corta el HTTPS de Windows Update");
+                if (errors != SslPolicyErrors.None)
+                    return Lang.T("le certificat de Microsoft n'est pas validé pour " + host + " (" + errors + ") : horloge du poste ou certificats racines à vérifier",
+                                  "Microsoft's certificate is not validated for " + host + " (" + errors + "): check the machine's clock or root certificates",
+                                  "el certificado de Microsoft no se valida para " + host + " (" + errors + "): revise el reloj del equipo o los certificados raíz");
+                return "";
+            }
+        }
+
+        // Où regarder quand le poste n'arrive pas à joindre la source : ce que le diagnostic a trouvé, sinon le chemin
+        // à vérifier (le proxy est nommé quand c'est loco qui l'a posé).
         static string LinkHint()
         {
+            string found = WuDiagnose();
+            if (found != "") return " — " + found;
             if (File.Exists(WuProxyMarker))
                 return Lang.T(" — ce poste sort par le proxy de loco : sur la page Windows Update, « Ce que le proxy relaie » doit être « Tout le trafic », et le port 3128 de loco doit être joignable depuis le poste.",
                               " — this machine goes out through loco's proxy: on the Windows Update page, \"What the proxy relays\" must be \"All traffic\", and loco's port 3128 must be reachable from the machine.",
@@ -1044,6 +1358,10 @@ namespace Loco
             if (UpdateLinkDown(e.HResult))
                 return head + Lang.T("liaison coupée avec la source des mises à jour", "connection to the update source dropped",
                                      "conexión cortada con el origen de actualizaciones")
+                     + " (0x" + unchecked((uint)e.HResult).ToString("X8") + ")" + LinkHint();
+            if (UpdateTrustBroken(e.HResult))
+                return head + Lang.T("certificat de la source des mises à jour refusé", "the update source's certificate was refused",
+                                     "certificado del origen de actualizaciones rechazado")
                      + " (0x" + unchecked((uint)e.HResult).ToString("X8") + ")" + LinkHint();
             string hint = UpdateHint(e.HResult);
             return head + e.Message + (hint == "" ? "" : " — " + hint);
@@ -1209,6 +1527,8 @@ namespace Loco
             var inv = new Dictionary<string, object> { { "updates", updates }, { "apps", InstalledApps() },
                 { "reboot_required", RebootRequired() }, { "error", error } };
             if (release != null) inv["release"] = release;
+            string bypass = WuProxyBypassNote();
+            if (bypass != "") inv["warning"] = bypass;
             // Caractéristiques et configuration matérielle (fiche du poste), comme l'agent Linux.
             try { inv["system"] = HardwareInfo.SystemInfo(); } catch (Exception e) { Log("caractéristiques : " + e.Message); }
             try { inv["hardware"] = HardwareInfo.Hardware(); } catch (Exception e) { Log("matériel : " + e.Message); }
@@ -2569,6 +2889,7 @@ namespace Loco
             int rank = 0;
             foreach (string pid in ids)
             {
+                if (YieldToAgentUpdate(lines)) return ok;
                 rank++;
                 // Windows Installer occupé : ce qui l'occupe est arrêté tout de suite. S'il reste pris malgré tout, la
                 // série s'arrête ici en disant qui le tient — enchaîner dix installations en 1618 n'aide personne.
@@ -2828,6 +3149,7 @@ namespace Loco
             bool ok = true, reboot = false;
             for (int i = 0; i < chosen.Count; i++)
             {
+                if (YieldToAgentUpdate(lines)) return ok;
                 dynamic u = chosen[i];
                 string title = Convert.ToString(u.Title);
                 if (markPkg != null) markPkg(title, "running");
@@ -3071,6 +3393,7 @@ namespace Loco
                 int index = 0;
                 foreach (Dictionary<string, object> a in apps)
                 {
+                    if (YieldToAgentUpdate(lines)) break;
                     string name = Str(a, "name") + " " + Str(a, "version");
                     int rank = ++index;
                     try
@@ -3273,8 +3596,23 @@ namespace Loco
             var data = new Dictionary<string, object> { { "id", id }, { "state", state }, { "output", output }, { "exit_code", code } };
             if (inventory != null) data["inventory"] = inventory;
             if (wazuh != null) data["wazuh"] = wazuh;
-            try { PublishIndicator(Post(Str(conf, "server"), "/agent/api/result", data, Str(conf, "token"))); }
+            try
+            {
+                var answer = Post(Str(conf, "server"), "/agent/api/result", data, Str(conf, "token"));
+                NoteOffer(answer);
+                PublishIndicator(answer);
+            }
             catch (Exception e) { Log(Lang.T("résultat non transmis : ", "result not sent: ", "resultado no transmitido: ") + e.Message); }
+        }
+
+        // Série arrêtée pour laisser l'agent se mettre à jour : le serveur remet l'action en file (« deferred ») et la
+        // renvoie au nouvel agent ; le contact suivant part tout de suite, il apporte le MSI à installer.
+        static void YieldReport(Dictionary<string, object> conf, object id, List<string> lines)
+        {
+            Report(conf, id, "deferred", string.Join("\n", lines), null, null);
+            yielded = false;
+            yieldingCommand = null;
+            RemoteControl.Checkin.Set();
         }
 
         static void PublishIndicator(Dictionary<string, object> answer)
@@ -3326,6 +3664,11 @@ namespace Loco
             if (!answer.TryGetValue("wu_proxy", out v)) return;   // serveur plus ancien : ne rien changer
             string marker = null;
             try { if (File.Exists(WuProxyMarker)) marker = File.ReadAllText(WuProxyMarker).Trim(); } catch (Exception) { }
+            if (v is Dictionary<string, object> && WuProxyBypassed())
+            {
+                ClearWuProxy(Lang.T("mis de côté : il coupait Windows Update", "set aside: it was cutting Windows Update off", "apartado: cortaba Windows Update"));
+                return;
+            }
             if (v is Dictionary<string, object>)
             {
                 var d = (Dictionary<string, object>)v;
@@ -3345,10 +3688,50 @@ namespace Loco
             else ClearWuProxy(Lang.T("cache Windows Update par proxy désactivé", "Windows Update proxy cache disabled", "caché de Windows Update por proxy desactivada"));
         }
 
-        // Retire le proxy WinHTTP seulement s'il a été posé par loco (marqueur) : Windows Update repasse en direct.
+        // Proxy de loco mis de côté sur ce poste (il coupait Windows Update) depuis moins de WuProxyBypassHours ?
+        static bool WuProxyBypassed()
+        {
+            DateTime since;
+            string cause;
+            return WuProxyBypass(out since, out cause);
+        }
+
+        // Marqueur de mise de côté : instant (UTC) puis cause ; effacé une fois le délai passé.
+        static bool WuProxyBypass(out DateTime since, out string cause)
+        {
+            since = DateTime.MinValue;
+            cause = "";
+            try
+            {
+                if (!File.Exists(WuProxyBypassMarker)) return false;
+                string[] lines = File.ReadAllText(WuProxyBypassMarker).Split('\n');
+                cause = lines.Length > 1 ? lines[1].Trim() : "";
+                if (DateTime.TryParse(lines[0].Trim(), null, System.Globalization.DateTimeStyles.RoundtripKind, out since)
+                    && (DateTime.UtcNow - since.ToUniversalTime()).TotalHours < WuProxyBypassHours)
+                    return true;
+                File.Delete(WuProxyBypassMarker);
+            }
+            catch (Exception) { }
+            return false;
+        }
+
+        // Avertissement de la fiche du poste tant que le proxy de loco est mis de côté : jamais en silence.
+        static string WuProxyBypassNote()
+        {
+            DateTime since;
+            string cause;
+            if (!WuProxyBypass(out since, out cause)) return "";
+            string until = since.ToUniversalTime().AddHours(WuProxyBypassHours).ToLocalTime().ToString("dd/MM HH:mm");
+            return Lang.T("Windows Update passe en direct jusqu'au " + until + " : le proxy de loco le coupait (" + cause + ") — à vérifier sur la page Windows Update de loco.",
+                          "Windows Update goes direct until " + until + ": loco's proxy was cutting it off (" + cause + ") — check loco's Windows Update page.",
+                          "Windows Update pasa a directo hasta el " + until + ": el proxy de loco lo cortaba (" + cause + ") — revise la página Windows Update de loco.");
+        }
+
+        // Retire le proxy WinHTTP seulement s'il a été posé par loco (marqueur, ou adresse du serveur loco quand le
+        // marqueur s'est perdu) : Windows Update repasse en direct. Un proxy d'entreprise n'est jamais touché.
         static void ClearWuProxy(string reason)
         {
-            if (!File.Exists(WuProxyMarker)) return;
+            if (!File.Exists(WuProxyMarker) && !IsLocoProxy(WinHttpProxy())) return;
             string output;
             if (RunCapture("netsh", "winhttp reset proxy", 20, out output) == 0)
             {
@@ -3420,12 +3803,20 @@ namespace Loco
         // menée à son terme ; « Installation success or error status: N » n'existe que dans le second cas.
         static readonly Regex MsiLogResult = new Regex(@"(?:MainEngineThread is returning|Installation success or error status:)\s*(\d+)", RegexOptions.IgnoreCase);
 
+        // Journal que msiexec tient peut-être encore ouvert en écriture (/l*v!) : File.ReadAllLines le refuserait.
+        static string[] ReadLinesShared(string path)
+        {
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (var reader = new StreamReader(stream, true))
+                return reader.ReadToEnd().Split(new[] { "\r\n", "\n" }, StringSplitOptions.None);
+        }
+
         static int LastAgentMsiResult()
         {
             int code = -1;
             try
             {
-                foreach (string raw in File.ReadAllLines(Path.Combine(Root, "update.log")))
+                foreach (string raw in ReadLinesShared(Path.Combine(Root, "update.log")))
                 {
                     var m = MsiLogResult.Match(raw);
                     if (m.Success) int.TryParse(m.Groups[1].Value, out code);
@@ -3453,11 +3844,12 @@ namespace Loco
                 try { File.Delete(SelfUpdateMarker); } catch (Exception) { }      // mise à jour faite
                 return "";
             }
+            if (SelfUpdateRunning(wanted)) return "";      // le MSI tourne encore : son résultat n'est pas encore écrit
             string detail = "";
             try
             {
                 // Dernière ligne utile du journal de msiexec : le code d'erreur de l'installation.
-                foreach (string raw in File.ReadAllLines(Path.Combine(Root, "update.log")))
+                foreach (string raw in ReadLinesShared(Path.Combine(Root, "update.log")))
                     if (raw.IndexOf("Installation success or error status", StringComparison.OrdinalIgnoreCase) >= 0
                         || raw.IndexOf("Product: loco-client -- Error", StringComparison.OrdinalIgnoreCase) >= 0)
                         detail = raw.Trim();
@@ -3483,6 +3875,85 @@ namespace Loco
             return wanted + " : " + reason;
         }
 
+        // Un essai de mise à jour vers « wanted » peut-il partir maintenant ? Essais déjà faits pour cette version, relus
+        // du disque (le service a pu redémarrer entre-temps), et délai depuis le dernier.
+        static bool SelfUpdateReady(string wanted, out int tries)
+        {
+            var marker = ReadJson(SelfUpdateMarker);
+            tries = 0;
+            double lastTry = 0;
+            if (marker != null && Str(marker, "version") == wanted)
+            {
+                object v;
+                if (marker.TryGetValue("tries", out v)) int.TryParse(Convert.ToString(v), out tries);
+                if (marker.TryGetValue("at", out v)) double.TryParse(Convert.ToString(v), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out lastTry);
+            }
+            double now = (DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds;
+            if (SelfUpdateRunning(wanted)) return false;       // le MSI de cette version tourne encore : il finit d'abord
+            // Dernier essai refusé parce que Windows Installer était occupé (1618) : il ne compte pas, et l'on n'attend
+            // pas une heure — le refus vient d'une autre installation, pas de notre MSI.
+            bool lastWasBusy = tries > 0 && LastAgentMsiResult() == 1618;
+            if (lastWasBusy) tries--;
+            if (tries >= SelfUpdateTriesMax) return false;
+            if (lastTry > 0 && now - lastTry < (lastWasBusy ? SelfUpdateBusyMinutes : SelfUpdateRetryMinutes) * 60
+                && (tries > 0 || lastWasBusy))
+                return false;          // un essai vient d'avoir lieu : on ne réinstalle pas en boucle toutes les minutes
+            return true;
+        }
+
+        // Le msiexec qui installe la version « wanted » de l'agent tourne-t-il encore ? Tant qu'il tourne, son journal
+        // n'a pas de résultat : ce n'est pas un échec (avant la 2.216.0, l'agent disait « msiexec n'a rien écrit » et
+        // le serveur cessait d'attendre le nouvel agent).
+        static bool SelfUpdateRunning(string wanted)
+        {
+            string name = "loco-client-" + wanted + ".msi";
+            foreach (var p in MsiProcesses())
+                if (p.Line.IndexOf(name, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            return false;
+        }
+
+        // Version de loco que le serveur propose d'installer (« agent_msi »), relevée à chaque échange : contact, mais
+        // aussi avancement et résultat d'une action. Une mise à jour de loco faite PENDANT une longue série
+        // d'installations est ainsi vue tout de suite, et l'agent se met à jour avant la suite de la série.
+        static volatile string offeredVersion = "";
+        // Action en cours qu'une mise à jour de l'agent peut interrompre (mise à jour du poste, installation de
+        // logiciels) ; une même action ne cède sa place qu'une fois, pour ne jamais tourner en rond.
+        static string yieldingCommand;
+        static readonly HashSet<string> yieldedCommands = new HashSet<string>();
+        static bool yielded;
+
+        static void NoteOffer(Dictionary<string, object> answer)
+        {
+            object v;
+            if (answer == null || !answer.TryGetValue("agent_msi", out v) || !(v is Dictionary<string, object>)) return;
+            string wanted = Str((Dictionary<string, object>)v, "version");
+            System.Version target;
+            if (System.Version.TryParse(wanted, out target)) offeredVersion = wanted;
+        }
+
+        // Appelé avant chaque élément d'une série (mise à jour Windows, logiciel) : vrai s'il faut s'arrêter là pour que
+        // l'agent se mette à jour d'abord. Ce qui est installé reste installé ; le serveur remet l'action en file et le
+        // nouvel agent reprend la suite, avec ses corrections. Sans rien de proposé, ou si l'essai ne peut pas partir
+        // maintenant (essais épuisés, MSI déjà en cours), la série continue comme avant.
+        static bool YieldToAgentUpdate(List<string> lines)
+        {
+            if (yielded) return true;
+            string wanted = offeredVersion;
+            System.Version target;
+            int tries;
+            if (yieldingCommand == null || yieldedCommands.Contains(yieldingCommand)
+                || !System.Version.TryParse(wanted, out target) || target <= typeof(Agent).Assembly.GetName().Version
+                || !SelfUpdateReady(wanted, out tries))
+                return false;
+            yieldedCommands.Add(yieldingCommand);
+            yielded = true;
+            lines.Add(Lang.T("Mise à jour de l'agent d'abord (" + Version + " → " + wanted + ") : la suite reprend avec le nouvel agent.",
+                             "Agent update first (" + Version + " → " + wanted + "): the rest resumes with the new agent.",
+                             "Primero la actualización del agente (" + Version + " → " + wanted + "): el resto continúa con el nuevo agente."));
+            Log(Lang.T("action ", "action ", "acción ") + yieldingCommand + Lang.T(" interrompue : mise à jour de l'agent vers ", " paused: agent update to ", " interrumpida: actualización del agente a ") + wanted);
+            return true;
+        }
+
         // Nouvelle version de loco : l'agent installe le MSI servi par le serveur (empreinte vérifiée). Vrai si
         // l'installation vient d'être lancée : les actions reçues attendent le nouvel agent.
         static bool SelfUpdate(Dictionary<string, object> conf, Dictionary<string, object> answer)
@@ -3494,24 +3965,9 @@ namespace Loco
             System.Version target;
             if (!System.Version.TryParse(wanted, out target) || target <= typeof(Agent).Assembly.GetName().Version || sha.Length != 64) return false;
             // Essais déjà faits pour cette version, relus du disque : le service a pu redémarrer entre-temps.
-            var marker = ReadJson(SelfUpdateMarker);
-            int tries = 0;
-            double lastTry = 0;
-            if (marker != null && Str(marker, "version") == wanted)
-            {
-                object v;
-                if (marker.TryGetValue("tries", out v)) int.TryParse(Convert.ToString(v), out tries);
-                if (marker.TryGetValue("at", out v)) double.TryParse(Convert.ToString(v), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out lastTry);
-            }
+            int tries;
+            if (!SelfUpdateReady(wanted, out tries)) return false;
             double now = (DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds;
-            // Dernier essai refusé parce que Windows Installer était occupé (1618) : il ne compte pas, et l'on n'attend
-            // pas une heure — le refus vient d'une autre installation, pas de notre MSI.
-            bool lastWasBusy = tries > 0 && LastAgentMsiResult() == 1618;
-            if (lastWasBusy) tries--;
-            if (tries >= SelfUpdateTriesMax) return false;
-            if (lastTry > 0 && now - lastTry < (lastWasBusy ? SelfUpdateBusyMinutes : SelfUpdateRetryMinutes) * 60
-                && (tries > 0 || lastWasBusy))
-                return false;          // un essai vient d'avoir lieu : on ne réinstalle pas en boucle toutes les minutes
             string path = Path.Combine(Root, "loco-client-" + wanted + ".msi");
             try
             {
@@ -3569,6 +4025,7 @@ namespace Loco
                     if (conf == null) { Log(Lang.T("poste non inscrit : adresse du serveur et clé absentes (installeur ou GPO)", "machine not enrolled: server address and key missing (installer or GPO)", "equipo no inscrito: dirección del servidor y clave ausentes (instalador o GPO)")); return false; }
                 }
                 LoadCa();
+                agentServer = Str(conf, "server");
                 var state = ReadJson(StatePath) ?? new Dictionary<string, object>();
                 double lastScan = 0; int scanHours = 6; bool rescan = true;
                 object v;
@@ -3594,6 +4051,8 @@ namespace Loco
                 try
                 {
                     answer = Checkin(conf, data);
+                    offeredVersion = "";
+                    NoteOffer(answer);
                     if (firstRun) ClearInstallerKey();
                     firstRun = false;
                     unreachable = 0;
@@ -3662,6 +4121,8 @@ namespace Loco
                     object id = cmd["id"];
                     string action = Str(cmd, "action");
                     Log("action " + id + " : " + action);
+                    yieldingCommand = null;
+                    yielded = false;
                     Report(conf, id, "running", "", null, null);
                     if (action == "scan")
                     {
@@ -3709,14 +4170,17 @@ namespace Loco
                                 detail["counts"] = new Dictionary<string, object> { { "ok", nOk }, { "failed", nFailed }, { "running", nRunning }, { "total", pkgOrder.Count } };
                             }
                             var report = new Dictionary<string, object> { { "id", id }, { "state", "running" }, { "output", "" }, { "exit_code", null }, { "progress", detail } };
-                            try { Post(Str(conf, "server"), "/agent/api/result", report, Str(conf, "token")); }
+                            try { NoteOffer(Post(Str(conf, "server"), "/agent/api/result", report, Str(conf, "token"))); }
                             catch (Exception) { }
                         };
+                        yieldingCommand = Convert.ToString(id);
+                        yielded = false;
                         if (action == "os-upgrade")
                         {
                             // Nouvelle version de Windows : elle seule, puis le redémarrage qui la termine.
                             var target = cmd.ContainsKey("target") ? cmd["target"] as Dictionary<string, object> : null;
                             bool restart = false;
+                            if (YieldToAgentUpdate(lines)) { YieldReport(conf, id, lines); SaveState(lastScan, scanHours, rescan); return true; }
                             try { ok = target != null && InstallWindowsUpgrade(Str(target, "id"), lines, progress, out restart); }
                             catch (Exception e) { ok = false; lines.Add(UpdateFailure(e)); }
                             if (target == null) lines.Add(Lang.T("Nouvelle version non précisée.", "New version not specified.", "Nueva versión no indicada."));
@@ -3750,7 +4214,7 @@ namespace Loco
                         }
                         object apps;
                         cmd.TryGetValue("apps", out apps);
-                        if (!selection && !InstallCatalogApps(Str(conf, "server"), apps, lines, progress)) ok = false;
+                        if (!selection && !yielded && !InstallCatalogApps(Str(conf, "server"), apps, lines, progress)) ok = false;
                         object software, softwareFallback;
                         cmd.TryGetValue("software", out software);
                         cmd.TryGetValue("software_fallback", out softwareFallback);
@@ -3761,7 +4225,8 @@ namespace Loco
                             lines.Add(Lang.T("Un redémarrage est en attente : des installeurs de logiciels peuvent échouer tant qu'il n'a pas eu lieu.",
                                              "A reboot is pending: some software installers may fail until it has happened.",
                                              "Hay un reinicio pendiente: algunos instaladores pueden fallar hasta que se realice."));
-                        if (action == "update" && !UpgradeSoftware(software, softwareFallback as Dictionary<string, object>, lines, progress, markPkg)) ok = false;
+                        if (action == "update" && !yielded && !UpgradeSoftware(software, softwareFallback as Dictionary<string, object>, lines, progress, markPkg)) ok = false;
+                        if (yielded) { YieldReport(conf, id, lines); SaveState(lastScan, scanHours, true); return true; }
                         var inv = Inventory();
                         lastScan = now;
                         bool reboot = Convert.ToBoolean(cmd.ContainsKey("reboot") ? cmd["reboot"] : false) && (bool)inv["reboot_required"] && ok;

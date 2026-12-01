@@ -1205,6 +1205,26 @@ class TestWuProxy(FleetTest):
                          (features.SETTING, json.dumps(["wu_proxy"])))
         self.assertEqual(self.win.checkin().get_json()["wu_proxy"], False)
 
+    def test_debian_devices_are_offered_the_https_repository_relay_only_when_the_proxy_relays_everything(self):
+        """Dépôts HTTPS injoignables en direct (Zorin OS d'un réseau filtré) : le proxy de loco les relaie, comme
+        squid-deb-proxy, mais seulement quand il relaie tout — en mode « Windows Update seulement », il les refuserait."""
+        relay = self.lin.checkin().get_json()["apt_https_relay"]
+        self.assertEqual(relay, {"host": config.HOST, "port": int(config.WU_PROXY_PORT)})
+        self.assertNotIn("apt_https_relay", self.win.checkin().get_json())
+        with transaction() as conn:
+            conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('wu_proxy_mode', 'wu')")
+        self.addCleanup(self.forget_proxy_mode)
+        self.assertIsNone(self.lin.checkin().get_json()["apt_https_relay"])     # l'agent retire le relais du poste
+        with transaction() as conn:
+            conn.execute("DELETE FROM settings WHERE key='wu_proxy_mode'")
+        with mock.patch.object(config, "WU_PROXY", False):
+            self.assertIsNone(self.lin.checkin().get_json()["apt_https_relay"])
+
+    @staticmethod
+    def forget_proxy_mode():
+        with transaction() as conn:
+            conn.execute("DELETE FROM settings WHERE key='wu_proxy_mode'")
+
     def test_no_proxy_is_pushed_when_squid_is_not_installed(self):
         # Installation --no-wu ou serveur loco sous Windows : jamais de proxy inexistant envoyé aux postes.
         with mock.patch.object(config, "WU_PROXY", False):

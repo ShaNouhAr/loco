@@ -2,6 +2,14 @@
 
 # Registro de cambios
 
+## 2.216.0 — 2026-12-01
+
+- **La actualización del agente va primero.** Como Winget-AutoUpdate o Tactical RMM, loco actualiza ahora su agente de Windows antes que todo lo demás: una actualización o una instalación de programas espera al nuevo agente (*tras la actualización del agente* en la ficha del equipo, una hora como máximo). Un rechazo pasajero («Windows Installer ocupado (1618)», o una instalación del agente aún en curso que un agente anterior describía como «msiexec no escribió nada») ya no levanta la espera — así un equipo recibía su actualización con el agente antiguo y se quedaba bloqueado en *instalación de Microsoft.VSTOR · programa 4/7*.
+  - Si loco se actualiza **durante** una serie larga, el agente lo ve en su siguiente aviso de avance y se detiene antes del elemento siguiente: lo instalado queda instalado, la acción vuelve a la cola, el agente se actualiza y el nuevo agente retoma el resto.
+  - El agente ya no informa de un fallo mientras su propio instalador sigue en marcha (su registro se lee aunque msiexec lo tenga abierto).
+- **Windows Update cortado (0x80072EFE…) aunque el equipo «tiene Internet»: el informe dice ahora por qué.** El agente prueba el camino como las herramientas de diagnóstico de Microsoft, como SYSTEM y por el proxy WinHTTP: qué proxy, que rechaza o calla; DNS que envía los servidores de Windows Update a una dirección privada o a loco; cortafuegos que corta el HTTPS; o inspección TLS (certificado emitido por el cortafuegos en lugar de Microsoft, con los dominios que excluir). Si es el proxy de loco el que corta Windows Update mientras el equipo alcanza Microsoft en directo, Windows Update pasa a directo 24 horas y la búsqueda se relanza; el proxy de loco se reconoce aunque se haya perdido su marcador. A demanda: `loco-client.exe wu-diagnose`. Nuevo script integrado **Réinitialiser Windows Update** (servicios, SoftwareDistribution, catroot2).
+- **Linux: los repositorios HTTPS inaccesibles en directo pasan por loco.** En una red sin HTTPS directo (cortafuegos, proxy obligatorio, portal cautivo: «Connection failed», «NOSPLIT»), el agente reintenta esos repositorios por el proxy de loco (CONNECT, nunca descifrado, APT sigue verificando las firmas), como squid-deb-proxy, y conserva ese camino solo para los repositorios que repara.
+
 ## 2.215.0 — 2026-12-01
 
 - **Modo código para los LLM.** En lugar de llamar a las herramientas de loco una a una, un LLM puede ahora escribir un script corto que las encadena — «para cada equipo Windows con actualizaciones pendientes, lanza la actualización y dime cuáles la rechazaron» — y recuperar solo lo que necesita. Active *Ejecutar un script* y *Funciones del modo código* en una clave: el cliente solo ve entonces esas dos herramientas, lo que aligera su contexto, y cada otra herramienta marcada en la clave se vuelve una función de `loco` en sus scripts (`loco.list_devices()`, `loco.update_device(device=12)`…).

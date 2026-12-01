@@ -205,6 +205,25 @@ Windows Installer service is stopped as a last resort. Such a refusal does not c
 (retried within ten minutes). For a machine already blocked with an older agent, the built-in script *Release
 Windows Installer* (Scripts) does the same, or restart the machine.
 
+**The agent update comes first**, as with Winget-AutoUpdate or Tactical RMM: its code is what changes the most from
+one version to the next (installers, Windows Installer, Windows Update). On Windows, an update or a software
+installation waits for the new agent (*after the agent update* on the device's page), for an hour at most; a passing
+refusal such as "Windows Installer busy (1618)" does not lift the wait, only a real failure does. If loco is updated
+*during* a long series, the agent sees it at its next progress report and stops before the next item: what is
+installed stays installed, the action goes back to the queue, the agent updates itself, and the new agent resumes
+the rest.
+
+**Windows Update cut off** (0x80072EFE, 0x80072F8F…) while the machine "has Internet": a browser can go out when
+Windows Update — running as SYSTEM, through the WinHTTP proxy, with pinned certificates — cannot. The agent then
+tests the path the way Microsoft's troubleshooting does and names the fault in the report: the WinHTTP proxy (which
+one, refusing or silent), the DNS sending Windows Update's servers to a private address or to loco, a firewall
+cutting HTTPS, or **TLS inspection** (certificate issued by the firewall instead of Microsoft — exempt
+`*.update.microsoft.com`, `*.delivery.mp.microsoft.com` and `*.windowsupdate.com`). If loco's own proxy is what cuts
+Windows Update while the machine reaches Microsoft directly, Windows Update goes direct for 24 hours and the search is
+retried. The same check runs on demand, without changing anything: `"C:\Program Files\loco-client\loco-client.exe" wu-diagnose`
+(administrator prompt). When the network is fine, the built-in script *Réinitialiser Windows Update* (Scripts) stops its services, sets its
+cache aside (SoftwareDistribution, catroot2) and starts them again.
+
 ![A device's page: live monitoring and over 24 hours](media/en/poste.webp)
 
 ![Fleet updates, followed live](media/en/mises-a-jour-fixe.webp)

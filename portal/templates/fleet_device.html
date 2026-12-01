@@ -137,6 +137,7 @@
       <span data-cmd-label>{% if live %}{{ live.label[:1]|lower }}{{ live.label[1:] }}
       {% elif c.state == 'running' %}{{ _("en cours") }}
       {% elif c.state == 'sent' %}{{ _("transmise à l'agent") }}
+      {% elif c.action in held_for_agent %}{{ _("après la mise à jour de l'agent (%(v)s)", v=server_version) }}
       {% elif c.run_after %}{{ _("au prochain contact · planification de %(v)s", v=c.run_after[11:16]) }}
       {% else %}{{ _("au prochain contact") }}{% endif %}</span></span>
       {% if c.state in ('sent', 'running') %}<svg class="chart progress-bar pending-bar" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect class="prog-bg" x="0" y="0" width="100" height="6"/><rect class="prog-active" x="0" y="0" width="{{ live.percent if live else 0 }}" height="6" data-cmd-bar/></svg>{% endif %}

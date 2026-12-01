@@ -256,6 +256,13 @@ class TestBuiltinScripts(unittest.TestCase):
         self.assertIn("Stop-Service msiserver -Force", unblock)
         self.assertIn("agent-update.json", unblock)                       # l'agent réessaie au contact suivant
         self.assertNotRegex(unblock, "[éèêàçù]")                          # sorties lisibles quelle que soit la page de code
+        # Windows Update qui échoue malgré un réseau qui marche : la réinitialisation que font les outils de parc.
+        reset = next(c for n, c in content.items() if n == "Réinitialiser Windows Update")
+        for step in ("'wuauserv', 'usosvc', 'bits', 'dosvc', 'cryptsvc'", "SoftwareDistribution", "System32\\catroot2",
+                     "Rename-Item -Path $dir", "AddDays(-7)", "netsh.exe winhttp show proxy"):
+            self.assertIn(step, reset)
+        self.assertNotIn("winhttp reset", reset)                         # le proxy (peut-être d'entreprise) n'est pas touché
+        self.assertNotRegex(reset, "[éèêàçù]")
 
     def test_deletion_is_not_undone(self):
         self.builtin.seed(self.conn, "2026-01-01 00:00:00")

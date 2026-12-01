@@ -4943,6 +4943,7 @@
  "appareil injoignable par adb (%(state)s)": "device unreachable through adb (%(state)s)",
  "application": "application",
  "application connectée": "connected application",
+ "après la mise à jour de l'agent (%(v)s)": "after the agent update (%(v)s)",
  "après la tâche en cours": "after the current task",
  "apt-get ne peut pas préparer la mise à jour : %(e)s": "apt-get cannot prepare the upgrade: %(e)s",
  "archive .tar.gz, vérifiée avant restauration": ".tar.gz archive, verified before restoring",

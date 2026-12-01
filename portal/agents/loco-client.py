@@ -157,7 +157,7 @@ VPN_NIC = re.compile(r"(tun|tap|wg|tailscale|zt)")      # pas de diffusion possi
 WAKE_MAC_RE = re.compile(r"[0-9a-f]{2}(:[0-9a-f]{2}){5}")
 VIRTUAL_NIC = re.compile(r"(docker|br-|veth|virbr|vboxnet|vmnet|cni|flannel|cali|lxc|lxd|podman)")     # conteneurs et machines virtuelles
 SOURCE_FILES = ("/etc/apt/sources.list.d/loco*.sources", "/etc/apt/sources.list.d/loco*.list", "/etc/yum.repos.d/loco*.repo",
-                "/etc/apt/apt.conf.d/01loco-proxy")
+                "/etc/apt/apt.conf.d/01loco-proxy", "/etc/apt/apt.conf.d/02loco-https-relay")
 
 
 def known_servers(conf):
@@ -1222,6 +1222,94 @@ def apt_causes(failed, limit=3):
     return ", ".join(shown) + (" …" if len(failed) > limit else "")
 
 
+# Dépôts HTTPS que le poste ne joint pas en direct (pare-feu, proxy obligatoire, page d'un portail captif à la place
+# du fichier : « NOSPLIT ») : comme squid-deb-proxy ou apt-cacher-ng, loco les relaie par son proxy (CONNECT, jamais
+# déchiffré ; APT vérifie toujours les signatures). Seuls les dépôts qui échouent en direct passent par lui, un par
+# un, et seulement s'ils répondent par lui. Le serveur (2.216.0 et plus) annonce le relais quand son proxy relaie tout.
+APT_RELAY_FILE = "/etc/apt/apt.conf.d/02loco-https-relay"
+APT_RELAYABLE = re.compile(r"Connection failed|Could not connect|timed out|Failed to connect|NOSPLIT|Clearsigned file isn't valid|"
+                           r"Could not handshake|Temporary failure resolving|Could not resolve|Connection reset|No route to host|"
+                           r"Network is unreachable|Connection refused", re.I)
+APT_RELAY_HOST = re.compile(r"^[A-Za-z0-9.-]{1,253}$|^\[[0-9A-Fa-f:.]{2,45}\]$")
+_APT_RELAY = {"url": None}              # adresse du relais annoncée au dernier contact (None : pas encore lue)
+
+
+def apt_relay_url():
+    if _APT_RELAY["url"] is None:
+        _APT_RELAY["url"] = (load(STATE) or {}).get("apt_relay") or ""
+    return _APT_RELAY["url"]
+
+
+def apply_https_relay(answer, state):
+    """Relais HTTPS des dépôts annoncé par le serveur : retenu pour apt_update, et retiré du poste s'il ne l'est plus."""
+    if "apt_https_relay" not in answer:
+        return                                  # serveur plus ancien : ne rien changer
+    relay, url = answer.get("apt_https_relay"), ""
+    if isinstance(relay, dict) and isinstance(relay.get("host"), str) and APT_RELAY_HOST.match(relay["host"]) \
+            and isinstance(relay.get("port"), int) and not isinstance(relay.get("port"), bool) and 0 < relay["port"] < 65536:
+        url = f"http://{relay['host']}:{relay['port']}"
+    state["apt_relay"] = _APT_RELAY["url"] = url
+    if not url and os.path.exists(APT_RELAY_FILE):
+        try:
+            os.unlink(APT_RELAY_FILE)
+            log(t("relais HTTPS des dépôts retiré (plus proposé par loco)", "HTTPS repository relay removed (no longer offered by loco)",
+                  "relé HTTPS de los repositorios retirado (loco ya no lo ofrece)"))
+        except OSError:
+            pass
+
+
+def _relayed_hosts():
+    try:
+        with open(APT_RELAY_FILE, encoding="utf-8") as f:
+            return set(re.findall(r'^Acquire::https::Proxy::([^\s"]+)\s', f.read(), re.M))
+    except OSError:
+        return set()
+
+
+def _source_host(source):
+    """Hôte d'un dépôt HTTPS (« https://hôte/chemin suite »), ou "" pour un dépôt HTTP ou local."""
+    parts = urllib.parse.urlsplit(source.split()[0] if source.split() else "")
+    return (parts.hostname or "") if parts.scheme == "https" else ""
+
+
+def remember_relay(hosts, url):
+    """Dépôts désormais joints par loco : écrits pour APT (un proxy par hôte), le direct reste la règle pour les autres."""
+    hosts = sorted(set(hosts) | _relayed_hosts())
+    text = ("// loco : dépôts HTTPS injoignables en direct depuis ce poste, relayés par loco (CONNECT, jamais déchiffré).\n"
+            "// Tenu par l'agent loco-client : retiré quand loco ne propose plus le relais.\n"
+            + "".join(f'Acquire::https::Proxy::{h} "{url}";\n' for h in hosts if APT_RELAY_HOST.match(h)))
+    tmp = APT_RELAY_FILE + ".loco-new"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, APT_RELAY_FILE)
+
+
+def _relay_failed_sources(code, out):
+    """Dépôts HTTPS en panne pour une cause de réseau : un nouvel essai par le relais de loco, gardé s'il les lit."""
+    url = apt_relay_url()
+    if not url:
+        return code, out
+    failed = apt_unreachable(out)
+    known = _relayed_hosts()
+    hosts = sorted({h for source, cause in failed.items() for h in [_source_host(source)]
+                    if h and h not in known and APT_RELAY_HOST.match(h) and APT_RELAYABLE.search(cause or "")})
+    if not hosts:
+        return code, out
+    options = [arg for h in hosts for arg in ("-o", f"Acquire::https::Proxy::{h}={url}")]
+    again_code, again = run(["apt-get", "update", "-q", "-o", "DPkg::Lock::Timeout=60", *options], timeout=1800)
+    still = {_source_host(source) for source in apt_unreachable(again)}
+    fixed = [h for h in hosts if h not in still]
+    if fixed:
+        try:
+            remember_relay(fixed, url)
+            log(t(f"dépôts relayés par loco (injoignables en direct) : {', '.join(fixed)}", f"repositories relayed by loco (unreachable directly): {', '.join(fixed)}",
+                  f"repositorios retransmitidos por loco (inaccesibles directamente): {', '.join(fixed)}"))
+        except OSError as e:
+            log(t(f"relais des dépôts non enregistré : {e}", f"repository relay not saved: {e}", f"relé de repositorios no guardado: {e}"))
+    return again_code, again
+
+
 def apt_update():
     """apt-get update, en patientant jusqu'à ~1 min si un autre apt tient le verrou — évite l'« inventaire incomplet »
     passager juste après l'installation de l'agent ou pendant les mises à jour automatiques du poste
@@ -1233,6 +1321,8 @@ def apt_update():
         if code == 0 or time.monotonic() >= deadline or not _apt_lock_busy(out):
             break
         time.sleep(5)
+    if not _apt_lock_busy(out):
+        code, out = _relay_failed_sources(code, out)
     failed = apt_unreachable(out)
     readable = _apt_readable(out, failed)
     if code != 0 and failed and readable and _apt_only_repository_errors(out):
@@ -2647,6 +2737,8 @@ def remove_local():
     subprocess.run(["systemctl", "daemon-reload"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     for path in (ETC, os.path.dirname(STATE), os.path.dirname(PROGRAM)):
         shutil.rmtree(path, ignore_errors=True)
+    if os.path.exists(APT_RELAY_FILE):
+        os.unlink(APT_RELAY_FILE)               # relais tenu par l'agent : il part avec lui
     for link in ("/usr/local/sbin/loco-client",):
         if os.path.islink(link):
             os.unlink(link)
@@ -2768,6 +2860,7 @@ def _apply_answer(answer, state):
     apply_trust(answer)
     apply_wake(answer, state)
     apply_blocks(answer, state)
+    apply_https_relay(answer, state)
 
 
 def _run_commands(conf, answer, state):
@@ -2910,6 +3003,11 @@ def service():
         save(STATE, state)
         return 1
     _apply_answer(answer, state)
+    # La mise à jour de l'agent passe d'abord, comme sous Windows : les actions de cette réponse sont faites par le
+    # nouveau code. Le serveur renvoie aussitôt celles que le poste relancé ne tient pas (« holding » vide).
+    if self_update(conf, answer.get("agent_version")):
+        save(STATE, state)
+        return relaunch()
     try:
         forward_logs(conf, answer.get("syslog"), state)
     except (OSError, ValueError, subprocess.SubprocessError):
@@ -2917,8 +3015,6 @@ def service():
     if _run_commands(conf, answer, state):
         return 0
     save(STATE, state)
-    if self_update(conf, answer.get("agent_version")):
-        return relaunch()
     if not upgrade_job():
         ensure_desktop_backend(state)                           # poste KDE/GNOME Wayland : composants du bureau distant prêts
     save(STATE, state)
@@ -2938,6 +3034,9 @@ def service():
         except (urllib.error.HTTPError, OSError, ValueError):
             break
         _apply_answer(answer, state)
+        if self_update(conf, answer.get("agent_version")):
+            save(STATE, state)
+            return relaunch()
         try:
             forward_logs(conf, answer.get("syslog"), state)
         except (OSError, ValueError, subprocess.SubprocessError):
@@ -2945,8 +3044,6 @@ def service():
         if _run_commands(conf, answer, state):
             return 0
         save(STATE, state)
-        if self_update(conf, answer.get("agent_version")):
-            return relaunch()
     return 0
 
 

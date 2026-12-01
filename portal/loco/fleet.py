@@ -45,6 +45,7 @@ SENT_TIMEOUT_HOURS = 6          # action transmise sans résultat : échec
 MAX_ATTEMPTS = 3                # transmissions d'une action que le poste n'a jamais démarrée, avant de la dire en échec
 REBOOT_HOLD = 300               # redémarrage annoncé par l'agent : rien d'autre ne lui est transmis avant son retour, ou ce délai
 AGENT_UPDATE_MINUTES = 15       # mise à jour de l'agent demandée : échec si, prévenu, il n'annonce pas la version du serveur dans ce délai
+AGENT_UPDATE_HOLD_MINUTES = 60  # actions de mise à jour et d'installation retenues au plus ce temps pendant que l'agent se met à jour
 UPGRADE_TIMEOUT_HOURS = 24      # mise à niveau du système (version majeure) : longue, redémarrages compris ; échec au-delà
 UPGRADE_AGENT = (2, 171)        # agents qui savent passer leur poste à la version majeure suivante
 RELEASE_KINDS = ("debian", "ubuntu", "fedora", "windows")
@@ -126,6 +127,15 @@ def set_setting(key, value):
 _PROXY_BYPASS = ("<local>;10.*;192.168.*;169.254.*;"
                  + ";".join(f"172.{n}.*" for n in range(16, 32))
                  + ";ipv6.msftconnecttest.com;ipv6.msftncsi.com")
+
+
+def apt_https_relay():
+    """Relais des dépôts HTTPS pour les postes Debian/Ubuntu qui ne les joignent pas en direct : le proxy de loco
+    (squid), seulement quand il relaie tout le trafic — en mode « Windows Update seulement », il les refuserait."""
+    from . import wupdate
+    if not config.WU_PROXY or "wu_proxy" in features.disabled(db()) or wupdate.proxy_mode() != "all":
+        return None
+    return {"host": config.HOST, "port": int(config.WU_PROXY_PORT)}
 
 
 def wu_proxy_directive():
@@ -477,7 +487,7 @@ def status(dev, apps=None):
         reasons.append(_("inventaire incomplet : %(error)s", error=error))
     warning = inventory_warning(dev)
     if warning:
-        reasons.append(warning)     # un dépôt en panne parmi d'autres : le voyant reste celui du reste des mises à jour
+        reasons.append(warning.rstrip(". "))   # un dépôt en panne parmi d'autres : le voyant reste celui du reste des mises à jour
     if seen is None or seen > datetime.timedelta(days=STALE_DAYS):
         reasons.append(_("poste sans contact récent"))
     color = _colour(dev, seen, error, pending_apps)
@@ -950,23 +960,45 @@ def agent_outdated(dev):
 _AGENT_UPDATE_HOLD = {}
 # Poste -> version que son agent n'a pas réussi à installer : inutile de lui faire attendre une mise à jour qui échoue.
 _AGENT_UPDATE_FAILED = {}
+# Ce qui attend le nouvel agent : la mise à jour du poste et toute installation de logiciel. Son code est celui qui
+# change le plus d'une version à l'autre (installeurs, Windows Installer, Windows Update) : il passe d'abord.
+HELD_FOR_AGENT = ("update", "os-upgrade", "install-app", "software-repair")
+# Échecs passagers de la mise à jour de l'agent : Windows Installer occupé (1618), que l'agent libère et réessaie
+# deux minutes plus tard, ou MSI encore en cours quand un agent d'avant la 2.216.0 disait « msiexec n'a rien écrit ».
+# Ils ne lèvent pas l'attente : l'agent y arrive d'ordinaire au contact suivant (textes FR, EN et ES de l'agent).
+_TRANSIENT_AGENT_FAILURE = re.compile(r"\b1618\b|rien écrit|wrote nothing|no escribió nada")
+
+
+def agent_update_transient(failure):
+    """L'échec annoncé par l'agent est-il passager (il réessaie seul sous peu) ?"""
+    return bool(_TRANSIENT_AGENT_FAILURE.search(failure or ""))
 
 
 def agent_update_waits(dev):
-    """Une mise à jour du poste doit-elle attendre que son agent se mette à jour ?
+    """Une mise à jour ou une installation sur le poste doit-elle attendre que son agent se mette à jour ?
 
     Un poste resté éteint pendant une mise à jour de loco revient avec un agent ancien et une action en attente :
     il l'exécuterait avec le code d'avant, défauts corrigés compris. L'agent Windows installe son MSI dès qu'il lit
     la version du serveur, avant de traiter ses commandes ; l'action part donc au contact suivant. La fenêtre est
-    bornée, et l'attente abandonnée dès que l'agent dit ne pas y arriver : une action ne doit jamais rester bloquée.
+    bornée (AGENT_UPDATE_HOLD_MINUTES), et l'attente abandonnée dès que l'agent dit ne pas y arriver pour de bon :
+    une action ne doit jamais rester bloquée. Un refus passager (Windows Installer occupé) ne lève pas l'attente.
     """
+    if not agent_update_holding(dev):
+        if dev["os_family"] != "windows" or not agent_outdated(dev):
+            _AGENT_UPDATE_HOLD.pop(dev["id"], None)
+        return False
+    _AGENT_UPDATE_HOLD.setdefault(dev["id"], time.time())
+    return True
+
+
+def agent_update_holding(dev):
+    """Comme agent_update_waits, sans ouvrir la fenêtre d'attente : pour l'affichage (« après la mise à jour de l'agent »)."""
     if dev["os_family"] != "windows" or not agent_outdated(dev):
-        _AGENT_UPDATE_HOLD.pop(dev["id"], None)
         return False
     if _AGENT_UPDATE_FAILED.get(dev["id"]) == config.VERSION or not agent_msi()[0]:
         return False
-    started = _AGENT_UPDATE_HOLD.setdefault(dev["id"], time.time())
-    return time.time() - started < AGENT_UPDATE_MINUTES * 60
+    started = _AGENT_UPDATE_HOLD.get(dev["id"], time.time())
+    return time.time() - started < AGENT_UPDATE_HOLD_MINUTES * 60
 
 
 # Où regarder sur le poste quand son agent ne se met pas à jour.
@@ -984,8 +1016,12 @@ def settle_agent_updates(conn, dev, reported, failure=""):
     soldée quand l'agent annonce la version du serveur.
 
     « failure » : l'agent (2.212.0 et plus) dit que sa dernière mise à jour n'a pas abouti, avec ce que msiexec en a
-    écrit. On ne lui fait plus attendre une mise à jour qui échoue, et la demande en cours n'attend pas son délai."""
+    écrit. On ne lui fait plus attendre une mise à jour qui échoue, et la demande en cours n'attend pas son délai.
+    Un échec passager (Windows Installer occupé, que l'agent libère avant de réessayer) n'est pas un échec : la
+    demande reste en cours et les mises à jour du poste continuent d'attendre le nouvel agent."""
     done = version_key(reported) >= version_key(config.VERSION)
+    if failure and not done and agent_update_transient(failure):
+        failure = ""
     if done:
         _AGENT_UPDATE_FAILED.pop(dev["id"], None)
     elif failure:
@@ -1265,7 +1301,7 @@ def agent_checkin():
             continue
         if c["action"] == "update" and version_key(dev["agent_version"]) < update_blocks.AGENT_VERSION and update_blocks.for_device(conn, dev):
             continue                # agent trop ancien pour respecter un blocage : il se met à jour seul, la commande l'attend
-        if c["action"] in ("update", "os-upgrade") and agent_update_waits(dev):
+        if c["action"] in HELD_FOR_AGENT and agent_update_waits(dev):
             continue                # l'agent se met à jour à ce contact même : la mise à jour du poste l'attend
         payload = _payload(dev, c)
         if payload is WAIT:
@@ -1322,6 +1358,8 @@ def agent_checkin():
             answer["agent_apk"] = {"version": config.VERSION, "sha256": sha}
         else:
             prefetch_apk()
+    if dev["os_family"] == "debian":
+        answer["apt_https_relay"] = apt_https_relay()       # agents 2.216.0 et plus : dépôts HTTPS injoignables en direct
     if dev["os_family"] == "windows":
         answer["wu_proxy"] = wu_proxy_directive()
         answer["windows_update"] = {"blocked": bool(dev["block_windows_update"])}
@@ -1605,7 +1643,7 @@ def agent_result():
     except (TypeError, ValueError):
         abort(400)
     state = data.get("state")
-    if state not in ("running", "success", "failed"):
+    if state not in ("running", "success", "failed", "deferred"):
         abort(400)
     conn = db()
     cmd = conn.execute("SELECT * FROM device_commands WHERE id=? AND device_id=?", (cmd_id, dev["id"])).fetchone()
@@ -1618,7 +1656,17 @@ def agent_result():
         progress = _progress(data.get("progress"))
         if progress:
             conn.execute("UPDATE device_commands SET progress=? WHERE id=? AND state='running'", (json.dumps(progress), cmd_id))
+    elif state == "deferred":
+        # Agents 2.216.0 et plus : une série d'installations s'est arrêtée entre deux éléments parce qu'une nouvelle
+        # version de l'agent est proposée. L'action repart en file (sans compter cet envoi) et attend le nouvel agent.
+        # Ce qui a déjà été fait est gardé : le compte rendu final du nouvel agent s'y ajoute.
+        conn.execute("UPDATE device_commands SET state='queued', sent_at='', progress='', attempts=MAX(attempts-1, 0), output=? "
+                     "WHERE id=? AND state IN ('sent', 'running')", (output, cmd_id))
+        _AGENT_UPDATE_HOLD.setdefault(dev["id"], time.time())
     else:
+        if cmd["output"] and cmd["state"] in ("sent", "running"):
+            # Première partie, faite avant la mise à jour de l'agent : c'est elle qui cède si le tout dépasse la limite.
+            output = (cmd["output"][:max(0, 65535 - len(output))] + "\n" + output)[:65536]
         conn.execute("UPDATE device_commands SET state=?, finished_at=?, output=?, exit_code=? WHERE id=?",
                      (state, _now(), output, code, cmd_id))
     if isinstance(data.get("inventory"), dict):
@@ -1646,7 +1694,12 @@ def agent_result():
         wazuh.unenroll_soon(unenroll)
     dev = conn.execute("SELECT * FROM devices WHERE id=?", (dev["id"],)).fetchone()
     color, reason = status(dev)
-    return {"ok": True, "indicator": {"color": color, "reason": reason}}
+    answer = {"ok": True, "indicator": {"color": color, "reason": reason}}
+    if dev["os_family"] == "windows" and agent_outdated(dev) and agent_msi()[0]:
+        # Nouvelle version de loco pendant l'action : l'agent (2.216.0 et plus) le voit à son prochain avancement et se
+        # met à jour avant l'élément suivant de la série. Le MSI et son empreinte viennent du contact qui suit.
+        answer["agent_msi"] = {"version": config.VERSION}
+    return answer
 
 
 PEM_CERT_RE = re.compile(r"-----BEGIN CERTIFICATE-----(.+?)-----END CERTIFICATE-----", re.S)
@@ -2645,6 +2698,7 @@ def fleet_device(dev_id):
                            repairing=any(c["action"] == "software-repair" for c in waiting),
                            remove_pkg=can("fleet.remove") and version_key(dev["agent_version"]) >= (2, 187) and dev["os_family"] in ("debian", "rhel"),
                            action_label=action_label, agent_outdated=agent_outdated(dev), server_version=config.VERSION,
+                           held_for_agent=HELD_FOR_AGENT if agent_update_holding(dev) else (),
                            wazuh=_wazuh_panel(dev),
                            net_policy=net_policy_text(dev),
                            apps=apps, families=FAMILIES, actions=ACTIONS, signature=signature,
