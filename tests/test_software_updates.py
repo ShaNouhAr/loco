@@ -285,19 +285,22 @@ class TestWindowsAgentSource(unittest.TestCase):
         self.assertIn("MsiStopsSeries(rank - 1, lines);", self.src)
         self.assertIn("string holders = MsiHolders();", self.src)
 
-    def test_a_frozen_msi_installation_is_stopped_to_release_the_lock(self):
-        """L'activité d'une installation qui n'est pas à nous se lit sur son processus (temps processeur et
-        entrées-sorties). Sans activité pendant toute l'attente, elle ne finira jamais : arrêtée avec son arbre."""
-        self.assertIn("static extern bool GetProcessIoCounters(IntPtr process, out IoCounters counters);", self.src)
-        self.assertIn("return p.TotalProcessorTime.Ticks + (long)(io.Reads + io.Writes + io.Others);", self.src)
-        self.assertIn("static bool FreeMsiLock(List<string> lines, Dictionary<int, long> before)", self.src)
-        self.assertIn("if (now < 0 || now != old) continue;", self.src)       # en mouvement ou illisible : on n'y touche pas
-        self.assertIn("KillProcessTree(p.Pid);", self.src)
-        self.assertIn('"/PID " + pid + " /T /F"', self.src)                   # l'arbre entier, comme pour nos installeurs
-        # Jamais la mise à jour de l'agent loco : elle doit aboutir.
+    def test_what_holds_windows_installer_is_stopped_at_once(self):
+        """Choix de l'utilisateur (2026-12-01) : « mettre en arrêt direct les installations sans attente ». Ce qui occupe
+        Windows Installer quand loco doit installer est arrêté sur-le-champ, avec son arbre — jamais la mise à jour de
+        l'agent loco ; si le verrou tient encore, le service Windows Installer est arrêté (il redémarre à la demande)."""
+        self.assertIn("static bool ReleaseInstaller(List<string> lines)", self.src)
+        self.assertIn("foreach (var one in open.Where(p => !p.Ours))", self.src)
+        self.assertIn("KillProcessTree(one.Pid);", self.src)
+        self.assertIn('"/PID " + pid + " /T /F"', self.src)
         self.assertIn('one.Ours = line.IndexOf("loco-client", StringComparison.OrdinalIgnoreCase) >= 0', self.src)
-        self.assertIn("if (p.Ours || !before.TryGetValue(p.Pid, out old) || old < 0) continue;", self.src)
-        self.assertIn("return FreeMsiLock(lines, activity);", self.src)
+        self.assertIn('new ServiceController("msiserver")', self.src)
+        # Tenue par le service : il l'annule et refuse encore quelques secondes — relancé, il accepte tout de suite.
+        self.assertIn("if (serviceSide) StopInstallerService(lines);", self.src)
+        # Plus aucune attente de dix minutes ni mesure d'activité avant d'agir.
+        for gone in ("static bool WaitForMsi(", "static bool FreeMsiLock(", "static bool ClearFrozenInstallations(",
+                     "static long ProcessActivity("):
+            self.assertNotIn(gone, self.src)
 
     def test_a_windows_update_breakdown_is_readable_and_retried(self):
         """« Exception de HRESULT : 0x80072EFE » ne dit rien à personne : code lisible, cause et remède, et deux
@@ -347,6 +350,54 @@ class TestWindowsAgentSource(unittest.TestCase):
         self.assertIn("return r == 0x80070020 || r == 0x80070021;", self.src)
         self.assertIn("static string LockedFileHint(int code)", self.src)
 
+    def test_an_installation_left_open_in_windows_installer_is_closed(self):
+        """Vu en vrai sur pc-shanouhar : loco arrête winget au bout de 30 min, mais l'installation d'Epic Online
+        Services reste ouverte DANS le service Windows Installer (serveur d'actions « msiexec -Embedding » figé) ;
+        toutes les installations suivantes, mise à jour de l'agent comprise, échouent en 1618 pendant 19 h alors que
+        le verrou « _MSIExecute » paraît libre."""
+        self.assertIn('one.Server = line.IndexOf("-Embedding", StringComparison.OrdinalIgnoreCase) >= 0;', self.src)
+        # 1) Après l'arrêt d'un installeur : ce qu'il a laissé ouvert dans le service est refermé.
+        self.assertIn("bool orphan = stallSeconds > 0 && EndOrphanInstallation(started, closed);", self.src)
+        self.assertIn("p.Started >= started.AddSeconds(-5)", self.src)
+        self.assertIn("return stalled || orphan ? InstallerStalled : -1;", self.src)   # rejoué dans la session ouverte
+        # 2) Verrou libre mais installation restée ouverte : elle compte comme « occupé ».
+        self.assertIn("if (!MsiLockHeld() && !open.Any(p => p.Server && !p.Ours)) return true;", self.src)
+        self.assertIn("if (!ReleaseInstaller(lines)) break;", self.src)
+
+    def test_the_agent_update_is_not_beaten_by_a_busy_windows_installer(self):
+        """Le MSI de l'agent refusé en 1618 comptait un essai, faisait attendre une heure, et l'agent abandonnait
+        au troisième ; le rapport disait « msiexec n'a rien écrit »."""
+        self.assertIn("bool lastWasBusy = tries > 0 && LastAgentMsiResult() == 1618;", self.src)
+        self.assertIn("if (lastWasBusy) tries--;", self.src)
+        self.assertIn("const int SelfUpdateBusyMinutes = 2;", self.src)
+        self.assertIn("bool free = ReleaseInstaller(released);", self.src)       # ce qui occupe est arrêté avant le MSI
+        self.assertIn("MainEngineThread is returning", self.src)
+        self.assertIn('"Windows Installer est occupé par une autre installation (1618)"', self.src)
+
+    def test_restart_from_loco_is_immediate(self):
+        """« Redémarrer » dans loco : tout de suite, plus d'une minute d'attente (Windows /t 0, Linux « now »).
+        /f garde ce que faisait déjà le délai d'une minute : les applications ouvertes ne bloquent pas."""
+        self.assertIn('"/r /f /t 0 /d p:4:1 /c', self.src)
+        self.assertIn('RestartNow(Lang.T("redémarrage demandé"', self.src)
+        with open(os.path.join(ROOT, "portal", "agents", "loco-client.py"), encoding="utf-8") as f:
+            linux = f.read()
+        self.assertIn('["shutdown", "-r", "now", t("loco : redémarrage demandé"', linux)
+
+    def test_an_installer_that_needs_someone_stays_aside_across_agent_versions(self):
+        """La 2.213.0 oubliait toutes les mises de côté : Epic, qui exige quelqu'un devant l'écran, a été relancé
+        et a rebloqué Windows Installer. Les mises de côté qui tiennent à l'installeur survivent maintenant."""
+        self.assertIn("internal bool Keep;", self.src)
+        self.assertIn("var kept = skip.Where(kv => kv.Value.Keep)", self.src)
+        self.assertEqual(self.src.count("lines, markPkg, true);"), 2)
+
+    def test_the_windows_agent_tells_loco_when_the_machine_is_back(self):
+        """Comme l'agent Linux : l'instant de démarrage part à chaque contact, et le premier contact suit de près le
+        démarrage du service (essais toutes les 5 s tant que le réseau n'est pas prêt)."""
+        self.assertIn('{ "boot", BootTime() } };', self.src)
+        self.assertIn("- GetTickCount64() / 1000.0);", self.src)
+        self.assertIn("int delay = 3000;", self.src)
+        self.assertIn("delay = !reached && (DateTime.UtcNow - started).TotalMinutes < 3 ? 5000 : Agent.Interval * 1000;", self.src)
+
     def test_a_download_the_proxy_refused_does_not_set_the_software_aside(self):
         """Mesuré en labo : derrière un proxy limité à Windows Update, winget ne télécharge plus rien
         (0x80072F19, 0x80190193). Trois refus de suite retiraient alors le logiciel de la liste jusqu'au
@@ -380,8 +431,8 @@ class TestWindowsAgentSource(unittest.TestCase):
         self.assertIn(r'const string MsiMutex = @"Global\_MSIExecute";', self.src)
         # Le test du verrou se fait sur un fil à part : s'il n'arrivait pas à le rendre, sa fin le libère.
         self.assertIn("return probe.Join(5000) && busy;", self.src)
-        self.assertIn("static bool WaitForMsi(int seconds, List<string> lines)", self.src)
-        self.assertIn("if (!WaitForMsi(MsiWaitSeconds, lines))", self.src)
+        self.assertIn("static bool ReleaseInstaller(List<string> lines)", self.src)   # avant chaque logiciel, sans attente
+        self.assertIn("if (!ReleaseInstaller(lines))", self.src)
         self.assertIn("string holders = MsiHolders();", self.src)            # qui tient le verrou, dans le rapport
         self.assertIn("MsiBusyOutput", self.src)                             # 1618 rendu par l'installeur, non par winget
         # Garde-fous : on ne ferme que sous un dossier d'application précis (jamais une racine partagée), ni soi-même.
@@ -414,7 +465,10 @@ class TestWindowsAgentSource(unittest.TestCase):
         self.assertIn("var marker = ReadJson(SelfUpdateMarker);", self.src)
         self.assertIn('if (marker.TryGetValue("tries", out v)) int.TryParse(Convert.ToString(v), out tries);', self.src)
         self.assertIn("if (tries >= SelfUpdateTriesMax) return false;", self.src)
-        self.assertIn("if (tries > 0 && now - lastTry < SelfUpdateRetryMinutes * 60)", self.src)
+        # Une heure entre deux essais qui ont vraiment échoué ; seul un refus « Windows Installer occupé » (1618),
+        # qui n'est pas la faute de notre MSI, réessaie plus tôt sans consommer d'essai.
+        self.assertIn("now - lastTry < (lastWasBusy ? SelfUpdateBusyMinutes : SelfUpdateRetryMinutes) * 60", self.src)
+        self.assertIn("&& (tries > 0 || lastWasBusy))", self.src)
         self.assertNotIn("static int selfUpdateTries;", self.src)          # plus de compteur en mémoire
         # Et la raison est dite au lieu d'un « l'agent est resté en 2.211.4 » sans explication.
         self.assertIn("BlockedByAntivirus", self.src)

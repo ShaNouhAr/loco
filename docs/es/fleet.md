@@ -197,6 +197,15 @@ de retirar la anterior: un equipo apagado de golpe en plena actualización conse
 nuevo) y la retoma más tarde. Solo el instalador de la versión en marcha queda en caché
 (`C:\ProgramData\loco-client`), y el registro de la actualización (`update.log`) se escribe allí línea a línea.
 
+Un instalador detenido por loco puede dejar su instalación abierta *dentro* de Windows Installer (una acción
+personalizada que sigue esperando): toda instalación MSI del equipo se rechaza entonces con 1618, incluida la
+actualización del agente, aunque el bloqueo parezca libre. loco cierra en el acto lo que deja atrás, y lo que ocupa
+Windows Installer cuando loco tiene que instalar se detiene en el acto (Windows lo deshace limpiamente); solo se
+deja terminar la actualización del propio loco, y el servicio Windows Installer se detiene como último recurso. Un
+rechazo así no cuenta como un fallo de la actualización del agente (se reintenta en diez minutos). Para un equipo
+ya bloqueado con un agente más antiguo, el script integrado *Liberar Windows Installer* (Scripts) hace lo mismo;
+si no, reinicie el equipo.
+
 ![Ficha de un equipo: supervisión en directo y en 24 horas](../media/es/poste.webp)
 
 ![Actualizaciones del parque, seguidas en directo](../media/es/mises-a-jour-fixe.webp)

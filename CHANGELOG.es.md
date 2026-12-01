@@ -2,6 +2,16 @@
 
 # Registro de cambios
 
+## 2.214.1 — 2026-12-01
+
+- **Corregido: un agente de Windows podía quedarse en una versión antigua para siempre.** Cuando loco detenía un instalador que no terminaba (un instalador que espera una ventana que nadie ve, Epic Online Services por ejemplo), la instalación quedaba abierta *dentro* de Windows Installer. A partir de ahí toda instalación MSI del equipo fallaba con «hay otra instalación en curso» (1618) — incluida la actualización del agente — aunque Windows Installer parecía libre; el agente contaba cada rechazo como un intento fallido, esperaba una hora y abandonaba al tercero. Visto en un equipo real: bloqueado 19 horas.
+  - loco cierra ahora en el acto lo que un instalador detenido dejó abierto en Windows Installer.
+  - **Lo que ocupa Windows Installer cuando loco tiene que instalar se detiene en el acto**, sin espera — Windows deshace limpiamente la instalación detenida. Solo se deja terminar la actualización del propio loco. Si Windows Installer sigue sin soltar, se detiene su servicio (se reinicia cuando hace falta).
+  - Un rechazo porque Windows Installer está ocupado ya no cuenta como un fallo de la actualización del agente, y el agente lo reintenta en diez minutos en lugar de una hora. La ficha del equipo da el motivo real en lugar de «msiexec no escribió nada».
+- **El reinicio es inmediato, y loco sabe enseguida cuándo ha terminado.** *Reiniciar* reinicia el equipo en el acto en lugar de un minuto después (Windows y Linux); las aplicaciones abiertas se cierran, como ya hacía la espera de un minuto. En cuanto el equipo vuelve, su agente lo dice: *Reinicio en curso* ya no se queda cinco minutos en pantalla (los agentes de Windows no anunciaban su hora de arranque).
+- **Nuevo script integrado, *Liberar Windows Installer***: detiene lo que ocupa Windows Installer, para los equipos ya bloqueados cuyo agente no puede instalar la corrección. El agente reintenta después su actualización en su siguiente contacto.
+- **Un programa cuyo instalador necesita a alguien delante de la pantalla sigue apartado de una versión del agente a otra.** Se reintentaba con cada nueva versión del agente — y volvía a bloquear Windows Installer.
+
 ## 2.214.0 — 2026-12-01
 
 - **Un programa cuyo instalador cambió de tecnología se actualiza de verdad.** winget se niega a instalar por encima («la tecnología de instalación es diferente», 0x8A15008E — Audacity, entre otros): ahora loco descarga el nuevo instalador, desinstala la versión antigua e instala la nueva. El instalador se obtiene *antes* de cualquier desinstalación, para que un equipo nunca pierda un programa que no se pudiera volver a poner; y si el equipo se detiene a mitad, la instalación se retoma en la siguiente actualización.

@@ -117,6 +117,51 @@ $freed = [math]::Round(($before - $after) / 1MB, 1)
 Write-Output "Espace libere : $freed Mo."
 '''
 
+# Libère Windows Installer quand une installation l'occupe (toutes les installations MSI échouent en 1618, y compris la
+# mise à jour de l'agent) : même règle que l'agent, ce qui l'occupe est arrêté tout de suite (Windows annule proprement
+# l'installation arrêtée) ; en dernier recours, le service Windows Installer est arrêté (il redémarre à la demande).
+# Sorties sans accent (page de code du poste).
+UNBLOCK_MSI_WINDOWS = r'''# loco - Liberer Windows Installer : arrete l'installation qui l'occupe (erreur 1618 en boucle).
+$ErrorActionPreference = 'Continue'
+
+function Open {
+    # Installations en cours : msiexec hors service au repos, dont les serveurs d'actions (-Embedding).
+    Get-CimInstance Win32_Process -Filter "Name='msiexec.exe'" |
+        Where-Object { -not ($_.CommandLine -match '/V' -and $_.CommandLine.Length -lt 40) -and $_.CommandLine -notmatch 'loco-client' }
+}
+function Held {
+    try { $m = [System.Threading.Mutex]::OpenExisting('Global\_MSIExecute'); if ($m.WaitOne(0)) { $m.ReleaseMutex(); $false } else { $true } } catch { $false }
+}
+
+$open = @(Open)
+if ($open.Count -eq 0 -and -not (Held)) {
+    Write-Output 'Windows Installer est libre : aucune installation en cours.'
+} else {
+    foreach ($p in $open) {
+        $age = [int]((Get-Date) - $p.CreationDate).TotalMinutes
+        $line = ($p.CommandLine -replace '\s+', ' ')
+        if ($line.Length -gt 120) { $line = $line.Substring(0, 120) }
+        Write-Output ("Arretee (depuis {0} min) : msiexec {1} - {2}" -f $age, $p.ProcessId, $line)
+        & taskkill.exe /PID $p.ProcessId /T /F | Out-Null
+    }
+    for ($i = 0; $i -lt 15 -and ((@(Open).Count -gt 0) -or (Held)); $i++) { Start-Sleep -Seconds 2 }
+    if ((@(Open).Count -gt 0) -or (Held)) {
+        Write-Output 'Windows Installer reste occupe : arret du service Windows Installer.'
+        Stop-Service msiserver -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 3
+    }
+}
+
+if ((@(Open).Count -eq 0) -and -not (Held)) {
+    # L'agent reessaie sa mise a jour au contact suivant, sans attendre ni compter les essais refuses.
+    Remove-Item 'C:\ProgramData\loco-client\agent-update.json' -Force -ErrorAction SilentlyContinue
+    Write-Output 'Windows Installer est libre : la mise a jour de l agent repartira a son prochain contact.'
+} else {
+    Write-Output 'Windows Installer reste occupe : redemarrez le poste.'
+    exit 1
+}
+'''
+
 BUILTINS = [
     {
         "flag": "nvidia_driver",
@@ -131,6 +176,14 @@ BUILTINS = [
         "platform": "windows",
         "description": "Répare l'image Windows avec DISM /RestoreHealth puis vérifie les fichiers système avec SFC /scannow.",
         "content": REPAIR_WINDOWS,
+    },
+    {
+        "flag": "unblock_msi_windows",
+        "name": "Libérer Windows Installer",
+        "platform": "windows",
+        "description": "Arrête l'installation qui occupe Windows Installer (toutes les installations échouent en 1618, y "
+                       "compris la mise à jour de l'agent loco) ; Windows l'annule proprement. L'agent réessaie ensuite.",
+        "content": UNBLOCK_MSI_WINDOWS,
     },
     {
         "flag": "clean_temp_windows",

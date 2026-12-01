@@ -197,6 +197,14 @@ removing the old one: a device switched off abruptly in the middle of an update 
 new one) and resumes it later. Only the installer of the running version stays cached
 (`C:\ProgramData\loco-client`), and the update's log (`update.log`) is written there line by line.
 
+An installer stopped by loco can leave its installation open *inside* Windows Installer (a custom action still
+waiting): every MSI installation of the machine is then refused with 1618, the agent's update included, although
+the lock looks free. loco closes what it leaves behind right away, and whatever occupies Windows Installer when loco
+has to install is stopped at once (Windows rolls it back); only loco's own update is left to finish, and the
+Windows Installer service is stopped as a last resort. Such a refusal does not count as a failed agent update
+(retried within ten minutes). For a machine already blocked with an older agent, the built-in script *Release
+Windows Installer* (Scripts) does the same, or restart the machine.
+
 ![A device's page: live monitoring and over 24 hours](media/en/poste.webp)
 
 ![Fleet updates, followed live](media/en/mises-a-jour-fixe.webp)

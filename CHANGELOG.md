@@ -2,6 +2,16 @@
 
 # Changelog
 
+## 2.214.1 — 2026-12-01
+
+- **Fixed: a Windows agent could stay on an old version for good.** When loco stopped an installer that never finished (an installer waiting for a window nobody sees, Epic Online Services for instance), the installation stayed open *inside* Windows Installer. From then on every MSI installation on the machine failed with "another installation is in progress" (1618) — the agent's own update included — while Windows Installer looked free; the agent counted each refusal as a failed attempt, waited an hour, and gave up after three. Seen on a real machine: blocked for 19 hours.
+  - loco now closes what a stopped installer left open in Windows Installer, straight away.
+  - **Whatever occupies Windows Installer when loco has to install is stopped at once**, without waiting — Windows rolls the stopped installation back cleanly. Only loco's own update is left to finish. If Windows Installer still does not let go, its service is stopped (it restarts on demand).
+  - A refusal because Windows Installer is busy no longer counts as a failed agent update, and the agent tries again within ten minutes instead of an hour. The device page gives the real reason instead of "msiexec wrote nothing".
+- **Restart is immediate, and loco knows at once when it is over.** *Restart* reboots the machine right away instead of a minute later (Windows and Linux); open applications are closed, as the one-minute delay already did. As soon as the machine is back, its agent says so: *Restarting* no longer stays on screen for five minutes (Windows agents did not report their start time).
+- **New built-in script, *Release Windows Installer***: stops what occupies Windows Installer, for machines already blocked whose agent cannot install the fix. The agent then retries its update at its next check-in.
+- **Software whose installer needs someone at the screen stays set aside across agent updates.** It used to be retried after each new agent version — and to block Windows Installer again.
+
 ## 2.214.0 — 2026-12-01
 
 - **A software whose installer changed technology is really updated now.** winget refuses to upgrade over it ("the install technology is different", 0x8A15008E — Audacity, among others): loco now downloads the new installer, uninstalls the old version and installs the new one. The installer is fetched *before* anything is uninstalled, so a machine never loses a piece of software that could not be put back; and if the machine stops in the middle, the installation is picked up again at the next update.

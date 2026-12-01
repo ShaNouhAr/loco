@@ -96,13 +96,19 @@ namespace Loco
         {
             // Premier contact peu après le démarrage (réseau prêt), puis à l'intervalle donné par le serveur — ou tout
             // de suite si le canal distant signale une action en attente (réveil). 0 = arrêt du service → sortir.
-            int delay = 15000;
+            int delay = 3000;
             var waits = new WaitHandle[] { stopping, RemoteControl.Checkin };
+            var started = DateTime.UtcNow;
+            bool reached = false;
             while (WaitHandle.WaitAny(waits, delay) != 0)
             {
-                try { DesktopIndicator.StartSessions(); Agent.RunOnce(stopping); }
+                bool ok = false;
+                try { DesktopIndicator.StartSessions(); ok = Agent.RunOnce(stopping); }
                 catch (Exception e) { Agent.Log(Lang.T("erreur : ", "error: ", "error: ") + e.Message); }
-                delay = Agent.Interval * 1000;
+                reached |= ok;
+                // Juste après un redémarrage le réseau peut ne pas être prêt : essais toutes les 5 s pendant trois
+                // minutes, pour que loco sache vite que le poste est revenu.
+                delay = !reached && (DateTime.UtcNow - started).TotalMinutes < 3 ? 5000 : Agent.Interval * 1000;
             }
         }
     }
@@ -745,7 +751,15 @@ namespace Loco
             return new Dictionary<string, object> {
                 { "hostname", Environment.MachineName.ToLowerInvariant() }, { "agent_version", Version },
                 { "addresses", addresses }, { "trust", TrustSha() }, { "cards", cards }, { "networks", networks.Take(16).ToList() }, { "wake_error", wakeError },
-                { "os", new Dictionary<string, object> { { "family", "windows" }, { "name", caption } } }, { "wazuh", WazuhInfo() } };
+                { "os", new Dictionary<string, object> { { "family", "windows" }, { "name", caption } } }, { "wazuh", WazuhInfo() },
+                { "boot", BootTime() } };
+        }
+
+        // Instant de démarrage du poste (secondes Unix), à chaque contact : le serveur sait qu'un redémarrage a eu lieu dès
+        // que le poste revient, au lieu de le croire en cours jusqu'à la fin de son délai de garde.
+        static long BootTime()
+        {
+            return (long)((DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds - GetTickCount64() / 1000.0);
         }
 
         static readonly Regex VirtualNic = new Regex("virtual|vpn|tap-|wintun|wireguard|tailscale|zerotier|bluetooth|npcap|loopback|wsl|^vethernet", RegexOptions.IgnoreCase);
@@ -1221,6 +1235,10 @@ namespace Loco
         {
             internal string Version = "";
             internal string Reason = "";
+            // L'installeur lui-même exige quelqu'un devant l'écran (il reste bloqué ou demande une confirmation, même
+            // dans la session ouverte) : une nouvelle version de l'agent n'y change rien. Le relancer à chaque version
+            // bloquait Windows Installer jusqu'à son arrêt forcé (Epic Online Services, vu en vrai).
+            internal bool Keep;
         }
 
         static Dictionary<string, Aside> LoadWingetSkip()
@@ -1234,9 +1252,11 @@ namespace Loco
                 {
                     var detail = kv.Value as Dictionary<string, object>;
                     // Agents d'avant 2.214.0 : la valeur était la seule version, sans raison.
+                    object keep = null;
+                    if (detail != null) detail.TryGetValue("keep", out keep);
                     skip[kv.Key] = detail == null
                         ? new Aside { Version = Convert.ToString(kv.Value) }
-                        : new Aside { Version = Str(detail, "version"), Reason = Str(detail, "reason") };
+                        : new Aside { Version = Str(detail, "version"), Reason = Str(detail, "reason"), Keep = keep is bool && (bool)keep };
                 }
             }
             catch (Exception) { }
@@ -1255,8 +1275,12 @@ namespace Loco
             {
                 string current = Convert.ToString(typeof(Agent).Assembly.GetName().Version);
                 if (File.Exists(WingetMemoryMarker) && File.ReadAllText(WingetMemoryMarker).Trim() == current) return;
-                bool had = File.Exists(WingetSkipPath) || File.Exists(WingetFailPath);
-                try { File.Delete(WingetSkipPath); } catch (Exception) { }
+                bool had = File.Exists(WingetFailPath);
+                var skip = LoadWingetSkip();
+                var kept = skip.Where(kv => kv.Value.Keep).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
+                had |= kept.Count != skip.Count;
+                if (kept.Count == 0) { try { File.Delete(WingetSkipPath); } catch (Exception) { } }
+                else if (kept.Count != skip.Count) SaveWingetSkip(kept);
                 try { File.Delete(WingetFailPath); } catch (Exception) { }
                 // Réparations tentées sans succès : une version de l'agent qui corrige justement ces cas doit pouvoir
                 // les rejouer. Ce qui reste désinstallé (winget-missing.json) n'est PAS oublié : il faut le reposer.
@@ -1273,7 +1297,7 @@ namespace Loco
         {
             var raw = new Dictionary<string, object>();
             foreach (var kv in skip)
-                raw[kv.Key] = new Dictionary<string, object> { { "version", kv.Value.Version }, { "reason", kv.Value.Reason } };
+                raw[kv.Key] = new Dictionary<string, object> { { "version", kv.Value.Version }, { "reason", kv.Value.Reason }, { "keep", kv.Value.Keep } };
             try { SaveJson(WingetSkipPath, raw); }
             catch (Exception e) { Log("winget-skip.json : " + e.Message); }
         }
@@ -1379,7 +1403,11 @@ namespace Loco
             internal int Pid;
             internal string Line = "";
             internal int Minutes;
+            internal DateTime Started = DateTime.MinValue;
             internal bool Ours;         // mise à jour de l'agent loco : jamais arrêtée, elle doit aboutir
+            // Serveur d'actions personnalisées (« msiexec -Embedding … ») : lancé PAR LE SERVICE Windows Installer
+            // pour une installation en cours, jamais par l'appelant. Tant qu'il vit, l'installation est ouverte.
+            internal bool Server;
             internal string Text { get { return "msiexec " + Pid + " " + Lang.T("depuis ", "for ", "desde hace ") + Minutes + " min : " + Line; } }
         }
 
@@ -1397,10 +1425,15 @@ namespace Loco
                             if (line.IndexOf("/V", StringComparison.OrdinalIgnoreCase) >= 0 && line.Length < 40) continue;   // service msiexec au repos
                             var one = new MsiProcess();
                             try { one.Pid = Convert.ToInt32(p["ProcessId"]); } catch (Exception) { continue; }
-                            try { one.Minutes = (int)(DateTime.Now - ManagementDateTimeConverter.ToDateTime(Convert.ToString(p["CreationDate"]))).TotalMinutes; }
+                            try
+                            {
+                                one.Started = ManagementDateTimeConverter.ToDateTime(Convert.ToString(p["CreationDate"]));
+                                one.Minutes = (int)(DateTime.Now - one.Started).TotalMinutes;
+                            }
                             catch (Exception) { }
                             one.Ours = line.IndexOf("loco-client", StringComparison.OrdinalIgnoreCase) >= 0
                                     || line.IndexOf(Root, StringComparison.OrdinalIgnoreCase) >= 0;
+                            one.Server = line.IndexOf("-Embedding", StringComparison.OrdinalIgnoreCase) >= 0;
                             one.Line = line.Length > 120 ? line.Substring(0, 120) + "…" : line;
                             found.Add(one);
                         }
@@ -1415,28 +1448,165 @@ namespace Loco
             return string.Join(" | ", MsiProcesses().Select(p => p.Text).ToArray());
         }
 
-        // Activité d'un processus qui n'est pas à nous (temps processeur + nombre d'entrées-sorties), ou -1 si elle n'est
-        // pas lisible : un installeur qui travaille en silence consomme, un installeur planté ne consomme plus rien.
-        [StructLayout(LayoutKind.Sequential)]
-        struct IoCounters { public ulong Reads, Writes, Others, ReadBytes, WriteBytes, OtherBytes; }
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        static extern bool GetProcessIoCounters(IntPtr process, out IoCounters counters);
-
-        static long ProcessActivity(int pid)
+        // Descendants d'un processus (ses enfants, leurs enfants…), d'après Win32_Process. Un identifiant peut être
+        // réutilisé : un « enfant » né avant son parent n'en est pas un.
+        static List<int> Descendants(int root)
         {
-            IntPtr h = IntPtr.Zero;
+            var found = new List<int>();
             try
             {
-                h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
-                if (h == IntPtr.Zero) return -1;
-                IoCounters io;
-                if (!GetProcessIoCounters(h, out io)) return -1;
-                using (var p = Process.GetProcessById(pid))
-                    return p.TotalProcessorTime.Ticks + (long)(io.Reads + io.Writes + io.Others);
+                var parent = new Dictionary<int, int>();
+                var born = new Dictionary<int, DateTime>();
+                using (var search = new ManagementObjectSearcher("SELECT ProcessId, ParentProcessId, CreationDate FROM Win32_Process"))
+                    foreach (ManagementObject p in search.Get())
+                        using (p)
+                        {
+                            int id = Convert.ToInt32(p["ProcessId"]);
+                            parent[id] = Convert.ToInt32(p["ParentProcessId"]);
+                            try { born[id] = ManagementDateTimeConverter.ToDateTime(Convert.ToString(p["CreationDate"])); } catch (Exception) { }
+                        }
+                var queue = new Queue<int>();
+                queue.Enqueue(root);
+                while (queue.Count > 0 && found.Count < 200)
+                {
+                    int current = queue.Dequeue();
+                    DateTime currentBorn;
+                    born.TryGetValue(current, out currentBorn);
+                    foreach (var kv in parent)
+                    {
+                        if (kv.Value != current || kv.Key == current || kv.Key == root || found.Contains(kv.Key)) continue;
+                        DateTime childBorn;
+                        if (born.TryGetValue(kv.Key, out childBorn) && currentBorn != DateTime.MinValue && childBorn < currentBorn) continue;
+                        found.Add(kv.Key);
+                        queue.Enqueue(kv.Key);
+                    }
+                }
             }
-            catch (Exception) { return -1; }
-            finally { if (h != IntPtr.Zero) CloseHandle(h); }
+            catch (Exception) { }
+            return found;
+        }
+
+        static string ProcessName(int pid)
+        {
+            try { using (var p = Process.GetProcessById(pid)) return p.ProcessName; }
+            catch (Exception) { return "?"; }
+        }
+
+        // Arrête une installation MSI avec tout ce qu'elle a lancé. Un serveur d'actions personnalisées (« msiexec
+        // -Embedding ») est lancé PAR LE SERVICE Windows Installer : quand on arrête un installeur, seuls winget et le
+        // msiexec qu'il a lancé meurent, l'installation reste ouverte dans le service, et toute installation MSI du poste
+        // échoue ensuite en 1618 — y compris la mise à jour de l'agent — alors que le verrou « _MSIExecute » paraît libre
+        // (Epic Online Services, vu en vrai : 19 h). Arrêter ce serveur fait échouer l'action en cours : le service
+        // annule l'installation (retour à l'état d'avant) et redevient disponible.
+        static void StopInstallation(MsiProcess one, List<string> lines, string why)
+        {
+            var children = Descendants(one.Pid);
+            string names = string.Join(", ", children.Take(3).Select(ProcessName).ToArray());
+            lines.Add("  " + why + " : msiexec " + one.Pid + (names == "" ? "" : " (" + names + ")") + " "
+                + Lang.T("depuis ", "for ", "desde hace ") + one.Minutes + " min" + (one.Server ? "" : " — " + one.Line));
+            KillProcessTree(one.Pid);
+            foreach (int child in children)                    // taskkill /T suit l'arbre, sauf un enfant déjà détaché
+                try { using (var p = Process.GetProcessById(child)) if (!p.HasExited) p.Kill(); } catch (Exception) { }
+        }
+
+        // Le service a-t-il refermé l'installation ? Plus aucun des processus arrêtés, et le verrou libre.
+        static bool InstallerSettled(IEnumerable<int> stopped, int seconds)
+        {
+            var pids = stopped.ToList();
+            for (int waited = 0; ; waited += 2)
+            {
+                bool gone = pids.All(pid => { try { using (var p = Process.GetProcessById(pid)) return p.HasExited; } catch (Exception) { return true; } });
+                if (gone && !MsiLockHeld()) return true;
+                if (waited >= seconds) return false;
+                Thread.Sleep(2000);
+            }
+        }
+
+        // Ferme ce qu'un installeur arrêté par loco a laissé ouvert dans le service : les serveurs d'actions nés après
+        // son lancement lui appartiennent (le service n'installe qu'une chose à la fois).
+        static bool EndOrphanInstallation(DateTime started, List<string> lines)
+        {
+            var mine = MsiProcesses().Where(p => p.Server && !p.Ours && p.Started != DateTime.MinValue
+                                                 && p.Started >= started.AddSeconds(-5)).ToList();
+            if (mine.Count == 0) return false;
+            foreach (var server in mine)
+                StopInstallation(server, lines, Lang.T("installation restée ouverte dans Windows Installer, refermée",
+                                                       "installation left open in Windows Installer, closed",
+                                                       "instalación que quedó abierta en Windows Installer, cerrada"));
+            // Le service annule l'installation arrêtée et refuse encore quelques secondes (1618) : relancé, il accepte
+            // tout de suite la suivante (vu en vrai sur Windows 11 : refus une seconde après l'arrêt sans cela).
+            StopInstallerService(lines);
+            InstallerSettled(mine.Select(p => p.Pid), 30);
+            return true;
+        }
+
+        // Dernier recours : arrêter le service Windows Installer lui-même. Il annule ce qu'il tenait encore et redémarre
+        // de lui-même à la prochaine installation (service à la demande).
+        // Juste après l'arrêt d'une installation, le service l'annule et refuse encore quelques secondes (1618, vu en vrai
+        // sur Windows 11). On tente de l'arrêter pendant 30 s au plus : soit il s'arrête (et repart propre à la demande),
+        // soit il a eu le temps de finir son annulation — mesuré : l'installation de loco passe alors du premier coup.
+        // Un refus d'arrêt n'est donc pas une erreur, rien n'est écrit dans ce cas.
+        static void StopInstallerService(List<string> lines)
+        {
+            for (int waited = 0; waited <= 30; waited += 2)
+            {
+                try
+                {
+                    using (var service = new ServiceController("msiserver"))
+                    {
+                        if (service.Status == ServiceControllerStatus.Stopped) return;
+                        service.Stop();
+                        service.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(30));
+                    }
+                    lines.Add(Lang.T("  service Windows Installer redémarré pour le libérer",
+                                     "  Windows Installer service restarted to release it",
+                                     "  servicio Windows Installer reiniciado para liberarlo"));
+                    return;
+                }
+                catch (Exception) { }
+                Thread.Sleep(2000);
+            }
+        }
+
+        // Windows Installer doit être libre MAINTENANT pour l'installation que loco va lancer (choix de l'utilisateur :
+        // pas d'attente). Ce qui l'occupe est arrêté tout de suite — une installation lancée par quelqu'un d'autre est
+        // annulée proprement par Windows — sauf la mise à jour de loco lui-même, que l'on laisse finir (dix minutes au
+        // plus). Si le verrou tient encore, le service est arrêté. Faux seulement s'il reste occupé malgré tout.
+        static bool ReleaseInstaller(List<string> lines)
+        {
+            var open = MsiProcesses();
+            if (!MsiLockHeld() && !open.Any(p => p.Server && !p.Ours)) return true;
+            if (open.Any(p => p.Ours))
+            {
+                lines.Add(Lang.T("  La mise à jour de l'agent loco occupe Windows Installer : elle se termine d'abord.",
+                                 "  The loco agent update is using Windows Installer: it finishes first.",
+                                 "  La actualización del agente loco ocupa Windows Installer: termina primero."));
+                for (int waited = 0; waited < MsiWaitSeconds && MsiProcesses().Any(p => p.Ours); waited += 5) Thread.Sleep(5000);
+                open = MsiProcesses();
+                if (!MsiLockHeld() && !open.Any(p => p.Server && !p.Ours)) return true;
+            }
+            var stopped = new List<int>();
+            bool serviceSide = false;
+            foreach (var one in open.Where(p => !p.Ours))
+            {
+                serviceSide |= one.Server;
+                StopInstallation(one, lines, one.Server
+                    ? Lang.T("installation en cours dans Windows Installer, arrêtée pour laisser passer loco",
+                             "installation in progress in Windows Installer, stopped to let loco through",
+                             "instalación en curso en Windows Installer, detenida para dejar pasar a loco")
+                    : Lang.T("installation en cours, arrêtée pour laisser passer loco",
+                             "installation in progress, stopped to let loco through",
+                             "instalación en curso, detenida para dejar pasar a loco"));
+                stopped.Add(one.Pid);
+            }
+            // Une installation tenue par le service (serveur d'actions) : le service l'annule et refuse encore quelques
+            // secondes ; relancé, il accepte tout de suite l'installation de loco.
+            if (serviceSide) StopInstallerService(lines);
+            if (InstallerSettled(stopped, stopped.Count > 0 ? 30 : 2)) return true;
+            // Verrou tenu par un installeur qui n'est pas un msiexec (setup.exe qui appelle Windows Installer lui-même),
+            // ou service qui ne referme pas : on arrête le service.
+            StopInstallerService(lines);
+            return InstallerSettled(new int[0], 30);
         }
 
         static void KillProcessTree(int pid)
@@ -1448,61 +1618,6 @@ namespace Loco
                     kill.WaitForExit(30000);
             }
             catch (Exception) { }
-        }
-
-        // Dernier recours quand le verrou de Windows Installer ne se libère pas : une installation qui n'a plus consommé
-        // ni processeur ni entrées-sorties pendant toute l'attente n'aboutira jamais (installeur orphelin, ou fenêtre
-        // invisible hors session). On l'arrête avec son arbre pour rendre la main aux suivantes. Jamais la mise à jour de
-        // l'agent loco, jamais une installation apparue pendant l'attente, jamais une dont l'activité est illisible.
-        static bool FreeMsiLock(List<string> lines, Dictionary<int, long> before)
-        {
-            var stalled = new List<MsiProcess>();
-            foreach (var p in MsiProcesses())
-            {
-                long old;
-                if (p.Ours || !before.TryGetValue(p.Pid, out old) || old < 0) continue;
-                long now = ProcessActivity(p.Pid);
-                if (now < 0 || now != old) continue;
-                stalled.Add(p);
-            }
-            if (stalled.Count == 0) return false;
-            foreach (var p in stalled)
-            {
-                lines.Add(Lang.T("  installation figée, arrêtée pour libérer Windows Installer : ",
-                                 "  frozen installation, stopped to release Windows Installer: ",
-                                 "  instalación congelada, detenida para liberar Windows Installer: ") + p.Text);
-                KillProcessTree(p.Pid);
-            }
-            for (int waited = 0; waited < 60; waited += 5)
-            {
-                if (!MsiLockHeld()) return true;
-                Thread.Sleep(5000);
-            }
-            return !MsiLockHeld();
-        }
-
-        // Attend que Windows Installer soit libre, en surveillant qui le tient. Faux si le verrou tient encore au bout du
-        // délai sans qu'on puisse le libérer : la série d'installations s'arrête là, au lieu d'enchaîner des échecs 1618.
-        static bool WaitForMsi(int seconds, List<string> lines)
-        {
-            if (!MsiLockHeld()) return true;
-            var activity = new Dictionary<int, long>();
-            foreach (var p in MsiProcesses())
-                if (!p.Ours) activity[p.Pid] = ProcessActivity(p.Pid);
-            bool said = false;
-            for (int waited = 0; waited < seconds; waited += 5)
-            {
-                if (!said)
-                {
-                    said = true;
-                    lines.Add(Lang.T("  Une installation MSI est en cours, attente de Windows Installer.",
-                                     "  An MSI installation is in progress, waiting for Windows Installer.",
-                                     "  Hay una instalación MSI en curso, esperando a Windows Installer."));
-                }
-                Thread.Sleep(5000);
-                if (!MsiLockHeld()) return true;
-            }
-            return FreeMsiLock(lines, activity);
         }
 
         // Dossier d'installation d'un paquet winget : son nom (winget list) retrouvé dans la base des programmes installés.
@@ -1942,14 +2057,14 @@ namespace Loco
 
         // Met un logiciel de côté avec sa raison : plus remonté par l'inventaire tant que sa version installée ne change
         // pas (même mécanisme que « introuvable/rien d'applicable », étendu aux installeurs retirés et aux faux positifs).
-        static void SetAside(string pid, string reason, List<string> lines, Action<string, string> markPkg)
+        static void SetAside(string pid, string reason, List<string> lines, Action<string, string> markPkg, bool keep = false)
         {
             lines.Add(Lang.T("Non mis à jour : ", "Not updated: ", "No actualizado: ") + pid + " — " + reason
                 + Lang.T(" (plus proposé tant que sa version ne change pas)", " (no longer offered until its version changes)",
                          " (ya no se propone mientras su versión no cambie)"));
             var skip = LoadWingetSkip();
             string seen;
-            skip[pid] = new Aside { Version = lastExport.TryGetValue(pid, out seen) ? seen : "", Reason = reason };
+            skip[pid] = new Aside { Version = lastExport.TryGetValue(pid, out seen) ? seen : "", Reason = reason, Keep = keep };
             SaveWingetSkip(skip);
             ForgetFailure(pid);
             if (markPkg != null) markPkg(pid, "ok");
@@ -2178,10 +2293,10 @@ namespace Loco
         static int RunWingetUpgrade(string winget, string arguments, string libraries, List<string> lines, out string output)
         {
             int code = RunCapture(winget, arguments, InstallerTimeout, out output, libraries, InstallerStallSeconds);
-            // Occupé : on attend que le verrou se libère vraiment (jusqu'à dix minutes) au lieu de réessayer à l'aveugle.
-            for (int attempt = 0; attempt < 3 && MsiBusy(code, output); attempt++)
+            // Occupé (1618) : ce qui occupe Windows Installer est arrêté, puis l'installation est relancée.
+            for (int attempt = 0; attempt < 2 && MsiBusy(code, output); attempt++)
             {
-                if (!WaitForMsi(MsiWaitSeconds, lines)) break;
+                if (!ReleaseInstaller(lines)) break;
                 code = RunCapture(winget, arguments, InstallerTimeout, out output, libraries, InstallerStallSeconds);
             }
             return code;
@@ -2350,7 +2465,7 @@ namespace Loco
                         + WingetMessage(outp, dl) + Lang.T(") — rien n'a été désinstallé", ") — nothing was uninstalled", ") — no se desinstaló nada"));
                     return false;
                 }
-                if (!WaitForMsi(MsiWaitSeconds, lines))
+                if (!ReleaseInstaller(lines))
                 {
                     lines.Add(Lang.T("  réinstallation reportée : Windows Installer reste occupé — rien n'a été désinstallé",
                                      "  reinstallation postponed: Windows Installer is still busy — nothing was uninstalled",
@@ -2455,10 +2570,9 @@ namespace Loco
             foreach (string pid in ids)
             {
                 rank++;
-                // Windows Installer occupé : on attend qu'il se libère (et on arrête une installation figée qui le
-                // garde pour rien). S'il reste pris, la série s'arrête ici en disant qui le tient — enchaîner dix
-                // installations qui échouent toutes en 1618 n'aide personne.
-                if (!WaitForMsi(MsiWaitSeconds, lines))
+                // Windows Installer occupé : ce qui l'occupe est arrêté tout de suite. S'il reste pris malgré tout, la
+                // série s'arrête ici en disant qui le tient — enchaîner dix installations en 1618 n'aide personne.
+                if (!ReleaseInstaller(lines))
                 {
                     MsiStopsSeries(rank - 1, lines);
                     return false;
@@ -2598,7 +2712,7 @@ namespace Loco
                     // Même dans une session ouverte il reste planté : winget ne le mettra jamais à jour sur ce poste.
                     SetAside(pid, Lang.T("son installeur reste bloqué, même dans la session de l'utilisateur : à mettre à jour par son propre programme",
                                          "its installer stays stuck, even in the signed-in session: update it with its own program",
-                                         "su instalador sigue bloqueado, incluso en la sesión del usuario: actualícelo con su propio programa"), lines, markPkg);
+                                         "su instalador sigue bloqueado, incluso en la sesión del usuario: actualícelo con su propio programa"), lines, markPkg, true);
                     continue;
                 }
                 else if (InteractiveInstaller.IsMatch(output ?? ""))
@@ -2620,7 +2734,7 @@ namespace Loco
                     // SYSTEM il n'aboutira jamais seul. Mis de côté avec la raison, pas réessayé en boucle.
                     SetAside(pid, Lang.T("l'installeur demande une confirmation, même dans la session ouverte : installation manuelle nécessaire",
                                          "the installer asks for a confirmation, even in the signed-in session: manual installation needed",
-                                         "el instalador pide una confirmación, incluso en la sesión abierta: instalación manual necesaria"), lines, markPkg);
+                                         "el instalador pide una confirmación, incluso en la sesión abierta: instalación manual necesaria"), lines, markPkg, true);
                     continue;
                 }
                 else if (MsiBusy(code, output))
@@ -2872,6 +2986,7 @@ namespace Loco
                 Interlocked.Exchange(ref lastLine[0], DateTime.UtcNow.Ticks);
                 lock (text) if (text.Length < OutputLimit * 2) text.AppendLine(e.Data);
             };
+            var started = DateTime.Now;                       // horloge locale, comme CreationDate de Win32_Process
             using (var group = new ProcessGroup())
             using (var p = new Process { StartInfo = psi })
             {
@@ -2904,11 +3019,18 @@ namespace Loco
                 {
                     // Avec ses enfants : un msiexec laissé derrière garderait le verrou de Windows Installer.
                     group.KillTree(p);
+                    // Et ce qui tourne dans le service Windows Installer pour lui : sinon l'installation reste ouverte
+                    // et toutes les suivantes échouent en 1618 (seulement pour un installeur : stallSeconds > 0).
+                    var closed = new List<string>();
+                    bool orphan = stallSeconds > 0 && EndOrphanInstallation(started, closed);
                     lock (text) output = text + (stalled
                         ? Lang.T("\nArrêté : plus rien écrit depuis ", "\nStopped: nothing written for ", "\nDetenido: nada escrito desde hace ") + (stallSeconds / 60)
                           + Lang.T(" min (installeur en attente d'une fenêtre ?).", " min (installer waiting for a window?).", " min (¿instalador esperando una ventana?).")
-                        : Lang.T("\nArrêté : pas terminé après ", "\nStopped: not finished after ", "\nDetenido: no terminó tras ") + timeoutSeconds + " s.");
-                    return stalled ? InstallerStalled : -1;
+                        : Lang.T("\nArrêté : pas terminé après ", "\nStopped: not finished after ", "\nDetenido: no terminó tras ") + timeoutSeconds + " s.")
+                        + (closed.Count > 0 ? "\n" + string.Join("\n", closed.Select(l => l.Trim()).ToArray()) : "");
+                    // Une action personnalisée encore en vie au bout du délai attendait quelque chose (une fenêtre,
+                    // le plus souvent) : traité comme un installeur bloqué, donc rejoué dans la session ouverte.
+                    return stalled || orphan ? InstallerStalled : -1;
                 }
                 p.WaitForExit();                              // fin de la lecture asynchrone des sorties
                 lock (text) output = text.ToString().TrimEnd();
@@ -3289,6 +3411,29 @@ namespace Loco
         static readonly string SelfUpdateMarker = Path.Combine(Root, "agent-update.json");
         const int SelfUpdateTriesMax = 3;
         const int SelfUpdateRetryMinutes = 60;      // après le dernier essai, on laisse passer du temps avant de réessayer
+        // Refus « Windows Installer occupé » (1618) : ce n'est pas notre MSI qui échoue, l'essai ne compte pas et l'on
+        // réessaie bien plus tôt — après avoir refermé, s'il le faut, l'installation restée ouverte qui bloquait.
+        const int SelfUpdateBusyMinutes = 2;          // au contact suivant : un refus « occupé » ne coûte rien
+
+        // Code rendu par msiexec lors de la dernière mise à jour de l'agent (update.log), ou -1 s'il n'est pas lisible.
+        // « MainEngineThread is returning N » est la dernière ligne d'un refus immédiat (1618) comme d'une installation
+        // menée à son terme ; « Installation success or error status: N » n'existe que dans le second cas.
+        static readonly Regex MsiLogResult = new Regex(@"(?:MainEngineThread is returning|Installation success or error status:)\s*(\d+)", RegexOptions.IgnoreCase);
+
+        static int LastAgentMsiResult()
+        {
+            int code = -1;
+            try
+            {
+                foreach (string raw in File.ReadAllLines(Path.Combine(Root, "update.log")))
+                {
+                    var m = MsiLogResult.Match(raw);
+                    if (m.Success) int.TryParse(m.Groups[1].Value, out code);
+                }
+            }
+            catch (Exception) { }
+            return code;
+        }
 
         // Ce que l'antivirus fait au binaire fraîchement posé : le MSI rend 1920 (le service ne démarre pas) parce que
         // Windows refuse de lancer un fichier qu'il croit infecté (erreur 225). Un faux positif courant sur un exe non
@@ -3319,7 +3464,18 @@ namespace Loco
             }
             catch (Exception) { }
             if (detail.Length > 200) detail = detail.Substring(0, 200);
-            string reason = detail == "" ? Lang.T("msiexec n'a rien écrit", "msiexec wrote nothing", "msiexec no escribió nada") : detail;
+            int result = LastAgentMsiResult();
+            string holders = result == 1618 ? MsiHolders() : "";
+            string reason = detail != "" ? detail
+                : result == 1618 ? Lang.T("Windows Installer est occupé par une autre installation (1618)",
+                                          "Windows Installer is busy with another installation (1618)",
+                                          "Windows Installer está ocupado con otra instalación (1618)")
+                    + (holders != "" ? " : " + holders : "")
+                    + Lang.T(" — l'agent l'arrête et réessaie à son prochain contact",
+                             " — the agent stops it and tries again at its next check-in",
+                             " — el agente la detiene y lo reintenta en su próximo contacto")
+                : result >= 0 ? Lang.T("msiexec a rendu ", "msiexec returned ", "msiexec devolvió ") + result
+                : Lang.T("msiexec n'a rien écrit", "msiexec wrote nothing", "msiexec no escribió nada");
             if (BlockedByAntivirus.IsMatch(detail))
                 reason += Lang.T(" — l'antivirus du poste bloque le fichier de l'agent (faux positif sur un exe non signé) : ajoutez une exception sur C:\\Program Files\\loco-client.",
                                  " — the machine's antivirus blocks the agent file (false positive on an unsigned exe): add an exclusion for C:\\Program Files\\loco-client.",
@@ -3348,14 +3504,28 @@ namespace Loco
                 if (marker.TryGetValue("at", out v)) double.TryParse(Convert.ToString(v), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out lastTry);
             }
             double now = (DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds;
+            // Dernier essai refusé parce que Windows Installer était occupé (1618) : il ne compte pas, et l'on n'attend
+            // pas une heure — le refus vient d'une autre installation, pas de notre MSI.
+            bool lastWasBusy = tries > 0 && LastAgentMsiResult() == 1618;
+            if (lastWasBusy) tries--;
             if (tries >= SelfUpdateTriesMax) return false;
-            if (tries > 0 && now - lastTry < SelfUpdateRetryMinutes * 60)
+            if (lastTry > 0 && now - lastTry < (lastWasBusy ? SelfUpdateBusyMinutes : SelfUpdateRetryMinutes) * 60
+                && (tries > 0 || lastWasBusy))
                 return false;          // un essai vient d'avoir lieu : on ne réinstalle pas en boucle toutes les minutes
             string path = Path.Combine(Root, "loco-client-" + wanted + ".msi");
             try
             {
-                // Windows Installer occupé : msiexec refuserait (1618). On repasse au contact suivant.
-                if (MsiLockHeld()) { Log(Lang.T("mise à jour de l'agent reportée : Windows Installer est occupé", "agent update postponed: Windows Installer is busy", "actualización del agente aplazada: Windows Installer está ocupado")); return false; }
+                // Windows Installer occupé (verrou pris, ou installation restée ouverte dans le service) : msiexec
+                // refuserait en 1618. Ce qui l'occupe est arrêté tout de suite, et la mise à jour part.
+                var released = new List<string>();
+                bool free = ReleaseInstaller(released);
+                foreach (string line in released) Log(line.Trim());
+                if (!free)
+                {
+                    Log(Lang.T("mise à jour de l'agent reportée : Windows Installer reste occupé", "agent update postponed: Windows Installer is still busy",
+                               "actualización del agente aplazada: Windows Installer sigue ocupado"));
+                    return false;
+                }
                 Download(Str(conf, "server") + "/agent/files/loco-client.msi", path);
                 if (Sha256File(path) != sha) { File.Delete(path); throw new Exception(Lang.T("empreinte du MSI incorrecte", "incorrect MSI fingerprint", "huella del MSI incorrecta")); }
                 Log(Lang.T("mise à jour de l'agent : ", "agent update: ", "actualización del agente: ") + Version + " -> " + wanted);
@@ -3373,6 +3543,14 @@ namespace Loco
         static void Restart(string reason)
         {
             Detached("shutdown.exe", "/r /t 60 /c \"loco : " + reason + "\"");
+        }
+
+        // « Redémarrer » demandé depuis loco : tout de suite. /f ferme les applications sans attendre (c'est déjà ce que
+        // faisait le délai d'une minute, qui l'impose) : sans lui, une application ouverte pourrait bloquer le
+        // redémarrage. Le résultat de l'action est rendu au serveur avant.
+        static void RestartNow(string reason)
+        {
+            Detached("shutdown.exe", "/r /f /t 0 /d p:4:1 /c \"loco : " + reason + "\"");
         }
 
         public static bool RunOnce(WaitHandle stopping)
@@ -3630,9 +3808,9 @@ namespace Loco
                     }
                     else if (action == "reboot")
                     {
-                        Report(conf, id, "success", Lang.T("Redémarrage dans une minute.", "Rebooting in one minute.", "Reinicio en un minuto."), 0, null);
+                        Report(conf, id, "success", Lang.T("Redémarrage du poste.", "Rebooting the machine.", "Reiniciando el equipo."), 0, null);
                         SaveState(lastScan, scanHours, true);
-                        Restart(Lang.T("redémarrage demandé", "reboot requested", "reinicio solicitado"));
+                        RestartNow(Lang.T("redémarrage demandé", "reboot requested", "reinicio solicitado"));
                         return true;
                     }
                     else if (action == "uninstall")

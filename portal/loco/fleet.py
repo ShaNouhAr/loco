@@ -971,7 +971,8 @@ def agent_update_waits(dev):
 
 # Où regarder sur le poste quand son agent ne se met pas à jour.
 AGENT_UPDATE_HINTS = {
-    "windows": "Sur le poste : journal de l'agent et update.log dans %ProgramData%\\loco-client.",
+    "windows": "Sur le poste : journal de l'agent et update.log dans %ProgramData%\\loco-client. Une installation restée "
+               "ouverte dans Windows Installer (1618) bloque tout : script intégré « Libérer Windows Installer » ou redémarrage du poste.",
     "android": "L'application attend peut-être une confirmation sur l'appareil pour s'installer, ou la fonctionnalité « Appareils Android » est coupée.",
 }
 
@@ -1043,7 +1044,17 @@ def reboot_held(dev, boot=0):
     ago = _ago(stamp) if stamp else None
     if ago is None or not datetime.timedelta(0) <= ago < datetime.timedelta(seconds=REBOOT_HOLD):
         return False
-    return not (boot and before.isdigit() and int(before) and abs(boot - int(before)) > 30)
+    if not boot:
+        return True
+    if before.isdigit() and int(before):
+        return abs(boot - int(before)) <= 30            # même démarrage qu'à l'annonce : pas encore redémarré
+    # Démarrage d'avant inconnu (agent qui ne le donnait pas encore) : redémarré si le poste a démarré après l'annonce
+    # (une minute de marge pour l'écart d'horloge entre le poste et le serveur).
+    try:
+        announced = time.mktime(time.strptime(stamp, "%Y-%m-%d %H:%M:%S"))
+    except ValueError:
+        return True
+    return boot < announced - 60
 
 
 def deliverable(conn, dev, boot=0):
@@ -1614,7 +1625,8 @@ def agent_result():
         _store_inventory(dev, data["inventory"])
     if state == "success" and (cmd["action"] in ("reboot", "os-upgrade") or cmd["action"] == "update" and json.loads(cmd["params"] or "{}").get("reboot")
                                and isinstance(data.get("inventory"), dict) and data["inventory"].get("reboot_required")):
-        # L'agent redémarre le poste dans une minute (même condition que la sienne) : ses autres actions l'attendent.
+        # L'agent redémarre le poste (tout de suite pour « Redémarrer », une minute après une mise à jour) : ses autres
+        # actions attendent son retour, constaté dès qu'il annonce un autre instant de démarrage.
         conn.execute("UPDATE devices SET reboot_pending=? WHERE id=?", (f"{_now()}|{dev['boot']}", dev["id"]))
     if cmd["action"] == "uninstall" and state == "success":
         conn.execute("UPDATE devices SET state='removed', token_hash='' WHERE id=?", (dev["id"],))

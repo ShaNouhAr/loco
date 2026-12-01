@@ -75,6 +75,35 @@ class TestNothingAfterAReboot(DeliveryTest):
         self.assertEqual(device(self.agent.uid)["reboot_pending"], "")
         self.assertEqual(device(self.agent.uid)["boot"], 1794300150)
 
+    def test_the_device_says_it_is_back_and_restarting_ends_at_once(self):
+        """Demande de l'utilisateur : « dès que le PC a redémarré il dit à loco ça y est c'est fini ». L'agent Windows
+        n'annonçait pas son démarrage : « Redémarrage en cours » durait tout le délai de garde (5 min)."""
+        reboot = self.queue("reboot")
+        self.checkin()
+        self.agent.result(reboot, "success", "Redémarrage du poste.")
+        with fleet.app.test_request_context():
+            self.assertTrue(fleet.in_progress(device(self.agent.uid), [])["rebooting"])
+        self.checkin(boot=1794300040)                                   # premier contact après le redémarrage
+        dev = device(self.agent.uid)
+        self.assertEqual(dev["reboot_pending"], "")
+        with fleet.app.test_request_context():
+            self.assertFalse(fleet.in_progress(dev, [])["rebooting"])
+
+    def test_an_unknown_previous_boot_is_judged_against_the_announcement(self):
+        """Démarrage d'avant inconnu (agent qui ne l'annonçait pas) : redémarré si le poste a démarré après l'annonce."""
+        reboot = self.queue("reboot")
+        self.checkin()
+        with transaction() as conn:
+            conn.execute("UPDATE devices SET boot=0 WHERE id=?", (self.dev,))
+        self.agent.result(reboot, "success", "Redémarrage du poste.")
+        self.assertTrue(device(self.agent.uid)["reboot_pending"].endswith("|0"))
+        announced = int(datetime.datetime.strptime(device(self.agent.uid)["reboot_pending"].partition("|")[0],
+                                                   "%Y-%m-%d %H:%M:%S").timestamp())
+        self.checkin(boot=announced - 600)                              # démarré bien avant l'annonce : pas encore
+        self.assertNotEqual(device(self.agent.uid)["reboot_pending"], "")
+        self.checkin(boot=announced + 20)                               # démarré après : c'est fait
+        self.assertEqual(device(self.agent.uid)["reboot_pending"], "")
+
     def test_an_update_that_may_reboot_ends_the_batch_too(self):
         update, script = self.queue("update", reboot=True), self.queue("scan")
         self.assertEqual([c["id"] for c in self.checkin()["commands"]], [update])

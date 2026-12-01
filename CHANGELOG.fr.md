@@ -2,6 +2,16 @@
 
 # Journal des versions
 
+## 2.214.1 — 2026-12-01
+
+- **Corrigé : un agent Windows pouvait rester sur une ancienne version pour de bon.** Quand loco arrêtait un installeur qui ne finissait pas (un installeur qui attend une fenêtre que personne ne voit, Epic Online Services par exemple), l'installation restait ouverte *dans* Windows Installer. Dès lors toute installation MSI du poste échouait en « une autre installation est en cours » (1618) — mise à jour de l'agent comprise — alors que Windows Installer paraissait libre ; l'agent comptait chaque refus comme un essai raté, attendait une heure, et abandonnait au troisième. Vu sur un vrai poste : bloqué 19 heures.
+  - loco referme désormais tout de suite ce qu'un installeur arrêté a laissé ouvert dans Windows Installer.
+  - **Ce qui occupe Windows Installer quand loco doit installer est arrêté sur-le-champ**, sans attente — Windows annule proprement l'installation arrêtée. Seule la mise à jour de loco lui-même est laissée finir. Si Windows Installer ne lâche toujours pas, son service est arrêté (il redémarre à la demande).
+  - Un refus parce que Windows Installer est occupé ne compte plus comme un échec de la mise à jour de l'agent, et l'agent réessaie dans les dix minutes au lieu d'une heure. La fiche du poste donne la vraie raison au lieu de « msiexec n'a rien écrit ».
+- **Le redémarrage est immédiat, et loco sait tout de suite quand il est fini.** *Redémarrer* redémarre le poste tout de suite au lieu d'une minute plus tard (Windows et Linux) ; les applications ouvertes sont fermées, comme le faisait déjà le délai d'une minute. Dès que le poste est revenu, son agent le dit : *Redémarrage en cours* ne reste plus affiché cinq minutes (les agents Windows n'annonçaient pas leur instant de démarrage).
+- **Nouveau script intégré, *Libérer Windows Installer*** : arrête ce qui occupe Windows Installer, pour les postes déjà bloqués dont l'agent ne peut pas installer le correctif. L'agent réessaie ensuite sa mise à jour à son prochain contact.
+- **Un logiciel dont l'installeur exige quelqu'un devant l'écran reste de côté d'une version de l'agent à l'autre.** Il était relancé à chaque nouvelle version de l'agent — et rebloquait Windows Installer.
+
 ## 2.214.0 — 2026-12-01
 
 - **Un logiciel dont l'installeur a changé de technologie se met vraiment à jour.** winget refuse de passer par-dessus (« la technologie d'installation est différente », 0x8A15008E — Audacity, entre autres) : loco télécharge désormais le nouvel installeur, désinstalle l'ancienne version et pose la nouvelle. L'installeur est récupéré *avant* toute désinstallation, pour qu'un poste ne perde jamais un logiciel qu'on ne saurait pas reposer ; et si le poste s'arrête au milieu, l'installation est reprise à la mise à jour suivante.

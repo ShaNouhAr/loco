@@ -2817,9 +2817,10 @@ def _run_commands(conf, answer, state):
             code, out = relay_wake(cmd.get("wake"))
             report(conf, cmd["id"], "success" if code == 0 else "failed", out, code)
         elif action == "reboot":
-            report(conf, cmd["id"], "success", t("Redémarrage dans une minute.", "Rebooting in one minute.", "Reinicio en un minuto."), 0)
+            # Tout de suite (« now ») : le résultat est déjà rendu au serveur.
+            report(conf, cmd["id"], "success", t("Redémarrage du poste.", "Rebooting the machine.", "Reiniciando el equipo."), 0)
             save(STATE, state)
-            subprocess.run(["shutdown", "-r", "+1", t("loco : redémarrage demandé", "loco: reboot requested", "loco: reinicio solicitado")], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            subprocess.run(["shutdown", "-r", "now", t("loco : redémarrage demandé", "loco: reboot requested", "loco: reinicio solicitado")], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             return True
         elif action == "uninstall":
             report(conf, cmd["id"], "success", t("Agent retiré du poste.", "Agent removed from the machine.", "Agente retirado del equipo."), 0)

@@ -247,6 +247,15 @@ class TestBuiltinScripts(unittest.TestCase):
         self.assertIn("sfc.exe", repair)
         clean = next(c for n, c in content.items() if "temporaires" in n)
         self.assertIn("Clear-RecycleBin", clean)
+        # Postes dont Windows Installer est resté pris : un agent ancien ne peut pas installer le correctif (1618),
+        # le script le débloque sans mise à jour. Même règle que l'agent : ce qui l'occupe est arrêté tout de suite,
+        # jamais la mise à jour de loco ; en dernier recours, le service Windows Installer est arrêté.
+        unblock = next(c for n, c in content.items() if "Windows Installer" in n)
+        self.assertIn("taskkill.exe /PID $p.ProcessId /T /F", unblock)
+        self.assertIn("-notmatch 'loco-client'", unblock)
+        self.assertIn("Stop-Service msiserver -Force", unblock)
+        self.assertIn("agent-update.json", unblock)                       # l'agent réessaie au contact suivant
+        self.assertNotRegex(unblock, "[éèêàçù]")                          # sorties lisibles quelle que soit la page de code
 
     def test_deletion_is_not_undone(self):
         self.builtin.seed(self.conn, "2026-01-01 00:00:00")

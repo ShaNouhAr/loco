@@ -471,7 +471,7 @@ class TestActions(FleetTest):
         page = self.admin.c.get("/fleet").get_data(as_text=True)
         self.assertEqual(actions(page, device(both.uid)["id"]), ["update", "reboot"])
         self.assertEqual(actions(page, device(restart_only.uid)["id"]), ["reboot"])
-        self.assertIn("Le poste redémarre une minute après le prochain contact", page)       # confirmation
+        self.assertIn("Le poste redémarre tout de suite, dès qu'il reçoit l'ordre", page)   # confirmation
 
     def test_restart_from_the_list_stays_on_the_list_and_shows_in_progress(self):
         a = Agent(LINUX, "192.168.43.63")

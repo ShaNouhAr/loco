@@ -198,6 +198,15 @@ de retirer l'ancienne : un poste éteint brutalement en pleine mise à jour gard
 nouveau) et la reprend plus tard. Seul l'installeur de la version en marche reste en cache
 (`C:\ProgramData\loco-client`), et le journal de la mise à jour (`update.log`) y est écrit ligne à ligne.
 
+Un installeur arrêté par loco peut laisser son installation ouverte *dans* Windows Installer (une action
+personnalisée qui attend encore) : toute installation MSI du poste est alors refusée en 1618, mise à jour de
+l'agent comprise, bien que le verrou paraisse libre. loco referme tout de suite ce qu'il laisse derrière lui, et ce
+qui occupe Windows Installer quand loco doit installer est arrêté sur-le-champ (Windows l'annule proprement) ;
+seule la mise à jour de loco lui-même est laissée finir, et le service Windows Installer est arrêté en dernier
+recours. Un tel refus ne compte pas comme un échec de la mise à jour de l'agent (repris dans les dix minutes). Pour
+un poste déjà bloqué avec un agent plus ancien, le script intégré *Libérer Windows Installer* (Scripts) fait de
+même, sinon redémarrez le poste.
+
 ![Fiche d'un poste : supervision en direct et sur 24 heures](../media/poste.webp)
 
 ![Mises à jour du parc, suivies en direct](../media/mises-a-jour-fixe.webp)
