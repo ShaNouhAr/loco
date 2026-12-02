@@ -41,6 +41,16 @@ el agente ajusta el proxy WinHTTP de los equipos Windows gestionados hacia loco 
 de estar accesible). Ambos guardan en caché los mismos archivos inmutables y retransmiten el HTTPS sin descifrarlo. También se propone
 el comando manual `netsh winhttp set proxy` (páginas *Windows Update* e *Inscripción*).
 
+En Windows 11, Windows Update busca sus servicios (`tas02.sls.update.microsoft.com`) por el proxy
+*automático* de Windows e ignora el proxy WinHTTP: detrás de un cortafuegos que corta Windows Update en directo, toda
+búsqueda fallaba con 0x80072EFE. El agente pone por tanto también, a nivel del equipo, una configuración automática
+(PAC) servida por loco en HTTP (`/agent/wu.pac`, requiere el *acceso HTTP de los equipos*): solo los dominios de Windows
+Update pasan por loco, con vuelta al directo si el proxy no responde; todo lo demás, navegación incluida, sale en
+directo. El agente no lo toca cuando el proxy del equipo ya está configurado por otro (directiva de grupo) o cuando una
+cuenta tiene su propio proxy, y lo indica en el informe de Windows Update. **Portátiles**: en cuanto falla un contacto
+y el proxy de loco no responde (otra red), el agente retira el proxy y el PAC — Windows Update sale en directo hacia
+Microsoft — y los vuelve a poner en el primer contacto en la red de loco; un cambio de red provoca un contacto enseguida.
+
 El proxy es global para el equipo: todos los servicios y programas WinHTTP pasan por loco, no solo Windows
 Update. *Lo que retransmite el proxy*, en la página *Windows Update*, decide lo que acepta:
 

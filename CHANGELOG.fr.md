@@ -2,6 +2,11 @@
 
 # Journal des versions
 
+## 2.217.2 — 2026-12-02
+
+- **Windows 11 : Windows Update passe de nouveau par loco.** Vu sur le réseau d'un collègue (Windows 11 25H2) : Windows Update cherche désormais ses services (`tas02.sls.update.microsoft.com`) par le proxy *automatique* de Windows et ignore le proxy WinHTTP que loco pose ; derrière un pare-feu qui coupe Windows Update en direct, toute recherche échouait en 0x80072EFE, et le diagnostic de loco, passé, lui, par le proxy, disait le chemin bon. L'agent pose maintenant aussi une configuration automatique (PAC) servie par loco : seuls les domaines de Windows Update passent par loco, avec repli direct si le proxy ne répond pas ; tout le reste, navigation des utilisateurs comprise, part en direct. Elle demande l'accès HTTP des postes ; loco n'y touche pas si le proxy de la machine est déjà réglé par une stratégie ou si un compte a son propre proxy, et le rapport de Windows Update le dit.
+- **Portables : Windows Update chez Microsoft dès qu'ils quittent le réseau.** Au premier contact manqué, si le proxy de loco ne répond pas, l'agent retire le proxy et la configuration automatique au lieu d'attendre trois contacts (environ 6 minutes) ; il les repose au premier contact sur le réseau de loco. Un changement de réseau déclenche un contact tout de suite.
+
 ## 2.217.1 — 2026-12-02
 
 - **Windows : un téléchargement qui échoue ne ferme plus le logiciel ouvert.** Vu sur le réseau d'un collègue : le téléchargement de Surfshark échouait, et loco fermait quand même le logiciel pour réessayer — son VPN, coupé à chaque mise à jour pour un fichier que le réseau bloquait de toute façon. Quand c'est le téléchargement qui échoue, l'installeur n'a jamais tourné : ni le nouvel essai « pour tout le monde » ni la fermeture du logiciel n'ont lieu.

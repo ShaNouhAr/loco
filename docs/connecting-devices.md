@@ -41,6 +41,16 @@ the agent sets the WinHTTP proxy of the managed Windows devices to loco (per dev
 unreachable). Both cache the same immutable files and relay HTTPS without decrypting it. The
 manual `netsh winhttp set proxy` command is also offered (*Windows Update* and *Enrollment* pages).
 
+On Windows 11, Windows Update looks up its services (`tas02.sls.update.microsoft.com`) through Windows'
+*automatic* proxy and ignores the WinHTTP proxy: behind a firewall that blocks Windows Update when it goes direct,
+every search failed with 0x80072EFE. The agent therefore also sets, at machine level, an automatic configuration (PAC)
+served by loco over HTTP (`/agent/wu.pac`, needs *HTTP access for machines*): only the Windows Update domains go to
+loco, with a direct fallback if the proxy does not answer; everything else, browsing included, goes direct. The agent
+leaves it alone when the machine's proxy is already set by someone else (group policy) or when an account has its own
+proxy, and says so in the Windows Update report. **Laptops**: as soon as a check-in fails and loco's proxy does not
+answer (another network), the agent removes the proxy and the PAC — Windows Update goes direct to Microsoft — and
+sets them back at the first check-in on loco's network; a network change triggers a check-in at once.
+
 The proxy is global for the device: every WinHTTP service and program goes through loco, not just Windows
 Update. *What the proxy relays*, on the *Windows Update* page, decides what it accepts:
 

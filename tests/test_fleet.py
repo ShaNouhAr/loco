@@ -1185,6 +1185,9 @@ class TestTrustBundle(FleetTest):
 class TestWuProxy(FleetTest):
     def setUp(self):
         super().setUp()
+        from loco import features
+        with transaction() as conn:                 # un test qui coupe la fonctionnalité ne déteint pas sur les suivants
+            conn.execute("DELETE FROM settings WHERE key=?", (features.SETTING,))
         patcher = mock.patch.object(config, "WU_PROXY", True)               # serveur Linux avec Squid installé
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -1234,6 +1237,42 @@ class TestWuProxy(FleetTest):
             self.assertIn("Non disponible sur ce serveur", wu)
             self.assertNotIn("netsh winhttp set proxy", wu)
             self.assertNotIn("netsh winhttp set proxy", self.admin.c.get("/enrollment").get_data(as_text=True))
+
+    def test_the_directive_points_windows_11_to_a_pac_served_over_http(self):
+        """Windows 11 (moteur de Windows Update 1511) cherche ses services (SLS) par le proxy automatique et ignore le
+        proxy WinHTTP : l'agent pose un PAC, téléchargé en HTTP (WinHTTP ne prend un PAC HTTPS que si le certificat
+        est reconnu). Sans accès HTTP des postes, pas de PAC annoncé (l'agent le dit dans son rapport)."""
+        with mock.patch.object(config, "HTTP_URL", "http://repo.test:8088"):
+            self.assertEqual(self.win.checkin().get_json()["wu_proxy"]["pac"], "http://repo.test:8088/agent/wu.pac")
+        with mock.patch.object(config, "HTTP_URL", ""):
+            self.assertNotIn("pac", self.win.checkin().get_json()["wu_proxy"])
+
+    def test_the_pac_sends_only_windows_update_to_loco_with_a_direct_fallback(self):
+        """Ce PAC vaut pour tous les comptes du poste (réglage de la machine) : seul Windows Update passe par loco, avec
+        repli direct si le proxy ne répond pas ; la navigation reste en direct. Public : Windows le lit sans session."""
+        anonymous = fixture.loco.app.test_client()
+        response = anonymous.get("/agent/wu.pac")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.mimetype, "application/x-ns-proxy-autoconfig")
+        self.assertEqual(response.headers["Cache-Control"], "no-cache")
+        pac = response.get_data(as_text=True)
+        self.assertIn(f'return "PROXY {config.HOST}:{int(config.WU_PROXY_PORT)}; DIRECT";', pac)
+        self.assertTrue(pac.rstrip().endswith('return "DIRECT";\n}'))
+        domains = json.loads(re.search(r"var wu = (\[.*\]);", pac).group(1))
+        self.assertIn("update.microsoft.com", domains)              # tas02.sls.update.microsoft.com, fe2cr…
+        self.assertIn("windowsupdate.com", domains)
+        self.assertIn('dnsDomainIs(host, "." + wu[i])', pac)          # sous-domaines seulement, pas « evilupdate… »
+        # Proxy coupé (mode « Aucun proxy ») : un PAC encore en place sur un poste renvoie tout en direct.
+        with transaction() as conn:
+            conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('wu_proxy_mode', 'off')")
+        self.addCleanup(self.forget_proxy_mode)
+        pac = anonymous.get("/agent/wu.pac").get_data(as_text=True)
+        self.assertNotIn("PROXY", pac)
+        self.assertIn('return "DIRECT";', pac)
+
+    def test_the_pac_is_served_on_the_http_port(self):
+        conf = (ROOT / "conf" / "nginx-portal-http.conf").read_text()
+        self.assertIn(r"agent/(linux\.sh|windows\.ps1|wu\.pac|", conf)
 
     def test_squid_never_relays_to_the_server_itself(self):
         conf = (ROOT / "conf" / "squid-wu.conf").read_text()

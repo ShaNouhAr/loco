@@ -149,8 +149,14 @@ def wu_proxy_directive():
         return False
     # « mode » : ce que le proxy relaie (« all » ou « wu »). L'agent en tire ses messages : un téléchargement qui
     # échoue n'est la faute du proxy que s'il ne relaie que Windows Update.
-    return {"host": config.HOST, "port": int(config.WU_PROXY_PORT), "bypass": config.HOST + ";" + _PROXY_BYPASS,
-            "mode": mode}
+    directive = {"host": config.HOST, "port": int(config.WU_PROXY_PORT), "bypass": config.HOST + ";" + _PROXY_BYPASS,
+                 "mode": mode}
+    # « pac » : configuration automatique du proxy, servie en HTTP (WinHTTP ne télécharge un PAC en HTTPS que si le
+    # certificat est reconnu). Windows 11 (moteur de Windows Update 1511) cherche ses services (SLS) par le proxy
+    # automatique et ignore le proxy WinHTTP : sans ce PAC, il sort en direct (voir agent_wu_pac).
+    if config.HTTP_URL:
+        directive["pac"] = config.HTTP_URL + "/agent/wu.pac"
+    return directive
 
 
 def red_threshold():
@@ -2089,6 +2095,31 @@ def agent_deb():
 def agent_rpm():
     """Paquet Rocky Linux / AlmaLinux / RHEL de l'agent ; avec depots=1, configure aussi DNF."""
     return _agent_package("rpm")
+
+
+@app.route("/agent/wu.pac")
+def agent_wu_pac():
+    """Configuration automatique du proxy (PAC) que l'agent pose sur les postes Windows 11 pour Windows Update.
+
+    Vu chez un collègue (Windows 11 25H2, moteur 1511) : Windows Update cherche ses services (tas02.sls…) par le proxy
+    automatique de Windows et ignore le proxy WinHTTP ; derrière un pare-feu qui coupe Windows Update en direct, la
+    recherche échouait en 0x80072EFE. Ce PAC n'envoie au proxy de loco QUE les domaines de Windows Update, avec repli
+    direct (« PROXY …; DIRECT ») ; tout le reste — la navigation des utilisateurs comprise — part en direct. Hors du
+    réseau de loco, le PAC est injoignable et Windows sort en direct : un portable en déplacement se met à jour chez
+    Microsoft. Public comme les scripts d'amorçage : il ne contient que l'adresse du proxy et des domaines publics."""
+    from . import wupdate
+    directive = wu_proxy_directive()
+    lines = ["// loco : proxy de Windows Update (le reste en direct).", "function FindProxyForURL(url, host) {"]
+    if directive:
+        route = f"PROXY {directive['host']}:{directive['port']}; DIRECT"
+        lines += [f"  var wu = {json.dumps(wupdate.proxy_domains())};",
+                  "  host = host.toLowerCase();",
+                  "  for (var i = 0; i < wu.length; i++)",
+                  f"    if (host == wu[i] || dnsDomainIs(host, \".\" + wu[i])) return {json.dumps(route)};"]
+    lines += ['  return "DIRECT";', "}", ""]
+    response = Response("\n".join(lines), mimetype="application/x-ns-proxy-autoconfig")
+    response.headers["Cache-Control"] = "no-cache"
+    return response
 
 
 @app.route("/agent/windows.ps1")

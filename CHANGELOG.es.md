@@ -2,6 +2,11 @@
 
 # Registro de cambios
 
+## 2.217.2 — 2026-12-02
+
+- **Windows 11: Windows Update vuelve a pasar por loco.** Visto en la red de un colega (Windows 11 25H2): Windows Update busca ahora sus servicios (`tas02.sls.update.microsoft.com`) por el proxy *automático* de Windows e ignora el proxy WinHTTP que pone loco; detrás de un cortafuegos que corta Windows Update en directo, toda búsqueda fallaba con 0x80072EFE, y el diagnóstico de loco, que sí pasaba por el proxy, daba el camino por bueno. El agente pone ahora también una configuración automática (PAC) servida por loco: solo los dominios de Windows Update pasan por loco, con vuelta al directo si el proxy no responde; todo lo demás, navegación de los usuarios incluida, sale en directo. Requiere el acceso HTTP de los equipos; loco no la toca si el proxy del equipo ya está configurado por una directiva o si una cuenta tiene su propio proxy, y el informe de Windows Update lo indica.
+- **Portátiles: Windows Update desde Microsoft en cuanto salen de la red.** En el primer contacto fallido, si el proxy de loco no responde, el agente retira el proxy y la configuración automática en lugar de esperar tres contactos (unos 6 minutos); los vuelve a poner en el primer contacto en la red de loco. Un cambio de red provoca un contacto enseguida.
+
 ## 2.217.1 — 2026-12-02
 
 - **Windows: una descarga fallida ya no cierra el programa abierto.** Visto en la red de un colega: la descarga de Surfshark fallaba, y loco cerraba igualmente el programa para reintentar — su VPN, cortada en cada actualización por un archivo que la red bloqueaba de todos modos. Cuando lo que falla es la descarga, el instalador nunca se ejecutó: ya no hay ni reintento «para todos» ni cierre del programa.

@@ -517,7 +517,33 @@ class TestWindowsAgentSource(unittest.TestCase):
     def test_the_winhttp_proxy_is_read_from_the_registry_at_each_contact(self):
         """netsh lancé à chaque contact remplissait le journal Système de Windows 11 (Configuration-Change-Monitor)."""
         self.assertNotIn('RunCapture("netsh", "winhttp show proxy"', self.src)
-        self.assertIn("if (marker == desired && string.Equals(WinHttpProxy(), target, StringComparison.OrdinalIgnoreCase)) return;", self.src)
+        self.assertIn("if (!(marker == desired && string.Equals(WinHttpProxy(), target, StringComparison.OrdinalIgnoreCase)))", self.src)
+
+    def test_windows_update_follows_loco_through_the_machine_pac(self):
+        """Vu chez un collègue (Windows 11 25H2) : Windows Update cherchait ses services (SLS) en direct, sans le proxy
+        WinHTTP, et le pare-feu le coupait (0x80072EFE). Seul le réglage « machine » du proxy automatique est lu par ce
+        chemin (celui du compte SYSTEM ne suffit pas : essayé) ; l'agent y pose le PAC de loco."""
+        self.assertIn('ApplyWuPac(Str(d, "pac"));', self.src)
+        self.assertIn('"winhttp set advproxy setting-scope=machine settings-file=', self.src)
+        self.assertIn('new Regex(@"^http://[A-Za-z0-9.\\-\\[\\]:]{1,255}/agent/wu\\.pac$")', self.src)   # rien d'autre dans le JSON
+        self.assertIn("if (mine == url && MachinePac() == url && machineWide) { wuPacNote = \"\"; return; }", self.src)   # lu dans le registre
+        # Réglage déjà posé par quelqu'un d'autre, ou compte avec son propre proxy : loco n'y touche pas, et le dit.
+        self.assertIn('if (mine == "" && (MachineValue(InetConnections, "DefaultConnectionSettings") != null || policy != null))', self.src)
+        self.assertIn("string owner = UserWithOwnProxy();", self.src)
+        self.assertIn("string pac = wuPacNote;", self.src)
+        # Retrait : seulement ce que loco a posé (marqueur), et avec le proxy WinHTTP.
+        self.assertIn("if (!File.Exists(WuPacMarker)) return;", self.src)
+        self.assertIn('k.DeleteValue("ProxySettingsPerUser", false);', self.src)
+        clear = self.src.index("static void ClearWuProxy(string reason)")
+        self.assertIn("ClearWuPac(reason);", self.src[clear:clear + 200])
+
+    def test_a_laptop_away_from_loco_updates_from_microsoft_at_once(self):
+        """Poste en déplacement : dès le premier contact manqué, si le proxy de loco ne répond pas, proxy et PAC sont
+        retirés et Windows Update repart en direct (vérifié en labo : retrait au premier contact, recherche directe OK,
+        tout reposé au retour). Un changement de réseau provoque un contact tout de suite."""
+        self.assertIn("else if (unreachable == 1 && !WuProxyReachable())", self.src)
+        self.assertIn("return connect.Wait(3000) && client.Connected;", self.src)
+        self.assertIn("NetworkChange.NetworkAddressChanged += (sender, e) => RemoteControl.Checkin.Set();", self.src)
 
     def test_hopeless_winget_codes_are_not_retried_for_ever(self):
         self.assertIn("if (result == 0x8A15008E)", self.src)                  # technologie d'installation différente

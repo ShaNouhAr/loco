@@ -63,6 +63,8 @@ PUBLIC_ENDPOINTS = {"linux_setup", "linux_proxmox", "linux_repository_source", "
                     # Agent des postes (loco-client) : authentifié par sa clé d'inscription puis son jeton.
                     "agent_enroll", "agent_checkin", "agent_result", "agent_linux_installer", "agent_windows_installer",
                     "agent_file", "agent_deb", "agent_rpm", "remote_agent", "agent_ca", "agent_android_apk", "agent_adb_pair", "agent_wazuh_package",
+                    # Proxy automatique (PAC) de Windows Update : lu par Windows lui-même, sans session ni jeton.
+                    "agent_wu_pac",
                     # Logo et fond de l'entreprise : affichés aussi sur la page de connexion (avant authentification).
                     "appearance_logo", "appearance_company",
                     # PWA : manifeste, service worker et page hors-ligne (publics, sans session ni CSRF).

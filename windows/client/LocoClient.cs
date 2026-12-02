@@ -98,6 +98,9 @@ namespace Loco
             // Premier contact peu après le démarrage (réseau prêt), puis à l'intervalle donné par le serveur — ou tout
             // de suite si le canal distant signale une action en attente (réveil). 0 = arrêt du service → sortir.
             int delay = 3000;
+            // Changement de réseau (portable qui part ou revient) : contact tout de suite, pour retirer ou reposer le
+            // proxy de Windows Update sans attendre l'intervalle.
+            try { NetworkChange.NetworkAddressChanged += (sender, e) => RemoteControl.Checkin.Set(); } catch (Exception) { }
             var waits = new WaitHandle[] { stopping, RemoteControl.Checkin };
             var started = DateTime.UtcNow;
             bool reached = false;
@@ -1358,6 +1361,8 @@ namespace Loco
         // à vérifier (le proxy est nommé quand c'est loco qui l'a posé).
         static string LinkHint()
         {
+            string pac = wuPacNote;
+            if (pac != "") return " — " + pac + ".";
             string found = WuDiagnose();
             if (found != "") return " — " + found;
             if (File.Exists(WuProxyMarker))
@@ -3840,15 +3845,186 @@ namespace Loco
                 string output;
                 // Lu dans le registre, pas par « netsh winhttp show proxy » : lancé à chaque contact, netsh remplissait le
                 // journal Système de Windows 11 (« Configuration-Change-Monitor », un événement toutes les 30 s).
-                if (marker == desired && string.Equals(WinHttpProxy(), target, StringComparison.OrdinalIgnoreCase)) return;   // déjà en place
-                if (RunCapture("netsh", "winhttp set proxy proxy-server=\"" + target + "\" bypass-list=\"" + bypass + "\"", 20, out output) == 0)
+                if (!(marker == desired && string.Equals(WinHttpProxy(), target, StringComparison.OrdinalIgnoreCase)))   // sinon déjà en place
                 {
-                    try { File.WriteAllText(WuProxyMarker, desired); } catch (Exception) { }
-                    Log(Lang.T("proxy WinHTTP dirigé vers ", "WinHTTP proxy pointed at ", "proxy WinHTTP dirigido a ") + target + Lang.T(" (cache Windows Update)", " (Windows Update cache)", " (caché de Windows Update)"));
+                    if (RunCapture("netsh", "winhttp set proxy proxy-server=\"" + target + "\" bypass-list=\"" + bypass + "\"", 20, out output) == 0)
+                    {
+                        try { File.WriteAllText(WuProxyMarker, desired); } catch (Exception) { }
+                        Log(Lang.T("proxy WinHTTP dirigé vers ", "WinHTTP proxy pointed at ", "proxy WinHTTP dirigido a ") + target + Lang.T(" (cache Windows Update)", " (Windows Update cache)", " (caché de Windows Update)"));
+                    }
+                    else Log(Lang.T("proxy WinHTTP : échec du réglage (", "WinHTTP proxy: failed to set (", "proxy WinHTTP: fallo al configurar (") + output.Replace("\n", " ").Trim() + ")");
                 }
-                else Log(Lang.T("proxy WinHTTP : échec du réglage (", "WinHTTP proxy: failed to set (", "proxy WinHTTP: fallo al configurar (") + output.Replace("\n", " ").Trim() + ")");
+                ApplyWuPac(Str(d, "pac"));
             }
             else ClearWuProxy(Lang.T("cache Windows Update par proxy désactivé", "Windows Update proxy cache disabled", "caché de Windows Update por proxy desactivada"));
+        }
+
+        // ---- Proxy automatique (PAC) de Windows Update
+        // Vu en vrai (Windows 11 25H2, moteur de Windows Update 1511) : Windows Update cherche ses services (SLS,
+        // tas02.sls.update.microsoft.com) par le proxy AUTOMATIQUE de Windows et ignore le proxy WinHTTP de netsh ;
+        // derrière un pare-feu qui coupe Windows Update en direct, toute recherche échouait en 0x80072EFE (capture :
+        // connexions directes refusées, aucune vers le proxy). Ce chemin ne lit que le réglage « machine » (netsh winhttp
+        // set advproxy setting-scope=machine) — celui du compte SYSTEM ne suffit pas (essayé) —, et ce réglage vaut pour
+        // tous les comptes. loco y pose donc un PAC (servi par le serveur) qui n'envoie au proxy QUE Windows Update, avec
+        // repli direct, et laisse tout le reste — la navigation — en direct. Hors du réseau de loco le PAC est
+        // injoignable : Windows sort en direct, un portable en déplacement se met à jour chez Microsoft (vérifié).
+        static readonly string WuPacMarker = Path.Combine(Root, "wu-pac");
+        const string InetConnections = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings\Connections";
+        const string InetPolicy = @"SOFTWARE\Policies\Microsoft\Windows\CurrentVersion\Internet Settings";
+        static readonly Regex PacUrl = new Regex(@"^http://[A-Za-z0-9.\-\[\]:]{1,255}/agent/wu\.pac$");
+        static int advProxySupport = -1;           // « netsh winhttp set advproxy » (Windows 11) : -1 pas encore vu, 0 non, 1 oui
+        // Pourquoi le PAC n'est pas posé alors que Windows Update en aurait besoin : dit par le rapport d'échec.
+        static volatile string wuPacNote = "";
+
+        static bool AdvProxySupported()
+        {
+            if (advProxySupport < 0)
+            {
+                string output;
+                advProxySupport = RunCapture("netsh", "winhttp show advproxy", 20, out output) == 0 && output.Contains("{") ? 1 : 0;
+            }
+            return advProxySupport == 1;
+        }
+
+        // Réglage de la machine lu dans le registre (pas de netsh à chaque contact) : adresse du PAC, "" sinon.
+        static string MachinePac()
+        {
+            try
+            {
+                using (var k = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64).OpenSubKey(InetConnections))
+                {
+                    var bin = k == null ? null : k.GetValue("DefaultConnectionSettings") as byte[];
+                    if (bin == null || bin.Length < 24 || (BitConverter.ToInt32(bin, 8) & 4) == 0) return "";
+                    int at = 12;
+                    for (int field = 0; field < 3; field++)      // proxy, exceptions, puis adresse du PAC
+                    {
+                        if (at + 4 > bin.Length) return "";
+                        int n = BitConverter.ToInt32(bin, at);
+                        if (n < 0 || at + 4 + n > bin.Length) return "";
+                        if (field == 2) return Encoding.ASCII.GetString(bin, at + 4, n);
+                        at += 4 + n;
+                    }
+                }
+            }
+            catch (Exception) { }
+            return "";
+        }
+
+        static object MachineValue(string key, string name)
+        {
+            try
+            {
+                using (var k = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64).OpenSubKey(key))
+                    return k == null ? null : k.GetValue(name);
+            }
+            catch (Exception) { return null; }
+        }
+
+        // Un compte du poste a son propre proxy (manuel ou PAC) : le réglage de la machine l'écraserait.
+        static string UserWithOwnProxy()
+        {
+            try
+            {
+                foreach (string sid in Registry.Users.GetSubKeyNames())
+                {
+                    if (!Regex.IsMatch(sid, @"^S-1-5-21-[\d-]+$")) continue;
+                    using (var k = Registry.Users.OpenSubKey(sid + @"\Software\Microsoft\Windows\CurrentVersion\Internet Settings"))
+                    {
+                        if (k == null) continue;
+                        object on = k.GetValue("ProxyEnable"), pac = k.GetValue("AutoConfigURL");
+                        if ((on is int && (int)on == 1) || (pac is string && ((string)pac).Trim() != "")) return sid;
+                    }
+                }
+            }
+            catch (Exception) { }
+            return "";
+        }
+
+        static void ApplyWuPac(string url)
+        {
+            if (!PacUrl.IsMatch(url ?? "") || !AdvProxySupported())
+            {
+                // Serveur sans accès HTTP (le PAC ne serait pas téléchargé), ou Windows sans proxy automatique réglable.
+                wuPacNote = url == "" && AdvProxySupported()
+                    ? Lang.T("Windows 11 cherche les services de Windows Update (SLS) sans passer par le proxy WinHTTP, et le serveur loco n'a pas d'accès HTTP pour lui servir sa configuration automatique : activez l'accès HTTP des postes",
+                             "Windows 11 looks up the Windows Update services (SLS) without going through the WinHTTP proxy, and the loco server has no HTTP access to serve it its automatic configuration: turn on HTTP access for machines",
+                             "Windows 11 busca los servicios de Windows Update (SLS) sin pasar por el proxy WinHTTP, y el servidor loco no tiene acceso HTTP para servirle su configuración automática: active el acceso HTTP de los equipos")
+                    : "";
+                ClearWuPac(Lang.T("plus de configuration automatique à poser", "no automatic configuration to set any more", "ya no hay configuración automática que poner"));
+                return;
+            }
+            string mine = "";
+            try { if (File.Exists(WuPacMarker)) mine = File.ReadAllText(WuPacMarker).Trim(); } catch (Exception) { }
+            object policy = MachineValue(InetPolicy, "ProxySettingsPerUser");
+            bool machineWide = policy is int && (int)policy == 0;
+            if (mine == url && MachinePac() == url && machineWide) { wuPacNote = ""; return; }   // déjà en place
+            // Réglage de la machine posé par quelqu'un d'autre (stratégie de l'entreprise) : loco n'y touche pas.
+            if (mine == "" && (MachineValue(InetConnections, "DefaultConnectionSettings") != null || policy != null))
+            {
+                wuPacNote = Lang.T("Windows 11 cherche les services de Windows Update (SLS) par le proxy automatique de la machine, réglé ici par une autre configuration (stratégie de groupe ?) : loco n'y touche pas ; elle doit laisser passer Windows Update",
+                                   "Windows 11 looks up the Windows Update services (SLS) through the machine's automatic proxy, set here by another configuration (group policy?): loco leaves it alone; it must let Windows Update through",
+                                   "Windows 11 busca los servicios de Windows Update (SLS) por el proxy automático del equipo, configurado aquí por otra configuración (¿directiva de grupo?): loco no lo toca; debe dejar pasar Windows Update");
+                return;
+            }
+            string owner = UserWithOwnProxy();
+            if (owner != "")
+            {
+                wuPacNote = Lang.T("Windows 11 cherche les services de Windows Update (SLS) sans passer par le proxy WinHTTP, et loco ne pose pas son proxy automatique : un compte du poste a son propre proxy, que ce réglage écraserait",
+                                   "Windows 11 looks up the Windows Update services (SLS) without going through the WinHTTP proxy, and loco does not set its automatic proxy: an account on this machine has its own proxy, which that setting would override",
+                                   "Windows 11 busca los servicios de Windows Update (SLS) sin pasar por el proxy WinHTTP, y loco no pone su proxy automático: una cuenta del equipo tiene su propio proxy, que esa configuración sobrescribiría");
+                return;
+            }
+            string file = Path.Combine(Root, "wu-pac.json"), output;
+            try
+            {
+                File.WriteAllText(file, "{\"Proxy\":\"\",\"ProxyBypass\":\"\",\"AutoconfigUrl\":\"" + url + "\",\"AutoDetect\":false}");
+                RunCapture("netsh", "winhttp set advproxy setting-scope=machine settings-file=\"" + file + "\"", 20, out output);
+            }
+            catch (Exception e) { output = e.Message; }
+            finally { try { File.Delete(file); } catch (Exception) { } }
+            if (MachinePac() == url)
+            {
+                try { File.WriteAllText(WuPacMarker, url); } catch (Exception) { }
+                wuPacNote = "";
+                Log(Lang.T("proxy automatique de Windows Update posé (", "Windows Update automatic proxy set (", "proxy automático de Windows Update configurado (") + url + Lang.T(") : Windows Update seul passe par loco, le reste en direct",
+                    "): only Windows Update goes through loco, the rest goes direct", "): solo Windows Update pasa por loco, el resto en directo"));
+            }
+            else Log(Lang.T("proxy automatique de Windows Update : échec du réglage (", "Windows Update automatic proxy: failed to set (", "proxy automático de Windows Update: fallo al configurar (") + (output ?? "").Replace("\n", " ").Trim() + ")");
+        }
+
+        // Retire ce que loco a posé, et seulement cela (posé sur une machine où ces valeurs n'existaient pas).
+        static void ClearWuPac(string reason)
+        {
+            if (!File.Exists(WuPacMarker)) return;
+            try
+            {
+                using (var k = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64).OpenSubKey(InetConnections, true))
+                    if (k != null) { k.DeleteValue("DefaultConnectionSettings", false); k.DeleteValue("SavedLegacySettings", false); }
+                using (var k = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64).OpenSubKey(InetPolicy, true))
+                    if (k != null) k.DeleteValue("ProxySettingsPerUser", false);
+                File.Delete(WuPacMarker);
+                Log(Lang.T("proxy automatique de Windows Update retiré (", "Windows Update automatic proxy removed (", "proxy automático de Windows Update retirado (") + reason + ")");
+            }
+            catch (Exception e) { Log(Lang.T("proxy automatique de Windows Update : échec du retrait (", "Windows Update automatic proxy: failed to remove (", "proxy automático de Windows Update: fallo al retirar (") + e.Message + ")"); }
+        }
+
+        // Le proxy de loco répond-il ? Sinon le poste est sur un autre réseau (portable en déplacement) : le proxy et le
+        // PAC sont retirés tout de suite, Windows Update repart en direct chez Microsoft sans attendre trois contacts.
+        static bool WuProxyReachable()
+        {
+            string marker = "";
+            try { if (File.Exists(WuProxyMarker)) marker = File.ReadAllText(WuProxyMarker).Trim(); } catch (Exception) { }
+            string host; int port;
+            if (marker == "" || !SplitHostPort(marker.Split('|')[0], out host, out port)) return true;   // rien à retirer
+            try
+            {
+                using (var client = new TcpClient())
+                {
+                    var connect = client.ConnectAsync(host, port);
+                    return connect.Wait(3000) && client.Connected;
+                }
+            }
+            catch (Exception) { return false; }
         }
 
         // Proxy de loco mis de côté sur ce poste (il coupait Windows Update) depuis moins de WuProxyBypassHours ?
@@ -3894,6 +4070,7 @@ namespace Loco
         // marqueur s'est perdu) : Windows Update repasse en direct. Un proxy d'entreprise n'est jamais touché.
         static void ClearWuProxy(string reason)
         {
+            ClearWuPac(reason);
             if (!File.Exists(WuProxyMarker) && !IsLocoProxy(WinHttpProxy())) return;
             string output;
             if (RunCapture("netsh", "winhttp reset proxy", 20, out output) == 0)
@@ -4264,6 +4441,8 @@ namespace Loco
                     DesktopIndicator.Unavailable(Lang.T("Serveur loco injoignable", "loco server unreachable", "Servidor loco inaccesible"));
                     Log(Lang.T("serveur injoignable : ", "server unreachable: ", "servidor inaccesible: ") + e.Message);
                     if (++unreachable >= UnreachableLimit) ClearWuProxy(Lang.T("loco injoignable depuis ", "loco unreachable for ", "loco inaccesible desde hace ") + unreachable + Lang.T(" contacts", " check-ins", " contactos"));
+                    else if (unreachable == 1 && !WuProxyReachable())
+                        ClearWuProxy(Lang.T("proxy de loco injoignable : poste sur un autre réseau, Windows Update en direct", "loco's proxy unreachable: machine on another network, Windows Update goes direct", "proxy de loco inaccesible: equipo en otra red, Windows Update en directo"));
                     if (data.ContainsKey("inventory")) rescan = true;
                     SaveState(lastScan, scanHours, rescan);
                     return false;
