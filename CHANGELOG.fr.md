@@ -2,6 +2,13 @@
 
 # Journal des versions
 
+## 2.217.1 — 2026-12-02
+
+- **Windows : un téléchargement qui échoue ne ferme plus le logiciel ouvert.** Vu sur le réseau d'un collègue : le téléchargement de Surfshark échouait, et loco fermait quand même le logiciel pour réessayer — son VPN, coupé à chaque mise à jour pour un fichier que le réseau bloquait de toute façon. Quand c'est le téléchargement qui échoue, l'installeur n'a jamais tourné : ni le nouvel essai « pour tout le monde » ni la fermeture du logiciel n'ont lieu.
+- **Le message dit pourquoi le téléchargement a échoué, et depuis quel serveur.** Sur ce réseau, le DNS ne répondait pas pour le site du VPN (filtrage), winget rendait 0x80072EE7, et loco disait de régler le proxy sur « Tout le trafic »… déjà en place, et qui n'avait même pas vu passer la demande. Pour un nom introuvable, l'agent vérifie maintenant le nom depuis le poste (« downloads2.surfshark.com introuvable depuis ce poste : son DNS ne résout pas ce nom »). Le proxy de loco n'est mis en cause que s'il ne relaie que Windows Update ; le serveur dit à l'agent ce que son proxy relaie.
+- **« Mettre à jour l'agent » n'échoue plus sur un ancien essai.** Juste après la mise à jour de loco, un agent remontait encore l'échec de son essai vers la version précédente : la demande était soldée en échec en une minute, et la retenue « l'agent d'abord » levée, si bien que la mise à jour du poste partait avec l'ancien agent, coupée ensuite par son passage à la nouvelle version. Un échec qui vise une version plus ancienne que celle du serveur ne compte plus.
+- **Journal Système de Windows 11 allégé** : l'agent lit le proxy WinHTTP dans le registre au lieu de lancer `netsh` à chaque contact, que Windows 11 inscrivait toutes les 30 secondes (*Configuration-Change-Monitor*).
+
 ## 2.217.0 — 2026-12-02
 
 - **Observateur d'événements sur les postes Windows.** La fiche d'un poste a un nouvel onglet **Événements** : les journaux Système, Application, Sécurité, Installation, et ceux de Windows Update, Microsoft Defender, BITS, du planificateur de tâches, des stratégies de groupe, de PowerShell, des ouvertures de session et des périphériques, lus par l'agent à la demande et en lecture seule. Filtres par niveau (critique, erreur, avertissement, information, détails — échecs et succès de l'audit pour Sécurité), période et recherche (texte, source ou numéro d'événement), les plus récents d'abord par pages ; un clic montre un événement en entier (message, utilisateur, tâche, processus, XML). Nouveau droit **Consulter l'observateur d'événements** (Administrateur, Opérateur, Auditeur), et outil MCP `read_event_log`, utilisable aussi en mode code et par l'API REST. Demande l'agent 2.217.0.

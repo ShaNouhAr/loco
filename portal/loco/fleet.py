@@ -144,9 +144,13 @@ def wu_proxy_directive():
     Actif par défaut ; coupé par la fonctionnalité « Proxy Windows Update » (ou le cache WU / le parc), ou par
     le réglage « Proxy des postes » de la page Windows Update (mode « off »)."""
     from . import wupdate
-    if "wu_proxy" in features.disabled(db()) or wupdate.proxy_mode() == "off":
+    mode = wupdate.proxy_mode()
+    if "wu_proxy" in features.disabled(db()) or mode == "off":
         return False
-    return {"host": config.HOST, "port": int(config.WU_PROXY_PORT), "bypass": config.HOST + ";" + _PROXY_BYPASS}
+    # « mode » : ce que le proxy relaie (« all » ou « wu »). L'agent en tire ses messages : un téléchargement qui
+    # échoue n'est la faute du proxy que s'il ne relaie que Windows Update.
+    return {"host": config.HOST, "port": int(config.WU_PROXY_PORT), "bypass": config.HOST + ";" + _PROXY_BYPASS,
+            "mode": mode}
 
 
 def red_threshold():
@@ -995,6 +999,20 @@ def agent_update_transient(failure):
     return bool(_TRANSIENT_AGENT_FAILURE.search(failure or ""))
 
 
+# L'agent préfixe son échec de la version qu'il visait (« 2.216.1 : msiexec a rendu 1603 »).
+_AGENT_FAILURE_VERSION = re.compile(r"\s*(\d+(?:\.\d+){1,3})\s*:")
+
+
+def agent_update_stale(failure):
+    """L'échec annoncé vise-t-il une version plus ancienne que celle du serveur ? Juste après une mise à jour de loco,
+    l'agent remonte encore le résultat de son essai précédent : il n'a pas encore essayé la nouvelle version, et cet
+    ancien échec ne doit ni solder « Mettre à jour l'agent » ni lever la retenue des mises à jour (vu en vrai : un
+    agent 2.215.0 en échec vers la 2.216.1 a reçu sa mise à jour du poste avec l'ancien code, coupée une minute plus
+    tard par son propre passage en 2.217.0)."""
+    match = _AGENT_FAILURE_VERSION.match(failure or "")
+    return bool(match) and version_key(match.group(1)) < version_key(config.VERSION)
+
+
 def agent_update_waits(dev):
     """Une mise à jour ou une installation sur le poste doit-elle attendre que son agent se mette à jour ?
 
@@ -1041,7 +1059,7 @@ def settle_agent_updates(conn, dev, reported, failure=""):
     Un échec passager (Windows Installer occupé, que l'agent libère avant de réessayer) n'est pas un échec : la
     demande reste en cours et les mises à jour du poste continuent d'attendre le nouvel agent."""
     done = version_key(reported) >= version_key(config.VERSION)
-    if failure and not done and agent_update_transient(failure):
+    if failure and not done and (agent_update_transient(failure) or agent_update_stale(failure)):
         failure = ""
     if done:
         _AGENT_UPDATE_FAILED.pop(dev["id"], None)

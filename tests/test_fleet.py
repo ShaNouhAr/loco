@@ -1197,6 +1197,7 @@ class TestWuProxy(FleetTest):
         self.assertEqual(directive["port"], int(config.WU_PROXY_PORT))
         self.assertTrue(directive["host"])
         self.assertIn("<local>", directive["bypass"])
+        self.assertEqual(directive["mode"], "all")                             # l'agent en tire ses messages
         self.assertNotIn("wu_proxy", self.lin.checkin().get_json())            # Linux : pas de WinHTTP
         # Fonctionnalité coupée par le compte admin → directive fausse (l'agent retire le proxy).
         from loco import features

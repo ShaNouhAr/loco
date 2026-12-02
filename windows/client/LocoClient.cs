@@ -2639,16 +2639,83 @@ namespace Loco
             }
         }
 
-        static string DownloadHint(int code)
+        // Ce que le proxy de loco relaie (« all », « wu »), lu dans la réponse du serveur à chaque contact ; « off » sans
+        // proxy, vide avec un serveur d'avant la 2.217.1 qui ne le disait pas.
+        static volatile string wuProxyMode = "";
+
+        static void RememberProxyMode(Dictionary<string, object> answer)
+        {
+            object v;
+            if (!answer.TryGetValue("wu_proxy", out v)) return;
+            var d = v as Dictionary<string, object>;
+            wuProxyMode = d == null ? "off" : Str(d, "mode");
+        }
+
+        // Serveur d'où winget télécharge, lu dans sa sortie (« Downloading https://… », « Téléchargement en cours
+        // https://… ») ; à défaut, la dernière adresse qu'elle cite.
+        static readonly Regex DownloadUrl = new Regex(@"https?://([A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?)+)", RegexOptions.IgnoreCase);
+        static readonly Regex DownloadWord = new Regex(@"download|t[ée]l[ée]charg|descarg|herunterge", RegexOptions.IgnoreCase);
+
+        static string DownloadHost(string output)
+        {
+            string host = "", any = "";
+            foreach (string line in (output ?? "").Split('\n'))
+            {
+                var m = DownloadUrl.Match(line);
+                if (!m.Success) continue;
+                any = m.Groups[1].Value;
+                if (DownloadWord.IsMatch(line)) host = any;
+            }
+            return (host != "" ? host : any).ToLowerInvariant();
+        }
+
+        // Le nom se résout-il depuis le poste ? Borné : un DNS qui ne répond pas fait attendre une dizaine de secondes.
+        static bool Resolves(string host)
+        {
+            try
+            {
+                var pending = Dns.BeginGetHostAddresses(host, null, null);
+                if (!pending.AsyncWaitHandle.WaitOne(15000)) return false;
+                return Dns.EndGetHostAddresses(pending).Length > 0;
+            }
+            catch (Exception) { return false; }
+        }
+
+        // Pourquoi le téléchargement a échoué, avec le serveur en cause. Vu chez un collègue : le DNS de son réseau ne
+        // répondait pas pour le site d'un VPN (filtrage), winget rendait 0x80072EE7, et loco accusait le proxy… qui
+        // relayait déjà tout et n'avait même pas vu passer la demande.
+        static string DownloadHint(int code, string output)
         {
             if (!DownloadRefused(code)) return "";
-            if (File.Exists(WuProxyMarker))
+            string host = DownloadHost(output);
+            if (unchecked((uint)code) == 0x80072EE7)          // nom introuvable : la résolution se fait sur le poste
+            {
+                if (host == "")
+                    return Lang.T(" — nom du serveur de téléchargement introuvable : DNS du poste à vérifier",
+                                  " — download server name not found: check this machine's DNS",
+                                  " — nombre del servidor de descarga no encontrado: compruebe el DNS del equipo");
+                if (!Resolves(host))
+                    return Lang.T(" — " + host + " introuvable depuis ce poste : son DNS ne résout pas ce nom (site filtré par le réseau, ou DNS en panne)",
+                                  " — " + host + " not found from this machine: its DNS does not resolve this name (site filtered by the network, or DNS down)",
+                                  " — " + host + " no encontrado desde este equipo: su DNS no resuelve este nombre (sitio filtrado por la red, o DNS caído)");
+                return Lang.T(" — " + host + " était introuvable pendant le téléchargement : coupure passagère du DNS du poste",
+                              " — " + host + " could not be found during the download: brief outage of this machine's DNS",
+                              " — " + host + " no se encontraba durante la descarga: corte pasajero del DNS del equipo");
+            }
+            bool locoProxy = File.Exists(WuProxyMarker);
+            // Le proxy ne relaie que Windows Update (ou serveur trop ancien pour le dire) : c'est lui qui refuse les éditeurs.
+            if (locoProxy && (wuProxyMode == "wu" || wuProxyMode == ""))
                 return Lang.T(" — téléchargement refusé par le proxy du poste : sur la page Windows Update, « Ce que le proxy relaie » doit être « Tout le trafic »",
                               " — download refused by this machine's proxy: on the Windows Update page, \"What the proxy relays\" must be \"All traffic\"",
                               " — descarga rechazada por el proxy del equipo: en la página Windows Update, «Lo que retransmite el proxy» debe ser «Todo el tráfico»");
-            return Lang.T(" — téléchargement impossible : accès Internet du poste à vérifier",
-                          " — download impossible: check this machine's Internet access",
-                          " — descarga imposible: compruebe el acceso a Internet del equipo");
+            string from = host != "" ? host : Lang.T("le serveur de l'éditeur", "the publisher's server", "el servidor del editor");
+            if (locoProxy)
+                return Lang.T(" — téléchargement depuis " + from + " impossible : accès Internet du poste ou du serveur loco (son proxy relaie tout) à vérifier — pare-feu, filtrage",
+                              " — download from " + from + " impossible: check the Internet access of this machine or of the loco server (its proxy relays everything) — firewall, filtering",
+                              " — descarga desde " + from + " imposible: compruebe el acceso a Internet del equipo o del servidor loco (su proxy lo retransmite todo) — cortafuegos, filtrado");
+            return Lang.T(" — téléchargement depuis " + from + " impossible : accès Internet du poste à vérifier (pare-feu, filtrage)",
+                          " — download from " + from + " impossible: check this machine's Internet access (firewall, filtering)",
+                          " — descarga desde " + from + " imposible: compruebe el acceso a Internet del equipo (cortafuegos, filtrado)");
         }
 
         // Fichier du logiciel encore tenu par un processus (0x80070020, 0x80070021) : l'installeur ne peut pas le
@@ -3043,7 +3110,10 @@ namespace Loco
                                          "el instalador cambió de tecnología y la reinstalación no funcionó: use «Reinstalar» en loco"), lines, markPkg);
                     continue;
                 }
-                if (!MsiBusy(code, output) && !(code == 0 || result == 0x8A15010D || result == 0x8A150109 || result == 0x8A15010B))
+                // Téléchargement impossible : l'installeur n'a jamais tourné. Ni ALLUSERS=1 ni la fermeture du logiciel n'y
+                // changent rien — et fermer le logiciel coupait pour rien l'utilisateur (son VPN, vu en vrai).
+                bool notDownloaded = DownloadRefused(code);
+                if (!notDownloaded && !MsiBusy(code, output) && !(code == 0 || result == 0x8A15010D || result == 0x8A150109 || result == 0x8A15010B))
                 {
                     // Le logiciel est installé « pour tout le monde » (ALLUSERS=1) mais winget lance l'installeur pour le profil
                     // par défaut : le MSI refuse (1603, « already installed for everyone, pass ALLUSERS=1 to msiexec »). On réessaie
@@ -3054,7 +3124,7 @@ namespace Loco
                     if (r == 0 || r == 0x8A15010D || r == 0x8A150109 || r == 0x8A15010B || MsiBusy(retry, again))
                     { code = retry; output = again; result = r; }
                 }
-                if (!MsiBusy(code, output) && !(code == 0 || result == 0x8A15010D || result == 0x8A150109 || result == 0x8A15010B))
+                if (!notDownloaded && !MsiBusy(code, output) && !(code == 0 || result == 0x8A15010D || result == 0x8A150109 || result == 0x8A15010B))
                 {
                     // L'installeur a échoué, le plus souvent parce que le logiciel était ouvert (fichiers verrouillés). On ferme
                     // ses processus SANS confirmation et on réessaie une fois ; l'agent est en SYSTEM, aucune session ouverte requise.
@@ -3162,7 +3232,7 @@ namespace Loco
                     // Le logiciel reste éligible à la prochaine mise à jour, mais celle-ci doit signaler son échec.
                     // Même échec trois fois de suite sur la même version : mis de côté jusqu'au changement de version,
                     // pour ne pas repasser une demi-heure dessus à chaque mise à jour du poste.
-                    string reason = WingetMessage(output, code) + DownloadHint(code) + LockedFileHint(code);
+                    string reason = WingetMessage(output, code) + DownloadHint(code, output) + LockedFileHint(code);
                     // Téléchargement refusé, fichier verrouillé, session absente : la panne n'est pas dans le logiciel
                     // (proxy, poste occupé, personne de connecté). On ne le met pas de côté, sinon un réglage de passage
                     // fait disparaître des logiciels de la liste pour toujours.
@@ -3768,8 +3838,9 @@ namespace Loco
                 string bypass = Str(d, "bypass");
                 string desired = target + "|" + bypass;
                 string output;
-                RunCapture("netsh", "winhttp show proxy", 20, out output);
-                if (marker == desired && output.Contains(target)) return;   // déjà en place
+                // Lu dans le registre, pas par « netsh winhttp show proxy » : lancé à chaque contact, netsh remplissait le
+                // journal Système de Windows 11 (« Configuration-Change-Monitor », un événement toutes les 30 s).
+                if (marker == desired && string.Equals(WinHttpProxy(), target, StringComparison.OrdinalIgnoreCase)) return;   // déjà en place
                 if (RunCapture("netsh", "winhttp set proxy proxy-server=\"" + target + "\" bypass-list=\"" + bypass + "\"", 20, out output) == 0)
                 {
                     try { File.WriteAllText(WuProxyMarker, desired); } catch (Exception) { }
@@ -4199,6 +4270,7 @@ namespace Loco
                 }
                 if (answer.TryGetValue("interval", out v)) Interval = Math.Max(30, Convert.ToInt32(v));
                 if (answer.TryGetValue("scan_hours", out v)) scanHours = Math.Max(1, Convert.ToInt32(v));
+                RememberProxyMode(answer);       // avant les actions : leurs messages de téléchargement en dépendent
                 // L'agent se met à jour AVANT d'exécuter ce qu'il a reçu : un poste rallumé après une mise à jour de
                 // loco ne doit pas rejouer une action en attente avec l'ancien code (et ses défauts déjà corrigés).
                 // Le reste de la réponse sera appliqué par le nouvel agent, au contact suivant.

@@ -2,6 +2,13 @@
 
 # Changelog
 
+## 2.217.1 — 2026-12-02
+
+- **Windows: a failed download no longer closes the open software.** Seen on a colleague's network: the Surfshark download failed, and loco still closed the software to try again — their VPN, cut at every update for a file the network blocked anyway. When the download is what fails, the installer never ran: neither the "for everyone" retry nor closing the software happens any more.
+- **The message says why the download failed, and from which server.** On that network the DNS did not answer for the VPN's site (filtering), winget returned 0x80072EE7, and loco said to set the proxy to "All traffic"… already the case, and the proxy had not even seen the request. For a name that cannot be found, the agent now checks the name from the machine ("downloads2.surfshark.com not found from this machine: its DNS does not resolve this name"). loco's proxy is only blamed when it relays Windows Update alone; the server tells the agent what its proxy relays.
+- **"Update the agent" no longer fails on an old attempt.** Right after loco was updated, an agent still reported the failure of its attempt toward the previous version: the request was closed as failed within a minute and the "agent first" hold lifted, so the machine's update went out with the old agent, then got cut by its switch to the new version. A failure aimed at a version older than the server's no longer counts.
+- **Lighter Windows 11 System log**: the agent reads the WinHTTP proxy from the registry instead of running `netsh` at every check-in, which Windows 11 logged every 30 seconds (*Configuration-Change-Monitor*).
+
 ## 2.217.0 — 2026-12-02
 
 - **Event Viewer on Windows devices.** A device's page has a new **Events** tab: the System, Application, Security, Setup logs, and those of Windows Update, Microsoft Defender, BITS, the task scheduler, group policies, PowerShell, sign-ins and devices, read by the agent on request and read-only. Filters by level (critical, error, warning, information, verbose — audit failures and successes for Security), period and search (text, source or event ID), newest first by pages; a click shows an event in full (message, user, task, process, XML). New **View the Event Viewer** right (Administrator, Operator, Auditor), and MCP tool `read_event_log`, also usable in code mode and through the REST API. Requires agent 2.217.0.

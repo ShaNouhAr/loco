@@ -2,6 +2,13 @@
 
 # Registro de cambios
 
+## 2.217.1 — 2026-12-02
+
+- **Windows: una descarga fallida ya no cierra el programa abierto.** Visto en la red de un colega: la descarga de Surfshark fallaba, y loco cerraba igualmente el programa para reintentar — su VPN, cortada en cada actualización por un archivo que la red bloqueaba de todos modos. Cuando lo que falla es la descarga, el instalador nunca se ejecutó: ya no hay ni reintento «para todos» ni cierre del programa.
+- **El mensaje dice por qué falló la descarga, y desde qué servidor.** En esa red, el DNS no respondía para el sitio de la VPN (filtrado), winget devolvía 0x80072EE7, y loco decía que se configurara el proxy en «Todo el tráfico»… ya configurado, y que ni siquiera había visto pasar la petición. Para un nombre no encontrado, el agente comprueba ahora el nombre desde el equipo («downloads2.surfshark.com no encontrado desde este equipo: su DNS no resuelve este nombre»). El proxy de loco solo se señala si únicamente retransmite Windows Update; el servidor indica al agente lo que retransmite su proxy.
+- **«Actualizar el agente» ya no falla por un intento antiguo.** Justo después de actualizar loco, un agente seguía informando del fallo de su intento hacia la versión anterior: la petición se daba por fallida en un minuto y se levantaba la espera «primero el agente», de modo que la actualización del equipo salía con el agente antiguo y luego se cortaba al pasar este a la nueva versión. Un fallo dirigido a una versión anterior a la del servidor ya no cuenta.
+- **Registro Sistema de Windows 11 más ligero**: el agente lee el proxy WinHTTP en el registro en lugar de ejecutar `netsh` en cada contacto, que Windows 11 registraba cada 30 segundos (*Configuration-Change-Monitor*).
+
 ## 2.217.0 — 2026-12-02
 
 - **Visor de eventos en los equipos Windows.** La ficha de un equipo tiene una nueva pestaña **Eventos**: los registros Sistema, Aplicación, Seguridad, Instalación, y los de Windows Update, Microsoft Defender, BITS, el programador de tareas, las directivas de grupo, PowerShell, los inicios de sesión y los dispositivos, leídos por el agente a demanda y en solo lectura. Filtros por nivel (crítico, error, advertencia, información, detalles — errores y aciertos de auditoría para Seguridad), periodo y búsqueda (texto, origen o n.º de evento), los más recientes primero por páginas; un clic muestra un evento completo (mensaje, usuario, tarea, proceso, XML). Nuevo permiso **Consultar el visor de eventos** (Administrador, Operador, Auditor), y herramienta MCP `read_event_log`, utilizable también en modo código y por la API REST. Requiere el agente 2.217.0.

@@ -258,7 +258,7 @@ class TestWindowsAgentSource(unittest.TestCase):
     def test_a_software_failure_is_reported_and_remains_eligible_for_retry(self):
         self.assertIn('if (action == "update" && !yielded && !UpgradeSoftware(software, softwareFallback as Dictionary<string, object>, lines, progress, markPkg)) ok = false;', self.src)
         self.assertIn('if (!DirectInstall(pid, (Dictionary<string, object>)descObj, lines, markPkg)) ok = false;', self.src)
-        self.assertIn('string reason = WingetMessage(output, code) + DownloadHint(code) + LockedFileHint(code);', self.src)
+        self.assertIn('string reason = WingetMessage(output, code) + DownloadHint(code, output) + LockedFileHint(code);', self.src)
         self.assertIn('lines.Add(Lang.T("ÉCHEC : ", "FAILED: ", "FALLO: ") + pid + " : " + reason', self.src)
         self.assertIn("static string InstallDir(string wingetId, string winget, string libraries)", self.src)
         self.assertIn("static int CloseApp(string dir)", self.src)
@@ -483,13 +483,41 @@ class TestWindowsAgentSource(unittest.TestCase):
         for code in ("0x80190193", "0x80072EFF", "0x80072F19", "0x80072EFE", "0x80072EE2", "0x80072EE7"):
             self.assertIn("case " + code + ":", self.src)
         self.assertIn("static bool DownloadRefused(int code)", self.src)
-        self.assertIn("WingetMessage(output, code) + DownloadHint(code)", self.src)     # dire quoi vérifier
+        self.assertIn("WingetMessage(output, code) + DownloadHint(code, output)", self.src)     # dire quoi vérifier
         self.assertIn("if (!DownloadRefused(code)) return \"\";", self.src)
-        self.assertIn("if (File.Exists(WuProxyMarker))", self.src)                      # proxy posé par loco : le nommer
+        self.assertIn("bool locoProxy = File.Exists(WuProxyMarker);", self.src)        # proxy posé par loco : le nommer
         # Et ce qui a été mis de côté par une panne corrigée depuis retrouve sa chance.
         self.assertIn("internal static void ForgetWingetMemory()", self.src)
         self.assertIn("Agent.ForgetWingetMemory();", self.src)
         self.assertIn('Path.Combine(Root, "winget-memory")', self.src)
+
+    def test_a_download_failure_names_the_server_and_blames_the_proxy_only_when_it_is_at_fault(self):
+        """Vu chez un collègue (2026-12-02) : le DNS de son réseau ne répondait pas pour le site d'un VPN, winget rendait
+        0x80072EE7 (nom introuvable) et loco disait de régler le proxy sur « Tout le trafic »… déjà en place ; le journal
+        du proxy n'avait même pas vu passer la demande. Le message nomme désormais le serveur, vérifie le nom depuis le
+        poste, et n'accuse le proxy que s'il ne relaie que Windows Update."""
+        self.assertIn("static string DownloadHost(string output)", self.src)
+        self.assertIn("var pending = Dns.BeginGetHostAddresses(host, null, null);", self.src)
+        self.assertIn("if (!pending.AsyncWaitHandle.WaitOne(15000)) return false;", self.src)   # borné
+        self.assertIn("if (unchecked((uint)code) == 0x80072EE7)", self.src)
+        self.assertIn("son DNS ne résout pas ce nom (site filtré par le réseau, ou DNS en panne)", self.src)
+        self.assertIn('if (locoProxy && (wuProxyMode == "wu" || wuProxyMode == ""))', self.src)
+        # Le mode vient du serveur, lu avant les actions du contact.
+        self.assertIn('wuProxyMode = d == null ? "off" : Str(d, "mode");', self.src)
+        self.assertIn("RememberProxyMode(answer);       // avant les actions", self.src)
+
+    def test_a_failed_download_does_not_close_the_software(self):
+        """Même cas : le téléchargement échouait, et loco fermait quand même le logiciel ouvert pour réessayer —
+        le VPN de l'utilisateur, coupé à chaque mise à jour pour un fichier que le réseau bloquait de toute façon."""
+        self.assertIn("bool notDownloaded = DownloadRefused(code);", self.src)
+        self.assertEqual(self.src.count("if (!notDownloaded && !MsiBusy(code, output)"), 2)      # ni ALLUSERS=1, ni fermeture
+        close = self.src.index("int closed = CloseApp(InstallDir(pid, winget, libraries));")
+        self.assertGreater(close, self.src.index("bool notDownloaded = DownloadRefused(code);"))
+
+    def test_the_winhttp_proxy_is_read_from_the_registry_at_each_contact(self):
+        """netsh lancé à chaque contact remplissait le journal Système de Windows 11 (Configuration-Change-Monitor)."""
+        self.assertNotIn('RunCapture("netsh", "winhttp show proxy"', self.src)
+        self.assertIn("if (marker == desired && string.Equals(WinHttpProxy(), target, StringComparison.OrdinalIgnoreCase)) return;", self.src)
 
     def test_hopeless_winget_codes_are_not_retried_for_ever(self):
         self.assertIn("if (result == 0x8A15008E)", self.src)                  # technologie d'installation différente

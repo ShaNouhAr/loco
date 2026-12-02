@@ -414,7 +414,7 @@ class TestUpdateWaitsForTheAgent(DeliveryTest):
         self.checkin()
         self.assertEqual(self.commands()[update]["state"], "queued")
         # agents 2.212.0 et plus : « agent_update » dit ce que msiexec a écrit quand l'installation n'a pas abouti.
-        answer = self.checkin(agent_update="2.212.0 : Installation success or error status: 1603.")
+        answer = self.checkin(agent_update=f"{config.VERSION} : Installation success or error status: 1603.")
         self.assertEqual([c["id"] for c in answer["commands"]], [update])     # on n'attend pas une mise à jour qui échoue
         asked = [c for c in self.commands().values() if c["action"] == "agent-update"][-1]
         self.assertEqual(asked["state"], "failed")
@@ -438,6 +438,33 @@ class TestUpdateWaitsForTheAgent(DeliveryTest):
                 self.assertEqual(asked["state"], "running")                  # toujours attendue, pas en échec
         self.agent.ident["agent_version"] = config.VERSION
         self.assertEqual([c["id"] for c in self.checkin()["commands"]], [update])
+
+    def test_a_failure_toward_an_older_version_keeps_the_agent_update_first(self):
+        """Cas vu chez Thomas (2026-12-02) : juste après la mise à jour de son loco, un agent 2.215.0 remontait encore
+        l'échec de son essai vers la 2.216.1 (« 2.216.1 : msiexec a rendu 1603 »). Le serveur soldait « Mettre à jour
+        l'agent » en échec et levait la retenue : la mise à jour du poste partait avec l'ancien code, coupée une minute
+        plus tard par le passage de l'agent à la nouvelle version. Un échec qui vise une version plus ancienne ne
+        compte plus : l'agent n'a pas encore essayé celle du serveur."""
+        update = self.queue("update")
+        self.admin.post(f"/fleet/{self.dev}/action", {"action": "agent-update"}, page=f"/fleet/{self.dev}")
+        self.checkin()
+        self.assertEqual(self.checkin(agent_update="2.216.1 : msiexec a rendu 1603")["commands"], [])
+        self.assertEqual(self.commands()[update]["state"], "queued")
+        asked = [c for c in self.commands().values() if c["action"] == "agent-update"][-1]
+        self.assertEqual(asked["state"], "running")                           # toujours attendue, pas en échec
+        self.assertNotIn(self.dev, fleet._AGENT_UPDATE_FAILED)
+        # Le même échec, cette fois vers la version du serveur : là, on cesse d'attendre.
+        answer = self.checkin(agent_update=f"{config.VERSION} : msiexec a rendu 1603")
+        self.assertEqual([c["id"] for c in answer["commands"]], [update])
+        self.assertEqual([c for c in self.commands().values() if c["action"] == "agent-update"][-1]["state"], "failed")
+
+    def test_the_version_of_a_failure_is_read_from_its_prefix(self):
+        older = "2.0.1" if fleet.version_key(config.VERSION) > (2, 0, 1) else "0.1"
+        self.assertTrue(fleet.agent_update_stale(f"{older} : msiexec a rendu 1603"))
+        self.assertFalse(fleet.agent_update_stale(f"{config.VERSION} : msiexec a rendu 1603"))
+        self.assertFalse(fleet.agent_update_stale("99.0.0 : msiexec a rendu 1603"))
+        self.assertFalse(fleet.agent_update_stale("msiexec a rendu 1603"))       # sans version : pris tel quel
+        self.assertFalse(fleet.agent_update_stale(""))
 
     def test_software_installs_wait_for_the_new_agent_too(self):
         install = self.queue("install-app", app="7zip")
