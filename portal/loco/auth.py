@@ -614,14 +614,24 @@ def users_reset(user_id):
     row = _get_user(user_id)
     if row["id"] == g.user["id"] or not can_manage_user(row) or row["auth_source"] not in ("local", "sso"):
         abort(403)
-    password = generate_password()
-    set_password(conn, row["id"], password, must_change=True)
+    # Mot de passe choisi (saisi ou généré dans la fenêtre, options façon KeePass) ou, champ vide, généré ici et
+    # affiché une fois. Champ caché « 0 » + case « 1 » : sans le champ (appel scripté), le changement reste exigé.
+    chosen = request.form.get("password", "")
+    flags = request.form.getlist("must_change")
+    must_change = "1" in flags if flags else True
+    problem = password_problem(chosen, row["username"]) if chosen else None
+    if problem:
+        flash(problem, "error")
+        return back("users")
+    password = chosen or generate_password()
+    set_password(conn, row["id"], password, must_change=must_change)
     if row["auth_source"] == "sso":
         conn.execute("UPDATE users SET auth_source='local' WHERE id=?", (row["id"],))
     from . import passkeys                      # l'accès repart de zéro : les clés d'accès du compte sont retirées aussi
     removed = passkeys.remove_all(conn, row["id"])
-    session["issued_password"] = {"username": row["username"], "password": password, "must_change": True}
-    audit("comptes.reinitialisation", row["username"] + (f" (clés d'accès retirées : {removed})" if removed else ""), commit=False)
+    session["issued_password"] = {"username": row["username"], "password": password, "must_change": must_change}
+    detail = row["username"] + (" (mot de passe choisi)" if chosen else "") + ("" if must_change else " (sans changement exigé)")
+    audit("comptes.reinitialisation", detail + (f" (clés d'accès retirées : {removed})" if removed else ""), commit=False)
     conn.commit()
     return back("users")
 

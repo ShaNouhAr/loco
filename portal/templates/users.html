@@ -2,6 +2,7 @@
 {% block title %}{{ _("Comptes") }}{% endblock %}
 {% block content %}
 {% from '_nav_icons.html' import ui_icon %}
+{% from '_password.html' import password_input %}
 <div class="head">
   <div><h1>{{ _("Comptes") }}</h1><p>{{ _("Attribuez un profil à chaque utilisateur. Les droits s'appliquent aux pages comme aux actions.") }}</p></div>
   {% if can('users.create') %}<div class="actions"><button type="button" class="btn primary" data-open="#new-account">{{ ui_icon('plus') }}<span>{{ _("Nouveau compte") }}</span></button></div>{% endif %}
@@ -43,9 +44,7 @@
           </td>
           <td>{% if u.last_login %}{{ u.last_login|date_fr }}{% if u.last_ip %}<span class="sub nowrap">{{ _("depuis") }} <span class="mono">{{ u.last_ip }}</span></span>{% endif %}{% if can('audit.view') %}<a class="sub nowrap" href="{{ url_for('journal', compte=u.username, categorie='connexions') }}" title="{{ _('Connexions de %(username)s dans le journal', username=u.username) }}">{{ _("historique") }}</a>{% endif %}{% else %}<span class="faint">{{ _("jamais") }}</span>{% endif %}</td>
           <td class="right">{% if not me and manageable %}<div class="acts">
-            {% if can('users.reset') and u.auth_source in ('local', 'sso') %}<form method="post" action="{{ url_for('users_reset', user_id=u.id) }}" data-ajax data-confirm="{{ _('Donner un mot de passe local à %(name)s ?', name=u.username) if u.auth_source == 'sso' else _('Réinitialiser le mot de passe de %(name)s ?', name=u.username) }}" data-confirm-text="{{ _('Le compte devient un compte local avec un mot de passe temporaire à changer à la première connexion.') if u.auth_source == 'sso' else _('Ses connexions seront fermées et ses commandes non transmises aux agents annulées.') }}" data-confirm-ok="{{ _('Donner un mot de passe') if u.auth_source == 'sso' else _('Réinitialiser') }}">
-              <input type="hidden" name="csrf" value="{{ csrf }}"><button class="linkbtn">{{ _('Mot de passe local') if u.auth_source == 'sso' else _('Réinitialiser') }}</button>
-            </form>{% endif %}
+            {% if can('users.reset') and u.auth_source in ('local', 'sso') %}<button type="button" class="linkbtn" data-reset-account="{{ url_for('users_reset', user_id=u.id) }}" data-name="{{ u.username }}" data-sso="{{ 1 if u.auth_source == 'sso' else 0 }}">{{ _('Mot de passe local') if u.auth_source == 'sso' else _('Réinitialiser') }}</button>{% endif %}
             {% if can('users.reset') and u.mfa_enabled and u.auth_source == 'local' %}<form method="post" action="{{ url_for('users_mfa_reset', user_id=u.id) }}" data-ajax data-confirm="{{ _('Retirer la double authentification de %(name)s ?', name=u.username) }}" data-confirm-text="{{ _('Utile en cas de perte du téléphone : la personne se reconnecte avec son mot de passe seul, puis peut réactiver la 2FA.') }}" data-confirm-ok="{{ _('Retirer') }}">
               <input type="hidden" name="csrf" value="{{ csrf }}"><button class="linkbtn">{{ _("Retirer la 2FA") }}</button>
             </form>{% endif %}
@@ -78,20 +77,35 @@
           {% endfor %}
           <small class="hint">{{ _("Seuls les profils que vous pouvez attribuer sont proposés.") }}</small>
         </fieldset>
-        <label class="f"><span>{{ _("Mot de passe") }}</span>
-          <span class="password-field has-generate">
-            <input type="password" id="new-password" name="password" minlength="{{ min_password }}" autocomplete="new-password" spellcheck="false"
-                   placeholder="{{ _('Laisser vide pour en générer un') }}" data-pw-rules="{{ min_password }}" aria-describedby="new-password-rule">
-            <button type="button" class="generate" data-generate="new-password" title="{{ _('Générer un mot de passe aléatoire') }}" aria-label="{{ _('Générer un mot de passe aléatoire') }}">{{ ui_icon('dice') }}</button>
-          </span>
-          <small class="pw-rule" id="new-password-rule">{{ _("%(n)s caractères minimum", n=min_password) }}</small>
-        </label>
+        <div class="f pwbox"><label for="new-password">{{ _("Mot de passe") }}</label>
+          {{ password_input("new-password", min_password, _('Laisser vide pour en générer un'), _('Vide : un mot de passe sera généré à la création')) }}
+        </div>
         <label class="switch-row">
           <input type="hidden" name="must_change" value="0"><span class="switch"><input type="checkbox" name="must_change" value="1" role="switch" checked><i aria-hidden="true"></i></span>
           <span>{{ _("À changer à la première connexion") }}</span>
         </label>
       </div>
       <div class="dlg-f"><button type="button" class="btn" data-close>{{ _("Annuler") }}</button><button class="btn primary"><span class="spin"></span>{{ _("Créer le compte") }}</button></div>
+      </form>
+    </dialog>
+    {% endif %}
+    {% if can('users.reset') %}
+    <dialog id="reset-account" class="account-dialog">
+      <form method="post" action="" data-ajax>
+      <div class="dlg-h"><h2>{{ _("Mot de passe de") }} <span class="mono" data-reset-name></span></h2><button type="button" class="dlg-x" data-close aria-label="{{ _('Fermer') }}" title="{{ _('Fermer (Échap)') }}">{{ ui_icon('close') }}</button></div>
+      <div class="dlg-b account-form">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <p class="hint" data-reset-local>{{ _("Ses connexions seront fermées, ses clés d'accès retirées et ses commandes non transmises aux agents annulées.") }}</p>
+        <p class="hint" data-reset-sso hidden>{{ _("Le compte devient un compte local, avec ce mot de passe.") }}</p>
+        <div class="f pwbox"><label for="reset-password">{{ _("Nouveau mot de passe") }}</label>
+          {{ password_input("reset-password", min_password, _('Laisser vide pour en générer un'), _('Vide : un mot de passe sera généré')) }}
+        </div>
+        <label class="switch-row">
+          <input type="hidden" name="must_change" value="0"><span class="switch"><input type="checkbox" name="must_change" value="1" role="switch" checked><i aria-hidden="true"></i></span>
+          <span>{{ _("À changer à la première connexion") }}</span>
+        </label>
+      </div>
+      <div class="dlg-f"><button type="button" class="btn" data-close>{{ _("Annuler") }}</button><button class="btn primary"><span class="spin"></span><span data-reset-ok>{{ _("Réinitialiser") }}</span><span data-reset-ok-sso hidden>{{ _("Donner un mot de passe") }}</span></button></div>
       </form>
     </dialog>
     {% endif %}

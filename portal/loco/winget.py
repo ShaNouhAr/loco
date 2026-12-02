@@ -230,17 +230,32 @@ def upgrades(installed, skip=()):
     """Logiciels installés sur un poste (identifiants winget et versions, relevés par « winget export » de l'agent)
     qui ont une version plus récente dans l'index winget : [{id, name, version, latest}]. L'index est lu tel qu'il est,
     jamais téléchargé ici (il se renouvelle à part) ; les logiciels du catalogue de loco (skip) suivent leur voie."""
-    wanted = {}
+    wanted, judged = {}, {}
     for item in installed or []:
         if not isinstance(item, dict):
             continue
         pid, version = str(item.get("id") or ""), str(item.get("version") or "").strip()
-        if ID_RE.match(pid) and pid.lower() not in skip and not SELF_MANAGED.match(pid) and re.match(r"\d", version):
-            wanted[pid] = version[:60]
+        if not (ID_RE.match(pid) and pid.lower() not in skip and not SELF_MANAGED.match(pid) and re.match(r"\d", version)):
+            continue
+        if item.get("updater") == "google":
+            # Google Play Games : le catalogue winget porte le numéro de l'installeur de Google (159.x), pas celui de
+            # l'application (26.x), et le croirait toujours en retard. L'agent (2.218.0 et plus) a demandé à Google
+            # Updater, qui connaît le canal et la cohorte du poste : c'est sa réponse qui compte, jamais l'index.
+            available = str(item.get("available") or "").strip()
+            if re.match(r"\d", available) and _version_key(available) > _version_key(version):
+                judged[pid] = (version[:60], available[:60])
+            continue
+        wanted[pid] = version[:60]
+    if judged:
+        found_names = names(judged)
+        google = [{"id": pid, "name": str(found_names.get(pid) or pid)[:120], "version": v, "latest": a, "via": "google"}
+                  for pid, (v, a) in judged.items()]
+    else:
+        google = []
     if not os.path.isfile(INDEX) or time.time() - os.path.getmtime(INDEX) >= MAX_AGE:
         refresh_later()
     if not wanted or not os.path.isfile(INDEX):
-        return []
+        return sorted(google, key=lambda s: s["name"].lower())
     latest = {}
     ids = sorted(wanted)
     try:
@@ -254,8 +269,8 @@ def upgrades(installed, skip=()):
                     if pid not in latest or _version_key(version) > _version_key(latest[pid][1]):
                         latest[pid] = (name, version)
     except sqlite3.Error:
-        return []
-    out = []
+        return sorted(google, key=lambda s: s["name"].lower())
+    out = list(google)
     for pid, version in wanted.items():
         found = latest.get(pid)
         if found and _version_key(found[1]) > _version_key(version):

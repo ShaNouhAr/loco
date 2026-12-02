@@ -17,6 +17,8 @@ machines et postes choisis), et délégation qui respecte les droits et le parc 
 
 Dans **Administration → Comptes**, attribuez un profil à chaque utilisateur. **Profils d’accès** permet de consulter les droits, dupliquer un modèle et créer ou modifier vos propres profils. Les comptes existants conservent leur profil et leur mot de passe à la mise à jour.
 
+À la **création** d'un compte comme à la **réinitialisation** de son mot de passe, vous le saisissez ou le faites générer : les options du générateur règlent la longueur (8 à 64) et les caractères utilisés — majuscules, minuscules, chiffres, caractères spéciaux, sans caractères ambigus (O 0 o I l 1 |) — avec au moins un de chaque type coché et une force estimée en bits, à la façon de KeePass ; le navigateur les retient. Laissé vide, un mot de passe est généré. L'interrupteur *À changer à la première connexion* décide si la personne devra le remplacer. Le mot de passe est affiché une fois, à transmettre.
+
 | Profil intégré | Accès par défaut |
 |---|---|
 | Sans accès | Aucun droit ; profil initial des comptes d’annuaire en attente. |

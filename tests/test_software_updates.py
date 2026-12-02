@@ -19,7 +19,9 @@ PACKAGES = [("7zip.7zip", "7-Zip", ("24.09", "26.06")), ("Notepad++.Notepad++", 
             ("VideoLAN.VLC", "VLC media player", ("3.0.21", "3.0.24")), ("Example.Tool", "Example Tool", ("1.0", "2.0")),
             ("Vendor.UpToDate", "À jour", ("5.0",)), ("Microsoft.AppInstaller", "App Installer", ("1.24", "1.28")),
             ("Microsoft.EdgeWebView2Runtime", "Microsoft Edge WebView2 Runtime", ("140.0", "157.0")),
-            ("Devolutions.RemoteDesktopManager", "Remote Desktop Manager", ("2026.3.15.0", "2026.3.18.0"))]
+            ("Devolutions.RemoteDesktopManager", "Remote Desktop Manager", ("2026.3.15.0", "2026.3.18.0")),
+            # Le catalogue winget porte le numéro de l'installeur de Google, pas celui de l'application (26.x).
+            ("Google.PlayGames", "Google Play Games", ("157.0.8089.0", "159.0.8140.0"))]
 INSTALLED = [{"id": "7zip.7zip", "version": "25.01"}, {"id": "Notepad++.Notepad++", "version": "8.9"},
              {"id": "VideoLAN.VLC", "version": "3.0.21"}, {"id": "Example.Tool", "version": "1.0"},
              {"id": "Vendor.UpToDate", "version": "5.0"}, {"id": "Absent.FromIndex", "version": "1.0"},
@@ -124,6 +126,31 @@ class TestDetection(SoftwareTest):
         self.refresh.reset_mock()
         winget.upgrades(INSTALLED)
         self.refresh.assert_called_once()                                     # index trop ancien : renouvelé à part
+
+
+class TestGoogleUpdater(SoftwareTest):
+    """Google Play Games : winget-pkgs#418257 — le catalogue porte la version de l'installeur (159.x), l'application est
+    en 26.x ; winget la croirait toujours en retard. L'agent (2.218.0 et plus) demande à Google Updater du poste, qui
+    connaît son canal et sa cohorte : seule sa réponse compte (vu en vrai : « Public_Beta » sans mise à jour quand une
+    autre cohorte avait déjà la suivante)."""
+
+    def software(self, available):
+        agent = self.machine(software=[{"id": "Google.PlayGames", "version": "26.11.281.2", "updater": "google", "available": available},
+                                       {"id": "7zip.7zip", "version": "25.01"}])
+        return fleet.inventory(device(agent.uid))["software"]
+
+    def test_up_to_date_for_google_updater_means_up_to_date_whatever_the_index_says(self):
+        self.assertEqual([s["id"] for s in self.software("")], ["7zip.7zip"])
+
+    def test_an_update_offered_by_google_updater_is_shown_with_its_real_version(self):
+        found = {s["id"]: s for s in self.software("26.11.949.1")}
+        self.assertEqual((found["Google.PlayGames"]["version"], found["Google.PlayGames"]["latest"]), ("26.11.281.2", "26.11.949.1"))
+        self.assertEqual(found["Google.PlayGames"]["name"], "Google Play Games")
+        self.assertEqual(found["Google.PlayGames"]["via"], "google")
+
+    def test_an_older_or_garbled_answer_is_not_an_update(self):
+        self.assertEqual([s["id"] for s in self.software("26.10.1176.0")], ["7zip.7zip"])
+        self.assertEqual([s["id"] for s in self.software("n/a")], ["7zip.7zip"])
 
 
 class TestUpdating(SoftwareTest):
@@ -621,9 +648,25 @@ class TestWindowsAgentSource(unittest.TestCase):
         # Le code de winget est repris tel quel (ses échecs sont de grands uint, négatifs en int) : pas de test « >= 0 ».
         self.assertIn("if (sc.HasValue)", self.src)
         self.assertNotIn("sc.Value >= 0", self.src)
-        # (c) Faux positif : winget signale « OK » mais la version installée ne bouge pas (l'éditeur gère ses versions,
-        #     Google Play Games) → mis de côté comme déjà à jour, plus reproposé sans fin.
+        # (c) Faux positif : winget signale « OK » mais la version installée ne bouge pas (l'éditeur gère ses versions)
+        #     → mis de côté comme déjà à jour, plus reproposé sans fin.
         self.assertIn("before == InstalledWingetVersion(pid, winget, libraries)", self.src)
+
+    def test_google_play_games_is_left_to_google_updater(self):
+        """winget ne sait ni juger ni mettre à jour Google Play Games (version du catalogue = celle de l'installeur ;
+        son installeur demande une installation et reçoit la version de base). L'agent passe par Google Updater, par
+        l'interface COM de la page « À propos » de Chrome — vérifié en labo : « 26.10.1176.0 → 26.11.281.2 »."""
+        self.assertIn('{ "Google.PlayGames", "{47B07D71-505D-4665-AFD4-4972A30C6530}" },', self.src)
+        self.assertIn('const string GoogleUpdaterProgId = "GoogleUpdate.Update3WebMachine";', self.src)
+        for call in ('GuCall(server, "createAppBundleWeb")', 'GuCall(bundle, "createInstalledApp", appid)',
+                     'GuCall(bundle, "checkForUpdate")', 'GuCall(bundle, "install")'):
+            self.assertIn(call, self.src)
+        # Inventaire : la réponse de Google Updater part au serveur ; plus jamais « mis de côté ».
+        self.assertIn('item["updater"] = "google";', self.src)
+        self.assertIn("if (GoogleUpdaterApps.ContainsKey(pid)) skip.Remove(pid);", self.src)
+        # Mise à jour : Google Updater avant winget et avant le repli de l'éditeur.
+        upgrade = self.src.index("if (!GoogleUpdaterUpgrade(pid, googleApp, lines, markPkg,")
+        self.assertLess(upgrade, self.src.index("if (fallback != null && fallback.TryGetValue(pid, out descObj)"))
         # Installeur retiré par l'éditeur (404) sans repli : mis de côté avec sa raison, pas d'échec perpétuel.
         self.assertIn("result == 0x8A150014 || result == 0x8A15002B || result == 0x80190194", self.src)
 

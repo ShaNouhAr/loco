@@ -2,6 +2,11 @@
 
 # Changelog
 
+## 2.218.0 — 2026-12-03
+
+- **Password chosen or generated, when resetting as when creating an account.** "Reset" now opens a dialog: you type the new password or have it generated, and choose whether it must be changed at first sign-in (left empty, it is generated as before). The generator has its options, like KeePass: length from 8 to 64, upper case, lower case, digits, special characters, no look-alike characters (O 0 o I l 1 |), at least one character of each ticked type, estimated strength in bits; changing an option regenerates at once, and the browser remembers your settings. Uniform draw, with the browser's randomness.
+- **Google Play Games really updates.** winget's catalog carries the version of Google's installer (159.x) instead of the application's (26.x) — a known defect, reintroduced at each release — and its installer only reinstalls the base version: Play Games stayed "set aside". The agent now asks Google Updater, present on the device, through the interface Chrome uses for its "About" page: it knows the device's channel and cohort (Google rolls out gradually), loco shows the version Google really offers to this device, and *Update* has Google Updater install it.
+
 ## 2.217.2 — 2026-12-02
 
 - **Windows 11: Windows Update goes through loco again.** Seen on a colleague's network (Windows 11 25H2): Windows Update now looks up its services (`tas02.sls.update.microsoft.com`) through Windows' *automatic* proxy and ignores the WinHTTP proxy loco sets; behind a firewall that blocks Windows Update when it goes direct, every search failed with 0x80072EFE, and loco's diagnosis, which did go through the proxy, called the path fine. The agent now also sets an automatic configuration (PAC) served by loco: only the Windows Update domains go through loco, with a direct fallback if the proxy does not answer; everything else, users' browsing included, goes direct. It needs HTTP access for machines; loco leaves it alone if the machine's proxy is already set by a policy or if an account has its own proxy, and the Windows Update report says so.

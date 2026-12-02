@@ -110,6 +110,11 @@ handed out; deleting the group does too.
   keep up to date (App Installer, Edge, WebView2, Teams, OneDrive, Terminal) are never offered. Limits: the
   programs installed for a single user (in their profile) are not seen by the SYSTEM account; without App Installer (some editions of Windows Server), the page
   says so and only the Windows updates remain. Agents 2.175.0 and later.
+- **Google Play Games (Windows)**: winget's catalog carries the version of Google's installer (159.x), not the
+  application's (26.x), and its installer only reinstalls the base version: winget always believes it is out of
+  date and never updates it. The agent asks **Google Updater**, present on the device, which knows the channel and the
+  device's cohort (Google rolls out gradually): *Updates* shows the version Google offers to this device, and *Update*
+  has Google Updater install it (agents 2.218.0 and later).
 - **Software set aside, and repairing it (Windows)**: what winget cannot update on a device leaves the pending
   updates, but the device page keeps it in *Software set aside*, with the reason and two buttons: *Reinstall*
   (loco downloads the latest installer, uninstalls the software, then installs it — the download comes first, so a

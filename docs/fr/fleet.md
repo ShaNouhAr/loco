@@ -110,6 +110,11 @@ distribués ; supprimer le groupe aussi.
   tiennent à jour (App Installer, Edge, WebView2, Teams, OneDrive, Terminal) ne sont jamais proposés. Limites : les
   logiciels installés pour un seul utilisateur (dans son profil) ne sont pas vus par le compte SYSTEM ; sans App Installer (certaines éditions de Windows Server), la fiche le
   dit et seules les mises à jour Windows restent. Agents 2.175.0 et plus.
+- **Google Play Games (Windows)** : le catalogue winget porte la version de l'installeur de Google (159.x), pas celle
+  de l'application (26.x), et son installeur ne fait que réinstaller la version de base : winget le croit toujours en
+  retard et ne le met jamais à jour. L'agent interroge **Google Updater**, présent sur le poste, qui connaît le canal
+  et la cohorte du poste (Google déploie progressivement) : *Mises à jour* montre la version que Google propose à ce
+  poste, et *Mettre à jour* la fait installer par Google Updater (agents 2.218.0 et plus).
 - **Logiciels mis de côté, et leur réparation (Windows)** : ce que winget ne sait pas mettre à jour sur un poste
   quitte les mises à jour en attente, mais la fiche du poste le garde dans *Logiciels mis de côté*, avec la raison
   et deux boutons : *Réinstaller* (loco télécharge le dernier installeur, désinstalle le logiciel puis le pose — le

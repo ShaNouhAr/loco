@@ -17,6 +17,8 @@ device groups and devices), and delegation that respects everyone's rights and f
 
 In **Administration → Accounts**, give each user a profile. **Access profiles** lets you view the rights, duplicate a template and create or edit your own profiles. Existing accounts keep their profile and password when updating.
 
+When **creating** an account and when **resetting** its password, you type the password or have it generated: the generator's options set the length (8 to 64) and the characters used — upper case, lower case, digits, special characters, without look-alike characters (O 0 o I l 1 |) — with at least one of each ticked type and an estimated strength in bits, like KeePass; the browser remembers them. Left empty, a password is generated. The *Change at first sign-in* switch decides whether the person must replace it. The password is shown once, to be passed on.
+
 | Built-in profile | Default access |
 |---|---|
 | No access | No right; initial profile of pending directory accounts. |

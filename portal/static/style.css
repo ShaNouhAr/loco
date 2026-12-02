@@ -1520,6 +1520,28 @@ label.f > small.pw-rule.bad { color: var(--warn); }
 /* Création de compte : fenêtre en trois parties, profils en cartes à choisir. */
 dialog.account-dialog { width: min(760px, calc(100vw - 32px)); }
 .account-form { display: grid; gap: 18px; }
+/* Mot de passe à choisir ou à générer (comptes) : libellé, règle et options du générateur façon KeePass. */
+.pwbox > label { display: block; margin-bottom: 6px; font-size: 13px; font-weight: 500; }
+.pwbox > small.pw-rule { display: block; margin-top: 6px; font-size: 12px; line-height: 1.4; color: var(--text-3); }
+.pwbox > small.pw-rule.ok { color: var(--ok); }
+.pwbox > small.pw-rule.ok::before { content: "✓ "; }
+.pwbox > small.pw-rule.bad { color: var(--warn); }
+.pw-gen-toggle { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 12.5px; }
+.pw-gen-toggle .ui-icon { width: 14px; height: 14px; transition: transform .2s; }
+.pw-gen-toggle[aria-expanded="true"] .ui-icon { transform: rotate(90deg); }
+.pw-gen { display: grid; gap: 10px; margin-top: 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg-2); }
+.pw-gen[hidden] { display: none; }
+.pw-gen-len { display: flex; align-items: center; gap: 12px; font-size: 13px; }
+.pw-gen-len input[type="range"] { flex: 1; min-width: 0; accent-color: var(--accent); }
+.pw-gen-len output { min-width: 2.5ch; text-align: right; font-weight: 600; }
+.pw-gen .seg { justify-self: start; }
+.pw-gen-check { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); cursor: pointer; }
+.pw-gen-check .mono { margin-left: 4px; letter-spacing: .08em; white-space: nowrap; }
+.pw-gen-q { font-size: 12.5px; color: var(--text-2); }
+.pw-gen-q b { font-weight: 600; }
+.pw-gen-q.weak b { color: var(--err); }
+.pw-gen-q.fair b { color: var(--warn); }
+.pw-gen-q.strong b { color: var(--ok); }
 .role-choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px; margin: 0; padding: 0; border: 0; }
 .role-choices legend, .role-choices > .hint { grid-column: 1 / -1; }
 .role-choices legend { margin-bottom: 6px; padding: 0; font-size: 13px; font-weight: 500; }

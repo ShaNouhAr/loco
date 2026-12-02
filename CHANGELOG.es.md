@@ -2,6 +2,11 @@
 
 # Registro de cambios
 
+## 2.218.0 — 2026-12-03
+
+- **Contraseña elegida o generada, al restablecer como al crear una cuenta.** «Restablecer» abre ahora una ventana: escribe la nueva contraseña o la hace generar, y elige si deberá cambiarse en el primer inicio de sesión (vacía, se genera como antes). El generador tiene sus opciones, al estilo de KeePass: longitud de 8 a 64, mayúsculas, minúsculas, cifras, caracteres especiales, sin caracteres ambiguos (O 0 o I l 1 |), al menos un carácter de cada tipo marcado, fuerza estimada en bits; cambiar una opción regenera enseguida, y el navegador recuerda sus ajustes. Sorteo uniforme, con el azar del navegador.
+- **Google Play Games se actualiza de verdad.** El catálogo de winget lleva la versión del instalador de Google (159.x) en lugar de la de la aplicación (26.x) — defecto conocido, reintroducido en cada publicación — y su instalador solo reinstala la versión base: Play Games se quedaba «apartado». El agente consulta ahora a Google Updater, presente en el equipo, mediante la interfaz que Chrome usa para su página «Acerca de»: conoce el canal y la cohorte del equipo (Google despliega de forma progresiva), loco muestra la versión que Google ofrece realmente a este equipo, y *Actualizar* hace que Google Updater la instale.
+
 ## 2.217.2 — 2026-12-02
 
 - **Windows 11: Windows Update vuelve a pasar por loco.** Visto en la red de un colega (Windows 11 25H2): Windows Update busca ahora sus servicios (`tas02.sls.update.microsoft.com`) por el proxy *automático* de Windows e ignora el proxy WinHTTP que pone loco; detrás de un cortafuegos que corta Windows Update en directo, toda búsqueda fallaba con 0x80072EFE, y el diagnóstico de loco, que sí pasaba por el proxy, daba el camino por bueno. El agente pone ahora también una configuración automática (PAC) servida por loco: solo los dominios de Windows Update pasan por loco, con vuelta al directo si el proxy no responde; todo lo demás, navegación de los usuarios incluida, sale en directo. Requiere el acceso HTTP de los equipos; loco no la toca si el proxy del equipo ya está configurado por una directiva o si una cuenta tiene su propio proxy, y el informe de Windows Update lo indica.

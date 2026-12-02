@@ -1307,22 +1307,96 @@
     b.setAttribute("aria-pressed", "false"); b.setAttribute("aria-label", t("Afficher le mot de passe")); b.title = t("Afficher le mot de passe");
     wrap.appendChild(b);
   });
-  // Générer un mot de passe : lisible (sans caractères ambigus), 4 groupes de 5, aléa du navigateur ; affiché en clair.
-  var PW_ALPHABET = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  function randomPassword() {
-    var bytes = new Uint32Array(20), out = "";
-    crypto.getRandomValues(bytes);
-    for (var i = 0; i < 20; i++) out += (i && i % 5 === 0 ? "-" : "") + PW_ALPHABET[bytes[i] % PW_ALPHABET.length];
-    return out;
+  // Générer un mot de passe façon KeePass : longueur et types de caractères choisis dans les options du générateur
+  // (retenues par le navigateur), au moins un caractère de chaque type coché, tirage uniforme sans biais de modulo
+  // (aléa du navigateur) ; affiché en clair.
+  var PW_SETS = {upper: "ABCDEFGHIJKLMNOPQRSTUVWXYZ", lower: "abcdefghijklmnopqrstuvwxyz", digits: "0123456789",
+                 special: "!#$%&()*+,-./:;<=>?@[]^_{|}~"};
+  var PW_AMBIGUOUS = "O0oIl1|";
+  var PW_DEFAULTS = {length: 20, upper: true, lower: true, digits: true, special: true, unambiguous: true};
+  function pwOptions() {
+    var o = Object.assign({}, PW_DEFAULTS);
+    try { Object.assign(o, JSON.parse(localStorage.getItem("loco.pwgen") || "{}")); } catch (e) { /* réglages par défaut */ }
+    o.length = Math.min(64, Math.max(8, parseInt(o.length, 10) || PW_DEFAULTS.length));
+    return o;
   }
+  function pwPools(o) {
+    return ["upper", "lower", "digits", "special"].filter(function (k) { return o[k]; }).map(function (k) {
+      return o.unambiguous ? PW_SETS[k].split("").filter(function (c) { return PW_AMBIGUOUS.indexOf(c) < 0; }).join("") : PW_SETS[k];
+    });
+  }
+  function pwIndex(n) {                       // entier uniforme dans [0, n) : les tirages au-delà du dernier multiple de n sont rejetés
+    var limit = Math.floor(4294967296 / n) * n, buf = new Uint32Array(1);
+    do { crypto.getRandomValues(buf); } while (buf[0] >= limit);
+    return buf[0] % n;
+  }
+  function randomPassword(o) {
+    o = o || pwOptions();
+    var pools = pwPools(o);
+    if (!pools.length) pools = [PW_SETS.lower];
+    var all = pools.join(""), out = pools.map(function (pool) { return pool[pwIndex(pool.length)]; });
+    while (out.length < o.length) out.push(all[pwIndex(all.length)]);
+    for (var i = out.length - 1; i > 0; i--) { var j = pwIndex(i + 1), c = out[i]; out[i] = out[j]; out[j] = c; }
+    return out.join("");
+  }
+  function pwBits(o) { var n = pwPools(o).join("").length; return n ? Math.round(o.length * Math.log2(n)) : 0; }
+  function pwPanelRead(panel) {
+    var o = {};
+    $$("[data-gen-opt]", panel).forEach(function (i) { o[i.dataset.genOpt] = i.type === "checkbox" ? i.checked : +i.value; });
+    return o;
+  }
+  function pwPanelShow(panel, o) {
+    $$("[data-gen-opt]", panel).forEach(function (i) {
+      if (i.type === "checkbox") i.checked = !!o[i.dataset.genOpt]; else i.value = o[i.dataset.genOpt];
+    });
+    $("[data-gen-length]", panel).textContent = o.length;
+    var q = $("[data-gen-quality]", panel), bits = pwBits(o);
+    q.textContent = "";
+    q.className = "pw-gen-q" + (!bits ? "" : bits < 64 ? " weak" : bits < 90 ? " fair" : " strong");
+    if (!bits) { q.textContent = t("Cochez au moins un type de caractères."); return; }
+    var level = document.createElement("b");
+    level.textContent = bits < 64 ? t("faible") : bits < 90 ? t("correcte") : bits < 128 ? t("forte") : t("très forte");
+    q.append(t("Force estimée : %(bits)s bits", {bits: bits}) + " · ", level);
+  }
+  function fillGenerated(input, button) {
+    var eye = $(".reveal", input.parentElement);
+    input.value = randomPassword();
+    input.dataset.generated = "1";
+    input.type = "text";
+    if (eye) { eye.setAttribute("aria-pressed", "true"); eye.title = t("Masquer le mot de passe"); eye.setAttribute("aria-label", eye.title); }
+    if (button) { button.classList.remove("spun"); void button.offsetWidth; button.classList.add("spun"); }
+    input.dispatchEvent(new Event("input", {bubbles: true}));
+  }
+  $$(".pw-gen").forEach(function (panel) { pwPanelShow(panel, pwOptions()); });
+  document.addEventListener("input", function (e) {
+    var opt = e.target.closest && e.target.closest("[data-gen-opt]");
+    if (!opt) {
+      // Saisi au clavier : ce n'est plus un mot de passe généré, les options ne le remplacent plus.
+      if (e.isTrusted && e.target.matches && e.target.matches("input[data-pw-rules]")) e.target.dataset.generated = "0";
+      return;
+    }
+    var panel = opt.closest(".pw-gen"), o = pwPanelRead(panel);
+    try { localStorage.setItem("loco.pwgen", JSON.stringify(o)); } catch (err) { /* navigation privée */ }
+    $$(".pw-gen").forEach(function (other) { pwPanelShow(other, o); });       // même réglage dans chaque fenêtre
+    var input = document.getElementById(panel.dataset.genFor);
+    if (input && input.dataset.generated === "1" && pwBits(o)) fillGenerated(input, null);   // aperçu, comme KeePass
+  });
+  document.addEventListener("click", function (e) {
+    var toggle = e.target.closest("[data-gen-toggle]");
+    if (!toggle) return;
+    var panel = document.getElementById(toggle.dataset.genToggle), open = panel.hidden;
+    panel.hidden = !open;
+    toggle.setAttribute("aria-expanded", open ? "true" : "false");
+  });
   function checkPwRule(input) {
     var rule = document.getElementById(input.getAttribute("aria-describedby") || "");
     if (!rule) return;
-    var v = input.value, form = input.form, user = form && form.username ? form.username.value.trim().toLowerCase() : "";
+    var v = input.value, form = input.form;
+    var user = (input.dataset.pwUser || (form && form.username ? form.username.value : "")).trim().toLowerCase();
     var ok = v.length >= +input.dataset.pwRules && new Set(v).size >= 5 && !(user && v.toLowerCase().indexOf(user) >= 0);
     rule.classList.toggle("ok", !!v && ok);
     rule.classList.toggle("bad", !!v && !ok);
-    rule.textContent = !v ? t("Vide : un mot de passe sera généré à la création") :
+    rule.textContent = !v ? (input.dataset.pwEmpty || t("Vide : un mot de passe sera généré à la création")) :
       ok ? t("Mot de passe valide") : t("%(n)s caractères minimum, sans le nom du compte", {n: input.dataset.pwRules});
   }
   $$("input[data-pw-rules]").forEach(function (input) {
@@ -1334,13 +1408,25 @@
   document.addEventListener("click", function (e) {
     var b = e.target.closest("[data-generate]");
     if (!b) return;
-    var input = document.getElementById(b.dataset.generate), eye = $(".reveal", input.parentElement);
-    input.value = randomPassword();
-    input.type = "text";
-    if (eye) { eye.setAttribute("aria-pressed", "true"); eye.title = t("Masquer le mot de passe"); eye.setAttribute("aria-label", eye.title); }
-    b.classList.remove("spun"); void b.offsetWidth; b.classList.add("spun");
-    input.dispatchEvent(new Event("input", {bubbles: true}));
+    var input = document.getElementById(b.dataset.generate);
+    fillGenerated(input, b);
     input.focus(); input.select();
+  });
+  // Réinitialiser le mot de passe d'un compte : une seule fenêtre, remplie pour le compte choisi (choisir ou générer).
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-reset-account]"), dlg = $("#reset-account");
+    if (!b || !dlg) return;
+    var form = $("form", dlg), input = $("#reset-password", dlg), sso = b.dataset.sso === "1", eye = $(".reveal", input.parentElement);
+    form.setAttribute("action", b.dataset.resetAccount);
+    $("[data-reset-name]", dlg).textContent = b.dataset.name;
+    $("[data-reset-local]", dlg).hidden = sso; $("[data-reset-sso]", dlg).hidden = !sso;
+    $("[data-reset-ok]", dlg).hidden = sso; $("[data-reset-ok-sso]", dlg).hidden = !sso;
+    input.value = ""; input.type = "password"; input.dataset.generated = "0"; input.dataset.pwUser = b.dataset.name;
+    if (eye) { eye.setAttribute("aria-pressed", "false"); eye.title = t("Afficher le mot de passe"); eye.setAttribute("aria-label", eye.title); }
+    $('input[type="checkbox"][name="must_change"]', dlg).checked = true;
+    checkPwRule(input);
+    dlg.showModal();
+    input.focus();
   });
   /* ---------------------------------------------------------------- choix conditionnels et planification */
 

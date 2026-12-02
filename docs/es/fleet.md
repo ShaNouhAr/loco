@@ -110,6 +110,11 @@ distribuidos; eliminar el grupo también.
   mantienen al día (App Installer, Edge, WebView2, Teams, OneDrive, Terminal) nunca se proponen. Límites: los
   programas instalados para un solo usuario (en su perfil) no los ve la cuenta SYSTEM; sin App Installer (algunas ediciones de Windows Server), la ficha
   lo indica y solo quedan las actualizaciones de Windows. Agentes 2.175.0 y posteriores.
+- **Google Play Games (Windows)**: el catálogo de winget lleva la versión del instalador de Google (159.x), no la de
+  la aplicación (26.x), y su instalador solo reinstala la versión base: winget lo cree siempre desactualizado y nunca
+  lo actualiza. El agente consulta a **Google Updater**, presente en el equipo, que conoce el canal y la cohorte del
+  equipo (Google despliega de forma progresiva): *Actualizaciones* muestra la versión que Google ofrece a este equipo,
+  y *Actualizar* hace que Google Updater la instale (agentes 2.218.0 y posteriores).
 - **Programas apartados y su reparación (Windows)**: lo que winget no sabe actualizar en un equipo sale de las
   actualizaciones pendientes, pero la ficha del equipo lo conserva en *Programas apartados*, con el motivo y dos
   botones: *Reinstalar* (loco descarga el último instalador, desinstala el programa y lo vuelve a poner — primero la

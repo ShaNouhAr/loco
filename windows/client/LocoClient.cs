@@ -2278,6 +2278,20 @@ namespace Loco
                 // logiciel ne disparaît pas de la fiche du poste sans explication, et loco peut proposer de le réparer.
                 var skip = LoadWingetSkip();
                 int before = skip.Count;
+                foreach (string pid in skip.Keys.ToList())
+                    if (GoogleUpdaterApps.ContainsKey(pid)) skip.Remove(pid);      // jugés par Google Updater, plus mis de côté
+                foreach (var item in list)
+                {
+                    string appid;
+                    if (!GoogleUpdaterApps.TryGetValue(Str(item, "id"), out appid)) continue;
+                    string current, available, after;
+                    string error = GoogleUpdaterRun(appid, false, out current, out available, out after);
+                    item["updater"] = "google";                                  // serveurs 2.218.0 et plus
+                    item["available"] = error == "" ? available : "";
+                    // La version qui compte est celle que Google Updater sait installée : c'est à elle qu'il compare.
+                    if (current != "") item["version"] = current.Length > 60 ? current.Substring(0, 60) : current;
+                    if (error != "") item["updater_error"] = error.Length > 200 ? error.Substring(0, 200) : error;
+                }
                 lastExport = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var item in list) lastExport[Str(item, "id")] = Str(item, "version");
                 foreach (string pid in skip.Keys.ToList())
@@ -2302,7 +2316,145 @@ namespace Loco
         // 0x80190194) → le serveur résout l'installeur courant sur un miroir officiel et l'agent le pose après avoir
         // vérifié sa signature Authenticode ; (2) un installeur qui se termine brutalement hors session interactive
         // (iCUE, 0xC0000409) → rejoué en SYSTEM dans la session console active ; (3) un logiciel que l'éditeur tient
-        // lui-même à jour et dont winget ne verra jamais la version bouger (Google Play Games) → mis de côté « à jour ».
+        // lui-même à jour et dont winget ne verra jamais la version bouger → mis de côté « à jour » (Google Play Games,
+        // lui, est désormais confié à Google Updater : voir GoogleUpdaterApps).
+
+        // ---- Logiciels tenus à jour par Google Updater (Google Play Games)
+        // Le catalogue winget de Google Play Games porte le numéro de l'installeur de Google (159.x), pas celui de
+        // l'application (26.x) : winget le croit toujours en retard (winget-pkgs#418257, ouvert, réintroduit par le robot
+        // de publication). Et son installeur demande une INSTALLATION : Google répond avec la version de base, souvent
+        // celle déjà en place — d'où un « OK » sans effet. Le vrai juge est Google Updater, présent sur le poste : il
+        // connaît le canal (beta) et la cohorte du poste (déploiement progressif, vu en vrai : « Public_Beta » sans mise
+        // à jour quand une autre cohorte avait déjà la suivante), et il sait poser la mise à jour. loco l'interroge par
+        // l'interface COM que Chrome utilise pour sa page « À propos » (GoogleUpdate3Web), pour ces seuls logiciels.
+        static readonly Dictionary<string, string> GoogleUpdaterApps = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+            { "Google.PlayGames", "{47B07D71-505D-4665-AFD4-4972A30C6530}" },
+            { "Google.PlayGames.Beta", "{47B07D71-505D-4665-AFD4-4972A30C6530}" },
+        };
+        const string GoogleUpdaterProgId = "GoogleUpdate.Update3WebMachine";
+        // États de ICurrentState (interface d'Omaha reprise par Google Updater).
+        const int GuChecking = 3, GuUpdateAvailable = 4, GuInstallComplete = 14, GuNoUpdate = 16, GuError = 17;
+
+        static object GuGet(object target, string name, params object[] args)
+        {
+            return target.GetType().InvokeMember(name, BindingFlags.GetProperty, null, target, args);
+        }
+
+        static object GuCall(object target, string name, params object[] args)
+        {
+            return target.GetType().InvokeMember(name, BindingFlags.InvokeMethod, null, target, args);
+        }
+
+        // Version que Google Updater a enregistrée pour l'application (la plus sûre après une installation).
+        static string GoogleUpdaterVersion(string appid)
+        {
+            foreach (string key in new[] { @"SOFTWARE\WOW6432Node\Google\Update\Clients\", @"SOFTWARE\Google\Update\Clients\" })
+                try
+                {
+                    using (var k = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64).OpenSubKey(key + appid))
+                    {
+                        string pv = k == null ? null : k.GetValue("pv") as string;
+                        if (!string.IsNullOrEmpty(pv)) return pv;
+                    }
+                }
+                catch (Exception) { }
+            return "";
+        }
+
+        // Attend que l'état quitte « busy » (ou le délai) ; rend l'état atteint, -1 si le délai est passé.
+        static int GuWait(object app, int[] busy, int seconds, Action<int> percent)
+        {
+            var started = DateTime.UtcNow;
+            int last = -2;
+            while ((DateTime.UtcNow - started).TotalSeconds < seconds)
+            {
+                Thread.Sleep(500);
+                object state = GuGet(app, "currentState");
+                int value = Convert.ToInt32(GuGet(state, "stateValue"));
+                if (Array.IndexOf(busy, value) < 0) return value;
+                if (percent != null)
+                    try
+                    {
+                        long done = Convert.ToInt64(GuGet(state, "bytesDownloaded")), total = Convert.ToInt64(GuGet(state, "totalBytesToDownload"));
+                        int p = total > 0 ? (int)(done * 100 / total) : -1;
+                        if (p != last) { last = p; percent(p); }
+                    }
+                    catch (Exception) { }
+            }
+            return -1;
+        }
+
+        static string GuErrorText(object app)
+        {
+            try
+            {
+                object state = GuGet(app, "currentState");
+                int code = Convert.ToInt32(GuGet(state, "errorCode"));
+                string message = Convert.ToString(GuGet(state, "completionMessage")).Trim();
+                return "Google Updater : 0x" + unchecked((uint)code).ToString("X8") + (message != "" ? " " + message : "");
+            }
+            catch (Exception e) { return "Google Updater : " + e.Message; }
+        }
+
+        // Interroge Google Updater pour une application et, si « install », pose sa mise à jour. Rend "" si tout s'est
+        // bien passé — available vide : à jour pour ce poste —, sinon la raison de l'échec.
+        static string GoogleUpdaterRun(string appid, bool install, out string current, out string available, out string after, Action<int> percent = null)
+        {
+            current = GoogleUpdaterVersion(appid);
+            available = after = "";
+            Type type = Type.GetTypeFromProgID(GoogleUpdaterProgId);
+            if (type == null)
+                return Lang.T("Google Updater absent du poste", "Google Updater is not on this machine", "Google Updater no está en el equipo");
+            var held = new List<object>();
+            try
+            {
+                object server = Activator.CreateInstance(type); held.Add(server);
+                object bundle = GuCall(server, "createAppBundleWeb"); held.Add(bundle);
+                GuCall(bundle, "initialize");
+                GuCall(bundle, "createInstalledApp", appid);
+                object app = GuGet(bundle, "appWeb", 0); held.Add(app);
+                GuCall(bundle, "checkForUpdate");
+                int state = GuWait(app, new[] { 1, 2, GuChecking }, 120, null);
+                if (state == GuNoUpdate) return "";
+                if (state == GuError) return GuErrorText(app);
+                if (state != GuUpdateAvailable)
+                    return Lang.T("Google Updater ne répond pas (état ", "Google Updater does not answer (state ", "Google Updater no responde (estado ") + state + ")";
+                available = Convert.ToString(GuGet(GuGet(app, "currentState"), "availableVersion"));
+                if (!install) return "";
+                GuCall(bundle, "install");
+                // Téléchargement (près d'1 Go pour Play Games) puis installation : une heure au plus.
+                state = GuWait(app, new[] { GuUpdateAvailable, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15 }, 3600, percent);
+                after = GoogleUpdaterVersion(appid);
+                if (state == GuInstallComplete) return "";
+                if (state == GuError) return GuErrorText(app);
+                return Lang.T("installation par Google Updater inachevée (état ", "installation by Google Updater not finished (state ", "instalación por Google Updater sin terminar (estado ") + state + ")";
+            }
+            catch (Exception e) { return "Google Updater : " + (e.InnerException ?? e).Message; }
+            finally
+            {
+                foreach (object o in held) try { Marshal.FinalReleaseComObject(o); } catch (Exception) { }
+            }
+        }
+
+        static bool GoogleUpdaterUpgrade(string pid, string appid, List<string> lines, Action<string, string> markPkg, Action<int> percent)
+        {
+            string before, available, after;
+            string error = GoogleUpdaterRun(appid, true, out before, out available, out after, percent);
+            if (error != "")
+            {
+                lines.Add(Lang.T("ÉCHEC : ", "FAILED: ", "FALLO: ") + pid + " : " + error
+                    + Lang.T(" (réessayé à la prochaine mise à jour)", " (will be retried at the next update)", " (se reintentará en la próxima actualización)"));
+                if (markPkg != null) markPkg(pid, "failed");
+                return false;
+            }
+            ForgetFailure(pid);
+            if (available == "")
+                lines.Add(Lang.T("OK : ", "OK: ", "OK: ") + pid + Lang.T(" — déjà à jour selon Google Updater (", " — already up to date according to Google Updater (", " — ya actualizado según Google Updater (") + before + ")");
+            else
+                lines.Add(Lang.T("OK : ", "OK: ", "OK: ") + pid + " " + before + " → " + (after != "" ? after : available) + " (Google Updater)");
+            if (markPkg != null) markPkg(pid, "ok");
+            return true;
+        }
 
         const int TokenSessionId = 12;
         const uint MaximumAllowed = 0x02000000;
@@ -3065,6 +3217,14 @@ namespace Loco
                 if (progress != null) progress("install", pid, rank, ids.Count, -1);
                 if (markPkg != null) markPkg(pid, "running");
 
+                string googleApp;
+                if (GoogleUpdaterApps.TryGetValue(pid, out googleApp) && Type.GetTypeFromProgID(GoogleUpdaterProgId) != null)
+                {
+                    int index = rank;
+                    if (!GoogleUpdaterUpgrade(pid, googleApp, lines, markPkg, p => { if (progress != null) progress("install", pid, index, ids.Count, p); })) ok = false;
+                    continue;
+                }
+
                 // Repli fourni par le serveur : winget ne peut pas mettre ce logiciel à jour sur ce poste (fichier du
                 // manifeste retiré par l'éditeur, ex. HWiNFO) → installeur officiel téléchargé et vérifié par signature.
                 object descObj;
@@ -3178,7 +3338,7 @@ namespace Loco
                 if (code == 0 || result == 0x8A15010D || result == 0x8A150109 || result == 0x8A15010B)
                 {
                     // Faux positif : winget signale une réussite mais la version installée n'a pas bougé → l'éditeur gère
-                    // lui-même ses versions (Google Play Games) ; déjà à jour, inutile de le reproposer indéfiniment.
+                    // lui-même ses versions ; déjà à jour, inutile de le reproposer indéfiniment.
                     if (code == 0)
                     {
                         string before;

@@ -690,6 +690,63 @@ class TestAccountCreation(unittest.TestCase):
         self.assertIn('name="must_change"', page)
 
 
+class TestPasswordReset(unittest.TestCase):
+    """Réinitialisation : mot de passe choisi ou généré (options du générateur façon KeePass), changement à la première
+    connexion au choix — comme à la création du compte."""
+
+    def setUp(self):
+        self.admin = Browser()
+        self.admin.login("admin", ADMIN_PW)
+        self.admin.post("/accounts/add", {"role": "viewer", "username": "pw-reset", "password": "Premier-Mot-2026",
+                                          "must_change": ["0"]}, page="/accounts")
+        with connect() as conn:
+            self.uid = conn.execute("SELECT id FROM users WHERE username='pw-reset'").fetchone()[0]
+        self.addCleanup(self._drop)
+
+    @staticmethod
+    def _drop():
+        with connect() as conn:
+            conn.execute("DELETE FROM users WHERE username='pw-reset'")
+
+    def _reset(self, **data):
+        return self.admin.post(f"/accounts/{self.uid}/reset", data, page="/accounts")
+
+    def _must_change(self):
+        with connect() as conn:
+            return conn.execute("SELECT must_change FROM users WHERE id=?", (self.uid,)).fetchone()[0]
+
+    def test_a_chosen_password_without_forced_change(self):
+        self._reset(password="Zx!9-qT#r2&Lm4@w", must_change=["0"])
+        self.assertEqual(self._must_change(), 0)
+        page = self.admin.c.get("/accounts").get_data(as_text=True)
+        self.assertIn("Zx!9-qT#r2&amp;Lm4@w", page)                       # encart « Identifiants à transmettre »
+        self.assertEqual(Browser().login("pw-reset", "Zx!9-qT#r2&Lm4@w").status_code, 302)
+        self.assertEqual(Browser().login("pw-reset", "Premier-Mot-2026").status_code, 401)
+
+    def test_empty_means_generated_and_the_switch_is_honoured(self):
+        self._reset(password="", must_change=["0", "1"])
+        self.assertEqual(self._must_change(), 1)
+        page = self.admin.c.get("/accounts").get_data(as_text=True)
+        self.assertRegex(page, r'id="issued-pw"[^>]*>[a-zA-Z2-9]{5}(-[a-zA-Z2-9]{5}){3}<')
+
+    def test_a_weak_or_named_password_is_refused_and_nothing_changes(self):
+        for weak in ("court", "pw-reset-pw-reset-1"):
+            with self.subTest(weak):
+                self._reset(password=weak)
+                self.assertEqual(Browser().login("pw-reset", "Premier-Mot-2026").status_code, 302)   # inchangé
+
+    def test_the_page_offers_the_dialog_and_the_generator_options(self):
+        page = self.admin.c.get("/accounts").get_data(as_text=True)
+        self.assertIn(f'data-reset-account="/accounts/{self.uid}/reset"', page)
+        self.assertIn('<dialog id="reset-account"', page)
+        for field in ("new-password", "reset-password"):
+            self.assertIn(f'data-generate="{field}"', page)
+            self.assertIn(f'data-gen-toggle="{field}-gen"', page)
+        for option in ("length", "upper", "lower", "digits", "special", "unambiguous"):
+            self.assertIn(f'data-gen-opt="{option}"', page)
+        self.assertNotRegex(page, r'data-gen-opt="[a-z]+"[^>]*name=')     # les options ne partent jamais au serveur
+
+
 class TestWindowsUpdateBlock(unittest.TestCase):
     """Gel des mises à jour Windows par poste : case décochée par défaut, consigne portée au check-in."""
 

@@ -17,6 +17,8 @@ equipos y equipos elegidos), y delegación que respeta los permisos y el parque 
 
 En **Administración → Cuentas**, asigne un perfil a cada usuario. **Perfiles de acceso** permite consultar los permisos, duplicar un modelo y crear o modificar sus propios perfiles. Las cuentas existentes conservan su perfil y su contraseña al actualizar.
 
+Al **crear** una cuenta como al **restablecer** su contraseña, usted la escribe o la hace generar: las opciones del generador fijan la longitud (8 a 64) y los caracteres usados — mayúsculas, minúsculas, cifras, caracteres especiales, sin caracteres ambiguos (O 0 o I l 1 |) — con al menos uno de cada tipo marcado y una fuerza estimada en bits, al estilo de KeePass; el navegador las recuerda. Vacía, se genera una contraseña. El interruptor *Cambiar en el primer inicio de sesión* decide si la persona deberá sustituirla. La contraseña se muestra una vez, para transmitirla.
+
 | Perfil integrado | Acceso por defecto |
 |---|---|
 | Sin acceso | Ningún permiso; perfil inicial de las cuentas de directorio pendientes. |

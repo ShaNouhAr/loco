@@ -2,6 +2,11 @@
 
 # Journal des versions
 
+## 2.218.0 — 2026-12-03
+
+- **Mot de passe choisi ou généré, à la réinitialisation comme à la création d'un compte.** « Réinitialiser » ouvre maintenant une fenêtre : vous saisissez le nouveau mot de passe ou le faites générer, et choisissez s'il devra être changé à la première connexion (laissé vide, il est généré comme avant). Le générateur a ses options, à la façon de KeePass : longueur de 8 à 64, majuscules, minuscules, chiffres, caractères spéciaux, sans caractères ambigus (O 0 o I l 1 |), au moins un caractère de chaque type coché, force estimée en bits ; changer une option régénère aussitôt, et le navigateur retient vos réglages. Tirage uniforme, avec l'aléa du navigateur.
+- **Google Play Games se met vraiment à jour.** Le catalogue winget porte la version de l'installeur de Google (159.x) au lieu de celle de l'application (26.x) — défaut connu, réintroduit à chaque publication — et son installeur ne fait que réinstaller la version de base : Play Games restait « mis de côté ». L'agent interroge désormais Google Updater, présent sur le poste, par l'interface que Chrome utilise pour sa page « À propos » : il connaît le canal et la cohorte du poste (Google déploie progressivement), loco montre la version que Google propose vraiment à ce poste, et *Mettre à jour* la fait installer par Google Updater.
+
 ## 2.217.2 — 2026-12-02
 
 - **Windows 11 : Windows Update passe de nouveau par loco.** Vu sur le réseau d'un collègue (Windows 11 25H2) : Windows Update cherche désormais ses services (`tas02.sls.update.microsoft.com`) par le proxy *automatique* de Windows et ignore le proxy WinHTTP que loco pose ; derrière un pare-feu qui coupe Windows Update en direct, toute recherche échouait en 0x80072EFE, et le diagnostic de loco, passé, lui, par le proxy, disait le chemin bon. L'agent pose maintenant aussi une configuration automatique (PAC) servie par loco : seuls les domaines de Windows Update passent par loco, avec repli direct si le proxy ne répond pas ; tout le reste, navigation des utilisateurs comprise, part en direct. Elle demande l'accès HTTP des postes ; loco n'y touche pas si le proxy de la machine est déjà réglé par une stratégie ou si un compte a son propre proxy, et le rapport de Windows Update le dit.
