@@ -33,6 +33,7 @@ GROUPS = [
         ("remote.consent", L_("Régler l'accord avant le bureau distant"), L_("Exiger ou non que la personne devant le poste accepte chaque ouverture du bureau distant."), ("fleet.view",), True),
         ("remote.adb", L_("Ouvrir un terminal adb"), L_("Shell adb d'un appareil Android (utilisateur « shell » d'Android : applications, réglages, journaux) et son appairage."), ("fleet.view",), True),
         ("remote.files", L_("Gérer les fichiers du poste"), L_("Parcourir, téléverser, modifier et supprimer les fichiers du poste (accès complet, en root ou SYSTEM)."), ("fleet.view",), True),
+        ("remote.events", L_("Consulter l'observateur d'événements"), L_("Lire les journaux d'événements des postes Windows (Système, Application, Sécurité…), sans rien y modifier."), ("fleet.view",), True),
         ("fleet.reserve", L_("Se réserver un appareil"), L_("Se réserver un appareil avec un mot de passe : les autres comptes doivent le saisir pour ouvrir son terminal, son bureau à distance ou ses fichiers, ou pour le redémarrer. Le reste (mises à jour sans redémarrage, scripts, retrait de l'agent…) leur reste ouvert selon leurs droits."), ("fleet.view",), True),
     ]),
     (L_("Paquets APT"), [
@@ -152,11 +153,11 @@ DEFAULTS = {
     "admin": (N_("Administrateur"), N_("Accès complet, y compris aux futurs droits. Profil protégé."), set(PERMISSIONS)),
     "viewer": (N_("Lecture seule"), N_("Consultation des appareils, caches et catalogues locaux."), VIEWER),
     "operator": (N_("Opérateur"), N_("Inventaire, mises à jour individuelles et déploiement. Sans terminal, bureau ni redémarrage."),
-                 VIEWER | {"fleet.scan", "fleet.update", "fleet.install", "fleet.wake", "fleet.rename"}),
+                 VIEWER | {"fleet.scan", "fleet.update", "fleet.install", "fleet.wake", "fleet.rename", "remote.events"}),
     "repository_manager": (N_("Gestionnaire des dépôts"), N_("Gestion des paquets et installeurs. Aucun déploiement sur les postes."),
                            {k for k in PERMISSIONS if k.split('.')[0] in {"linux", "rpm", "flatpak", "windows", "store", "android"}} | {"dashboard.view"}),
     "auditor": (N_("Auditeur"), N_("Consultation, journal et son export, comptes et profils. Aucune modification."),
-                VIEWER | {"store.view", "system.view", "users.view", "roles.view", "audit.view", "audit.export", "alerts.view"}),
+                VIEWER | {"store.view", "system.view", "users.view", "roles.view", "audit.view", "audit.export", "alerts.view", "remote.events"}),
 }
 
 # Chaque route privée est déclarée. Une nouvelle route oubliée est refusée par défaut.
@@ -216,9 +217,9 @@ ENDPOINTS = {
     "fleet_update_all": "fleet.bulk_update", "fleet_update_selected": "fleet.update", "fleet_reboot_selected": "fleet.reboot",
     "fleet_rotate_key": "fleet.settings", "fleet_group_rotate_key": "fleet.settings", "fleet_threshold": "fleet.settings",
     "fleet_server_address": "fleet.settings", "fleet_settings": "fleet.settings",
-    "remote_open": ("remote.terminal", "remote.desktop", "remote.files", "remote.adb"),
+    "remote_open": ("remote.terminal", "remote.desktop", "remote.files", "remote.adb", "remote.events"),
     "remote_session": ("remote.terminal", "remote.desktop", "remote.files", "remote.adb", "homeassistant.shell", "proxmox.shell", "network.shell"),
-    "remote_io": ("remote.terminal", "remote.desktop", "remote.files", "remote.adb", "homeassistant.shell", "proxmox.shell", "network.shell"),
+    "remote_io": ("remote.terminal", "remote.desktop", "remote.files", "remote.adb", "remote.events", "homeassistant.shell", "proxmox.shell", "network.shell"),
     "remote_unlock_code": "remote.desktop",
     "wazuh": "wazuh.view", "wazuh_settings": "wazuh.manage", "wazuh_versions": "wazuh.manage",
     "wazuh_install": "wazuh.install", "wazuh_remove": "wazuh.install", "wazuh_access": "wazuh.manage",

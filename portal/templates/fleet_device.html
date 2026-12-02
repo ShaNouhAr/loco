@@ -198,6 +198,7 @@
       <button type="button" data-tab="supervision" aria-selected="false">{{ _("Supervision") }}{% if mon.now and not mon.now.stale and (mon.now.levels.values()|select('equalto', 'err')|list) %} <span class="st err" aria-label="{{ _('seuil dépassé') }}"></span>{% endif %}</button>
       <button type="button" data-tab="historique" aria-selected="false">{{ _("Historique") }}{% if history %} <span class="h-count">{{ history|length }}</span>{% endif %}</button>
       {% if files_ready and active %}<button type="button" data-tab="fichiers" aria-selected="false">{{ _("Fichiers") }}</button>{% endif %}
+      {% if events_ready %}<button type="button" data-tab="evenements" aria-selected="false">{{ _("Événements") }}</button>{% endif %}
       <button type="button" data-tab="details" aria-selected="false">{{ _("Détails") }}</button>
     </div>
 
@@ -544,6 +545,44 @@
     </div>
     {% endif %}
 
+    {% if events_ready %}
+    <div class="tab-panel" data-panel="evenements">
+      <div id="event-viewer" class="events" data-session-url="{{ url_for('remote_open', dev_id=dev.id) }}" data-csrf="{{ csrf }}"
+           data-link="{{ url_for('static', filename='relay-link.js') ~ '?v=' ~ asset_v }}" data-relay="{{ url_for('static', filename='relay-session.js') ~ '?v=' ~ asset_v }}"
+           data-logs="{{ event_logs|tojson|forceescape }}">
+        <div class="panel-h sub"><h2>{{ _("Observateur d'événements") }}</h2><div class="aside small muted" data-ev-status aria-live="polite">{{ _("Ouverture de la session…") }}</div></div>
+        <div class="ev-bar" data-ev-filters hidden>
+          <select data-ev-log aria-label="{{ _('Journal') }}"></select>
+          <div class="seg" role="group" aria-label="{{ _('Niveaux') }}" data-ev-levels>
+            {% for level, label, on in ((1, _("Critique"), True), (2, _("Erreur"), True), (3, _("Avertissement"), True), (4, _("Information"), False), (5, _("Détails"), False)) %}
+            <label><input type="checkbox" value="{{ level }}"{{ ' checked' if on }}><span>{{ label }}</span></label>
+            {% endfor %}
+          </div>
+          <div class="seg" role="radiogroup" aria-label="{{ _('Audit') }}" data-ev-audit hidden>
+            {% for value, label in (("", _("Tout")), ("failure", _("Échecs de l'audit")), ("success", _("Succès de l'audit"))) %}
+            <label><input type="radio" name="ev-audit" value="{{ value }}"{{ ' checked' if not value }}><span>{{ label }}</span></label>
+            {% endfor %}
+          </div>
+          <select data-ev-hours aria-label="{{ _('Période') }}">
+            <option value="1">{{ _("Dernière heure") }}</option>
+            <option value="24" selected>{{ _("24 dernières heures") }}</option>
+            <option value="168">{{ _("7 derniers jours") }}</option>
+            <option value="720">{{ _("30 derniers jours") }}</option>
+            <option value="0">{{ _("Tout l'historique") }}</option>
+          </select>
+          <input type="search" class="search-sm" data-ev-text placeholder="{{ _('Texte, source ou n° d’événement') }}" aria-label="{{ _('Rechercher dans les événements') }}">
+          <button type="button" class="btn sm" data-ev-refresh>{{ _("Actualiser") }}</button>
+        </div>
+        <div class="table-wrap"><table class="table-cards ev-table">
+          <thead><tr><th>{{ _("Date et heure") }}</th><th>{{ _("Niveau") }}</th><th>{{ _("Source") }}</th><th class="num">{{ _("N°") }}</th><th>{{ _("Message") }}</th></tr></thead>
+          <tbody data-ev-rows></tbody>
+        </table></div>
+        <div class="empty" data-ev-empty hidden>{{ _("Aucun événement pour ces filtres.") }}</div>
+        <div class="ev-more"><button type="button" class="btn sm ghost" data-ev-more hidden>{{ _("Événements plus anciens") }}</button></div>
+      </div>
+    </div>
+    {% endif %}
+
     <div class="tab-panel" data-panel="details">
       <div class="refresh-contents" data-refresh="tab-details">
       <dl class="kv">
@@ -848,6 +887,7 @@
 {% block scripts %}
 {% if reservation and not reservation.mine %}<script src="{{ url_for('static', filename='reserve.js') }}?v={{ asset_v }}"></script>{% endif %}
 {% if files_ready and dev.state == 'active' %}<script type="module" src="{{ url_for('static', filename='files.js') }}?v={{ asset_v }}"></script>{% endif %}
+{% if events_ready %}<script type="module" src="{{ url_for('static', filename='events.js') }}?v={{ asset_v }}"></script>{% endif %}
 {% if adb_view and adb_view.configured %}<script src="{{ url_for('static', filename='pattern-pad.js') }}?v={{ asset_v }}"></script>
 <script src="{{ url_for('static', filename='adb_unlock.js') }}?v={{ asset_v }}"></script>{% endif %}
 {% if adb_view and adb_view.configured %}<script src="{{ url_for('static', filename='adb_screen.js') }}?v={{ asset_v }}"></script>{% endif %}

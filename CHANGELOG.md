@@ -2,6 +2,11 @@
 
 # Changelog
 
+## 2.217.0 — 2026-12-02
+
+- **Event Viewer on Windows devices.** A device's page has a new **Events** tab: the System, Application, Security, Setup logs, and those of Windows Update, Microsoft Defender, BITS, the task scheduler, group policies, PowerShell, sign-ins and devices, read by the agent on request and read-only. Filters by level (critical, error, warning, information, verbose — audit failures and successes for Security), period and search (text, source or event ID), newest first by pages; a click shows an event in full (message, user, task, process, XML). New **View the Event Viewer** right (Administrator, Operator, Auditor), and MCP tool `read_event_log`, also usable in code mode and through the REST API. Requires agent 2.217.0.
+- **Wake-on-LAN: the refusal names the right card.** A machine on Wi-Fi with its Ethernet cable unplugged was reported as "Ethernet card Ethernet 7 unplugged" — a card that does not support wake-up — although its other card does. The message now names the card that can wake the machine, says when it was on Wi-Fi, and says plainly when no Ethernet card supports wake-up.
+
 ## 2.216.1 — 2026-12-02
 
 - **Windows: a recent installation is waited for, never stopped.** Seen on a colleague's network: right after updating RealVNC Server, loco stopped the uninstall of the old version that the installer had just started ("msiexec /qb /x … for 0 min"), and Windows Installer then refused every installation with 1601, agent update included, until a restart. Like Intune, ConfigMgr or Winget-AutoUpdate, loco now waits for an installation in progress (ten minutes at most, then the rest of the series is postponed); only an installation stuck for more than 30 minutes is stopped — including a custom action the Windows Installer service runs itself, which kept the installation open after its client was stopped. The device's page says it is waiting for Windows Installer. A 1601 is reported as such ("restart the machine"), and a restart starts the agent update attempts over.

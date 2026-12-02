@@ -443,7 +443,24 @@ class TestWhenItIsOffered(WakeTest):
         agent = self.agent("portable", [card(kind="wifi", wol="", name="wlan0"), card(up=False, networks=(), mac=OTHER_MAC)])
         self.off(agent)
         self.assertFalse(self.offered(agent))
-        self.assertIn("Carte Ethernet eth0 débranchée", self.device_page(agent))
+        self.assertIn("Le poste était en Wi-Fi à son dernier contact, câble Ethernet débranché : il ne se réveille que par sa carte « eth0 »",
+                      self.device_page(agent))
+
+    def test_the_message_names_the_card_that_can_wake_the_machine(self):
+        """Vu chez un collègue : « Carte Ethernet Ethernet 7 débranchée », une carte qui ne gère pas le réveil, alors que
+        l'autre carte du poste le gère. Le message nomme celle qui saurait réveiller le poste, sans « Ethernet » répété."""
+        agent = self.agent("thomas2", [card(name="Ethernet 7", wol="none", up=False, networks=(), mac=OTHER_MAC),
+                                       card(name="Ethernet", wol="on", up=False, networks=())])
+        self.off(agent)
+        page = self.device_page(agent)
+        self.assertIn("Câble Ethernet de la carte « Ethernet » débranché à son dernier contact", page)
+        self.assertNotIn("Ethernet 7", page.split("Câble Ethernet")[1][:80])
+        self.assertNotIn("Carte Ethernet Ethernet", page)
+
+    def test_no_ethernet_card_able_to_wake_is_said_plainly(self):
+        agent = self.agent("poste1", [card(name="Ethernet 7", wol="none", up=False, networks=())])
+        self.off(agent)
+        self.assertIn("Aucune carte Ethernet de ce poste ne gère le réveil.", self.device_page(agent))
 
     def test_plugged_in_but_with_no_address(self):
         agent = self.agent("poste1", [card(networks=())])

@@ -15,6 +15,8 @@ loco expone un **servidor MCP** (Model Context Protocol, el protocolo con el que
     - **Windows**: un `exit 3` devuelve su código sin cerrar la sesión; un error de PowerShell da el código 1.
   - **terminal interactivo** (`terminal_interact`): el LLM escribe y pulsa teclas (`{enter}`, `{ctrl+c}`, `{esc}`, flechas…) y lee la pantalla del terminal (120 × 40), para vim, top, las preguntas sí/no o PowerShell; la sesión conserva su estado de una llamada a otra; `reset` la sustituye por un shell nuevo — la vía de rescate si un programa se queda bloqueado;
   - **archivos**: recorrer, leer (texto o base64), escribir (sustitución atómica), crear una carpeta, copiar, mover, renombrar, cambiar los permisos, eliminar — herramientas distintas para la lectura, la escritura, la organización y la eliminación. `write_file` escribe el texto en **UTF-8 sin BOM** por defecto, en todas partes; `charset` (utf-8-bom, ascii, utf-16le-bom) y `newline` (lf, crlf) si hace falta. Para depositar código o una configuración, es mejor que el terminal: `Set-Content -Encoding UTF8` de PowerShell 5.1 añade un BOM (y entonces javac falla);
+  - **registros de eventos** (Windows): `read_event_log` lee los registros Sistema, Aplicación, Seguridad… en solo lectura, los más recientes primero, filtrados por nivel, periodo, origen, n.º o texto, por páginas, y un evento completo (mensaje, usuario, XML) — permiso **Consultar el visor de eventos**;
+
   - **archivos por adb** (Android emparejado): `push_file` y `pull_file` envían y recuperan un archivo como `adb push` / `adb pull`, con los permisos del usuario *shell* de Android (`/data/local/tmp`…). El contenido viaja en el cuerpo de la petición (hasta ~6 MB por llamada, en varias partes más allá), nunca en una línea de comandos, o va **directamente de un equipo a otro** (`from_device` / `to_device`, hasta 64 MB) — un `.dex` construido en un PC llega así a la tableta sin pasar por el asistente; se comprueba en el dispositivo (tamaño y SHA-256). Allí donde la aplicación loco no tiene acceso, `write_file` y `read_file` pasan solos por adb si la clave también tiene las herramientas adb;
   - **escritorio**: captura de pantalla devuelta como imagen al LLM (escritorio Windows o Linux, incluido GNOME con Wayland, pantalla de bloqueo, consola de texto de un equipo sin pantalla; zoom en una zona), clic, escritura de texto, teclas y atajos (Ctrl+Alt+Supr incluido), rueda — cada acción devuelve una nueva captura.
 
@@ -114,6 +116,7 @@ parque de su perfil; cada acción entra en el diario con su nombre («· API «n
   `GET /api/v1/overview`, `GET /api/v1/server`, `GET /api/v1/journal`.
 - **Recursos de las máquinas** (procesador, memoria, discos, red, tiempo desde el arranque):
   - `GET /api/v1/devices/{id}/resources` — un equipo, en bytes y porcentajes; `?history=1h|24h|7d` añade la curva;
+  - `GET /api/v1/devices/{id}/events` — registros de eventos de Windows, en solo lectura: `?log=System&levels=error&levels=warning&hours=24`, `source`, `event_id`, `text`, `before` para la página siguiente, `record` para un evento completo;
   - `GET /api/v1/resources?sort=memory&os=linux` — todo el parque, ordenable por `cpu`, `memory` o `disk` (el más cargado primero).
 
   Un equipo se designa por su **número** o su **nombre exacto**. Ejemplo:

@@ -2,6 +2,11 @@
 
 # Journal des versions
 
+## 2.217.0 — 2026-12-02
+
+- **Observateur d'événements sur les postes Windows.** La fiche d'un poste a un nouvel onglet **Événements** : les journaux Système, Application, Sécurité, Installation, et ceux de Windows Update, Microsoft Defender, BITS, du planificateur de tâches, des stratégies de groupe, de PowerShell, des ouvertures de session et des périphériques, lus par l'agent à la demande et en lecture seule. Filtres par niveau (critique, erreur, avertissement, information, détails — échecs et succès de l'audit pour Sécurité), période et recherche (texte, source ou numéro d'événement), les plus récents d'abord par pages ; un clic montre un événement en entier (message, utilisateur, tâche, processus, XML). Nouveau droit **Consulter l'observateur d'événements** (Administrateur, Opérateur, Auditeur), et outil MCP `read_event_log`, utilisable aussi en mode code et par l'API REST. Demande l'agent 2.217.0.
+- **Réveil à distance : le refus nomme la bonne carte.** Un poste en Wi-Fi, câble Ethernet débranché, était annoncé « Carte Ethernet Ethernet 7 débranchée » — une carte qui ne gère pas le réveil — alors que son autre carte le gère. Le message nomme maintenant la carte qui saurait réveiller le poste, dit s'il était en Wi-Fi, et dit franchement quand aucune carte Ethernet ne gère le réveil.
+
 ## 2.216.1 — 2026-12-02
 
 - **Windows : une installation récente est attendue, jamais arrêtée.** Vu sur le réseau d'un collègue : juste après la mise à jour de RealVNC Server, loco arrêtait la désinstallation de l'ancienne version que l'installeur venait de lancer (« msiexec /qb /x … depuis 0 min »), et Windows Installer refusait ensuite toute installation en 1601, mise à jour de l'agent comprise, jusqu'au redémarrage. Comme Intune, ConfigMgr ou Winget-AutoUpdate, loco attend maintenant une installation en cours (dix minutes au plus, puis la suite de la série est reportée) ; seule une installation figée depuis plus de 30 minutes est arrêtée — y compris une action personnalisée exécutée par le service Windows Installer lui-même, qui gardait l'installation ouverte après l'arrêt de son client. La fiche du poste dit qu'elle attend Windows Installer. Un 1601 est dit comme tel (« redémarrez le poste »), et un redémarrage remet à zéro les essais de mise à jour de l'agent.

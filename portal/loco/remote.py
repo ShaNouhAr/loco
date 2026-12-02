@@ -29,6 +29,7 @@ OPEN = ("waiting", "active")
 MCP_IDLE, MCP_DESKTOP_IDLE = 300, 120
 SERVER_SESSIONS, KIND_SESSIONS, DEVICE_SESSIONS = 8, 2, 4    # serveur, poste et type, poste (l'agent Windows n'en sert pas plus)
 CONSENT_VERSION = fleet.CONSENT_VERSION
+EVENTS_AGENT = fleet.EVENTS_AGENT
 # Cadence d'un agent sans session ouverte. Une session demandée attend le prochain relevé de l'agent : c'est le temps
 # d'ouverture d'un terminal ou d'un bureau. Poste regardé (fiche ouverte, session en cours ou tout juste fermée) : plusieurs
 # relevés par seconde. Sinon, aussi court que le parc le permet sans charger le serveur : IDLE_BUDGET échanges par
@@ -284,8 +285,10 @@ def _origin(row):
 def remote_open(dev_id):
     dev = fleet._get(dev_id)
     kind = request.form.get("kind")
-    if kind not in ("terminal", "desktop", "files", "adb") or dev["state"] != "active":
+    if kind not in ("terminal", "desktop", "files", "adb", "events") or dev["state"] != "active":
         abort(400)
+    if kind == "events" and dev["os_family"] != "windows":
+        abort(400)                                  # observateur d'événements : journaux Windows seulement
     require("remote." + kind)
     from . import reservations
     held = reservations.guard(dev, kind)            # poste réservé par un autre compte : son mot de passe d'abord
@@ -303,7 +306,7 @@ def remote_open(dev_id):
             serial = adb.ensure(dev)
         except ValueError as e:
             abort(409, str(e))
-    minimum = (0,) if kind == "adb" else (2, 23) if kind == "files" else (2, 4)
+    minimum = (0,) if kind == "adb" else (2, 23) if kind == "files" else EVENTS_AGENT if kind == "events" else (2, 4)
     if fleet.version_key(dev["agent_version"]) < minimum:
         abort(409, _("L'agent doit être mis à jour vers la version %(v)s.0.", v='.'.join(map(str, minimum))))
     consent = asks_consent(dev, kind, request.form.get("consent") == "1")
@@ -330,7 +333,7 @@ def remote_open(dev_id):
     if kind == "adb":
         from . import adb
         adb.start(sid, serial)
-    if kind == "files":                       # onglet intégré à la fiche du poste : pas de page dédiée (audit a validé)
+    if kind in ("files", "events"):           # onglets intégrés à la fiche du poste : pas de page dédiée (audit a validé)
         return {"sid": sid, "io": url_for("remote_io", sid=sid)}
     return redirect(url_for("remote_session", sid=sid, **({"view": "console"} if request.form.get("view") == "console" else {})))
 

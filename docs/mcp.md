@@ -15,6 +15,8 @@ loco exposes an **MCP server** (Model Context Protocol, the protocol through whi
     - **Windows**: an `exit 3` returns its code without closing the session; a PowerShell error gives code 1.
   - **interactive terminal** (`terminal_interact`): the LLM types and presses keys (`{enter}`, `{ctrl+c}`, `{esc}`, arrows…) and reads the terminal's screen (120 × 40), for vim, top, yes/no prompts or PowerShell; the session keeps its state from one call to the next; `reset` replaces it with a fresh shell — the fallback when a program is stuck;
   - **files**: browse, read (text or base64), write (atomic replacement), create a folder, copy, move, rename, change permissions, delete — separate tools for reading, writing, organizing and deleting. `write_file` writes the text as **UTF-8 without BOM** by default, everywhere; `charset` (utf-8-bom, ascii, utf-16le-bom) and `newline` (lf, crlf) if needed. To drop code or a configuration, it is better than the terminal: PowerShell 5.1's `Set-Content -Encoding UTF8` adds a BOM (javac then fails);
+  - **event logs** (Windows): `read_event_log` reads the System, Application, Security… logs read-only, newest first, filtered by level, period, source, event ID or text, by pages, and one event in full (message, user, XML) — **View the Event Viewer** right;
+
   - **files over adb** (paired Android): `push_file` and `pull_file` send and fetch a file like `adb push` / `adb pull`, with the rights of Android's *shell* user (`/data/local/tmp`…). The content travels in the request body (up to ~6 MB per call, in several parts beyond), never in a command line, or goes **directly from one device to another** (`from_device` / `to_device`, up to 64 MB) — a `.dex` built on a PC thus goes to the tablet without passing through the assistant; it is checked on the device (size and SHA-256). Where the loco app has no access, `write_file` and `read_file` go through adb by themselves if the key also has the adb tools;
   - **desktop**: screenshot returned as an image to the LLM (Windows or Linux desktop, including GNOME under Wayland, lock screen, text console of a device without a display; zoom on an area), click, text input, keys and shortcuts (Ctrl+Alt+Del included), scroll wheel — each action returns a new screenshot.
 
@@ -112,6 +114,7 @@ profile's fleet; each action goes into the audit log with its name ("· API "key
   `GET /api/v1/overview`, `GET /api/v1/server`, `GET /api/v1/journal`.
 - **Machine resources** (processor, memory, disks, network, time since boot):
   - `GET /api/v1/devices/{id}/resources` — one device, in bytes and percentages; `?history=1h|24h|7d` adds the curve;
+  - `GET /api/v1/devices/{id}/events` — Windows event logs, read-only: `?log=System&levels=error&levels=warning&hours=24`, `source`, `event_id`, `text`, `before` for the next page, `record` for one event in full;
   - `GET /api/v1/resources?sort=memory&os=linux` — the whole fleet, sortable by `cpu`, `memory` or `disk` (the busiest first).
 
   A device is named by its **number** or its **exact name**. Example:

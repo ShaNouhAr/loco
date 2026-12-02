@@ -148,7 +148,16 @@ def offer(dev, senders):
         return dict(refused, reason=_("Aucune carte Ethernet : un poste en Wi-Fi ne peut pas être réveillé."))
     plugged = [c for c in ethernet if c.get("up") and c.get("networks")]
     if not plugged:
-        return dict(refused, reason=_("Carte Ethernet %(name)s débranchée à son dernier contact.", name=ethernet[0].get("name", "")))
+        # Nommer la carte qui saurait réveiller le poste (vu chez un collègue : « Carte Ethernet Ethernet 7 », une carte
+        # qui ne gère pas le réveil, alors que sa vraie carte le gère), et dire si le poste était en Wi-Fi.
+        capable = [c for c in ethernet if c.get("wol") != "none"]
+        if not capable:
+            return dict(refused, reason=_("Aucune carte Ethernet de ce poste ne gère le réveil."))
+        card = next((c for c in capable if c.get("wol") == "on"), capable[0])
+        on_wifi = any(c.get("kind") == "wifi" and c.get("up") and c.get("networks") for c in cards)
+        if on_wifi:
+            return dict(refused, reason=_("Le poste était en Wi-Fi à son dernier contact, câble Ethernet débranché : il ne se réveille que par sa carte « %(name)s », câble branché.", name=card.get("name", "")))
+        return dict(refused, reason=_("Câble Ethernet de la carte « %(name)s » débranché à son dernier contact : le poste ne se réveille que câble branché.", name=card.get("name", "")))
     usable = [c for c in plugged if c.get("wol") not in ("off", "none")]
     if not usable:
         card = plugged[0]

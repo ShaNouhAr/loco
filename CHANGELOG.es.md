@@ -2,6 +2,11 @@
 
 # Registro de cambios
 
+## 2.217.0 — 2026-12-02
+
+- **Visor de eventos en los equipos Windows.** La ficha de un equipo tiene una nueva pestaña **Eventos**: los registros Sistema, Aplicación, Seguridad, Instalación, y los de Windows Update, Microsoft Defender, BITS, el programador de tareas, las directivas de grupo, PowerShell, los inicios de sesión y los dispositivos, leídos por el agente a demanda y en solo lectura. Filtros por nivel (crítico, error, advertencia, información, detalles — errores y aciertos de auditoría para Seguridad), periodo y búsqueda (texto, origen o n.º de evento), los más recientes primero por páginas; un clic muestra un evento completo (mensaje, usuario, tarea, proceso, XML). Nuevo permiso **Consultar el visor de eventos** (Administrador, Operador, Auditor), y herramienta MCP `read_event_log`, utilizable también en modo código y por la API REST. Requiere el agente 2.217.0.
+- **Encendido remoto: el rechazo nombra la tarjeta correcta.** Un equipo en Wi-Fi, con el cable Ethernet desconectado, se anunciaba como «Tarjeta Ethernet Ethernet 7 desconectada» — una tarjeta que no admite el encendido remoto — aunque su otra tarjeta sí lo admite. El mensaje nombra ahora la tarjeta que podría encender el equipo, indica si estaba en Wi-Fi y dice claramente cuando ninguna tarjeta Ethernet lo admite.
+
 ## 2.216.1 — 2026-12-02
 
 - **Windows: una instalación reciente se espera, nunca se detiene.** Visto en la red de un compañero: justo después de actualizar RealVNC Server, loco detenía la desinstalación de la versión antigua que el instalador acababa de lanzar («msiexec /qb /x … desde hace 0 min»), y Windows Installer rechazaba luego toda instalación con 1601, incluida la actualización del agente, hasta el reinicio. Como Intune, ConfigMgr o Winget-AutoUpdate, loco espera ahora una instalación en curso (diez minutos como máximo, después el resto de la serie se aplaza); solo se detiene una instalación bloqueada desde hace más de 30 minutos — incluida una acción personalizada que ejecuta el propio servicio Windows Installer, que mantenía la instalación abierta tras detener su cliente. La ficha del equipo indica que espera a Windows Installer. Un 1601 se indica como tal («reinicie el equipo»), y un reinicio pone a cero los intentos de actualización del agente.

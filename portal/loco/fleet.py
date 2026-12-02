@@ -45,6 +45,7 @@ SENT_TIMEOUT_HOURS = 6          # action transmise sans résultat : échec
 MAX_ATTEMPTS = 3                # transmissions d'une action que le poste n'a jamais démarrée, avant de la dire en échec
 REBOOT_HOLD = 300               # redémarrage annoncé par l'agent : rien d'autre ne lui est transmis avant son retour, ou ce délai
 AGENT_UPDATE_MINUTES = 15       # mise à jour de l'agent demandée : échec si, prévenu, il n'annonce pas la version du serveur dans ce délai
+EVENTS_AGENT = (2, 217)         # agents Windows qui servent l'observateur d'événements (session « events »)
 AGENT_UPDATE_HOLD_MINUTES = 60  # actions de mise à jour et d'installation retenues au plus ce temps pendant que l'agent se met à jour
 UPGRADE_TIMEOUT_HOURS = 24      # mise à niveau du système (version majeure) : longue, redémarrages compris ; échec au-delà
 UPGRADE_AGENT = (2, 171)        # agents qui savent passer leur poste à la version majeure suivante
@@ -948,6 +949,26 @@ def net_policy_text(dev):
         return (_("actif sur 1 Wi-Fi approuvé seulement") if count == 1 else
                 _("actif sur %(n)s Wi-Fi approuvés seulement", n=count) if count else _("en pause : aucun Wi-Fi approuvé"))
     return ""
+
+
+# Journaux d'événements proposés sur la fiche d'un poste Windows, dans cet ordre : ceux que l'agent trouve sur le poste.
+EVENT_LOGS = {
+    "System": L_("Système"), "Application": L_("Application"), "Security": L_("Sécurité"), "Setup": L_("Installation"),
+    "Microsoft-Windows-WindowsUpdateClient/Operational": L_("Windows Update"),
+    "Microsoft-Windows-Windows Defender/Operational": L_("Microsoft Defender"),
+    "Microsoft-Windows-Bits-Client/Operational": L_("Transferts BITS"),
+    "Microsoft-Windows-TaskScheduler/Operational": L_("Planificateur de tâches"),
+    "Microsoft-Windows-GroupPolicy/Operational": L_("Stratégies de groupe"),
+    "Microsoft-Windows-PowerShell/Operational": L_("PowerShell"),
+    "Microsoft-Windows-TerminalServices-LocalSessionManager/Operational": L_("Ouvertures de session"),
+    "Microsoft-Windows-Kernel-PnP/Configuration": L_("Périphériques"),
+}
+
+
+def events_ready(dev):
+    """L'observateur d'événements peut-il s'ouvrir sur la fiche de ce poste (Windows, agent récent, droit, actif) ?"""
+    return (dev["os_family"] == "windows" and dev["state"] == "active" and version_key(dev["agent_version"]) >= EVENTS_AGENT
+            and can("remote.events"))
 
 
 def agent_outdated(dev):
@@ -2693,6 +2714,7 @@ def fleet_device(dev_id):
                            consent_ready=version_key(dev["agent_version"]) >= CONSENT_VERSION,
                            consent_version=".".join(map(str, CONSENT_VERSION)),
                            files_ready=version_key(dev["agent_version"]) >= (2, 23) and can("remote.files"),
+                           events_ready=events_ready(dev), event_logs={k: str(v) for k, v in EVENT_LOGS.items()},
                            # Agents Linux (familles debian, rhel) et Windows : l'agent Android ne mesure pas l'espace disque.
                            disk_usage=version_key(dev["agent_version"]) >= (2, 186) and dev["os_family"] != "android",
                            gpu_offers=gpu_driver_offers(dev), gpu_busy=any(c["action"] == "gpu-driver" for c in waiting),

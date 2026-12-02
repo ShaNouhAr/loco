@@ -55,7 +55,7 @@ FILE_READ_MAX = 1024 * 1024
 FILE_CHUNK = 256 * 1024
 SCREEN_WIDTH = 1440                     # au-delà, la capture est réduite d'un facteur entier (lisible par l'assistant)
 POLL = 0.05
-MIN_AGENT = {"terminal": (2, 4), "desktop": (2, 4), "files": (2, 23), "adb": (0,)}
+MIN_AGENT = {"terminal": (2, 4), "desktop": (2, 4), "files": (2, 23), "adb": (0,), "events": fleet.EVENTS_AGENT}
 ANSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[P^_][^\x1b]*\x1b\\|\x1b[@-Z\\-_]|[\x00-\x08\x0b-\x1d\x7f]")
 B64_RE = re.compile(r"[^A-Za-z0-9+/=]")
 
@@ -1058,6 +1058,60 @@ def _delete_file(args):
         Files(chan).call("delete", path=_path(args))
     audit("parc.fichiers.suppression", f"{dev['hostname']} : {args['path'][:300]}{_via()}")
     return {"device_id": dev["id"], "path": args["path"], "deleted": True}
+
+
+# --------------------------------------------------------------------------- observateur d'événements (Windows)
+EVENT_LEVELS = {"critical": 1, "error": 2, "warning": 3, "information": 4, "verbose": 5}
+EVENT_LEVEL_NAMES = {v: k for k, v in EVENT_LEVELS.items()}
+
+
+@tool("read_event_log", "remote", "Read the event log", L_("Lire l'observateur d'événements"),
+      L_("Lire les journaux d'événements d'un poste Windows (Système, Application, Sécurité…), en lecture seule."),
+      ("fleet.view", "remote.events"),
+      "Read the Windows event logs of a device, read-only, newest first. Without `log`, lists the logs found on the device "
+      "with their record counts. Filters: `levels` (critical, error, warning, information, verbose; default critical, error, "
+      "warning), `hours` back (default 24, 0 = whole log), `source` (provider name), `event_id`, `text` searched in the "
+      "message and source, `audit` (failure/success, Security log only). Pages of up to 200 events: when `more` is true, "
+      "call again with `before` = the returned `next`. `record` returns one event in full (message, user, task, XML).",
+      {"device": DEVICE,
+       "log": {"type": "string", "maxLength": 256, "description": "Log name: System, Application, Security, Setup, or e.g. "
+               "Microsoft-Windows-WindowsUpdateClient/Operational."},
+       "levels": {"type": "array", "items": {"type": "string", "enum": list(EVENT_LEVELS)}, "maxItems": 5},
+       "hours": {"type": "integer", "minimum": 0, "maximum": 87600},
+       "source": {"type": "string", "maxLength": 200, "description": "Exact provider name, e.g. Service Control Manager."},
+       "event_id": {"type": "integer", "minimum": 1, "maximum": 65535},
+       "text": {"type": "string", "maxLength": 200},
+       "audit": {"type": "string", "enum": ["failure", "success"]},
+       "max": {"type": "integer", "minimum": 1, "maximum": 200, "description": "Events per page (default 50)."},
+       "before": {"type": "integer", "minimum": 1, "description": "Continue below this record number (`next` of the previous page)."},
+       "record": {"type": "integer", "minimum": 1, "description": "One event in full, by its record number."}},
+      ("device",))
+def _read_event_log(args):
+    dev = _device(args["device"])
+    if dev["os_family"] != "windows":
+        raise ToolError(f"{dev['hostname']} is not a Windows device: its logs are in journalctl (terminal_run).")
+    _active(dev)
+    with Channel(dev, "events") as chan:
+        caller = Files(chan)
+        if not args.get("log"):
+            hello = caller.call("hello")[0]
+            return {"device_id": dev["id"], "logs": hello.get("logs") or []}
+        if args.get("record"):
+            payload = caller.call("detail", log=args["log"], record=args["record"])[1]
+            return {"device_id": dev["id"], "log": args["log"], "record": args["record"], **json.loads(payload.decode("utf-8", "replace"))}
+        levels = [EVENT_LEVELS[v] for v in args.get("levels") or ["critical", "error", "warning"]]
+        fields = {"log": args["log"], "levels": levels, "hours": args.get("hours", 24), "max": args.get("max", 50)}
+        for key in ("source", "event_id", "text", "audit", "before"):
+            if args.get(key):
+                fields[key] = args[key]
+        header, payload = caller.call("query", timeout=60, **fields)
+    events = json.loads(payload.decode("utf-8", "replace") or "[]")
+    for e in events:
+        e["level"] = EVENT_LEVEL_NAMES.get(e.get("level"), "information")
+        e["time"] = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(e.get("time") or 0))
+    return {"device_id": dev["id"], "log": args["log"], "events": events, "more": bool(header.get("more")),
+            "next": header.get("next") or None, "scanned": header.get("scanned"),
+            "partial": bool(header.get("partial"))}
 
 
 # --------------------------------------------------------------------------- fichiers par adb (Android, utilisateur shell)

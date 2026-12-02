@@ -15,6 +15,8 @@ loco expose un **serveur MCP** (Model Context Protocol, le protocole par lequel 
     - **Windows** : un `exit 3` rend son code sans fermer la session ; une erreur PowerShell donne le code 1.
   - **terminal interactif** (`terminal_interact`) : le LLM tape et appuie sur des touches (`{enter}`, `{ctrl+c}`, `{esc}`, flèches…) et lit l’écran du terminal (120 × 40), pour vim, top, les invites oui/non ou PowerShell ; la session garde son état d’un appel à l’autre ; `reset` la remplace par un shell neuf — la voie de secours si un programme reste bloqué ;
   - **fichiers** : parcourir, lire (texte ou base64), écrire (remplacement atomique), créer un dossier, copier, déplacer, renommer, changer les droits, supprimer — outils distincts pour la lecture, l’écriture, l’organisation et la suppression. `write_file` écrit le texte en **UTF-8 sans BOM** par défaut, partout ; `charset` (utf-8-bom, ascii, utf-16le-bom) et `newline` (lf, crlf) au besoin. Pour déposer du code ou une configuration, il vaut mieux que le terminal : `Set-Content -Encoding UTF8` de PowerShell 5.1 ajoute un BOM (javac échoue alors) ;
+  - **journaux d’événements** (Windows) : `read_event_log` lit les journaux Système, Application, Sécurité… en lecture seule, les plus récents d’abord, filtrés par niveau, période, source, numéro ou texte, par pages, et un événement en entier (message, utilisateur, XML) — droit **Consulter l’observateur d’événements** ;
+
   - **fichiers par adb** (Android appairé) : `push_file` et `pull_file` envoient et récupèrent un fichier comme `adb push` / `adb pull`, avec les droits de l’utilisateur *shell* d’Android (`/data/local/tmp`…). Le contenu passe dans le corps de la requête (jusqu’à ~6 Mo par appel, en plusieurs parties au-delà), jamais dans une ligne de commande, ou va **directement d’un poste à l’autre** (`from_device` / `to_device`, jusqu’à 64 Mo) — un `.dex` construit sur un PC part ainsi sur la tablette sans passer par l’assistant ; il est vérifié sur l’appareil (taille et SHA-256). Là où l’application loco n’a pas accès, `write_file` et `read_file` passent d’eux-mêmes par adb si la clé a aussi les outils adb ;
   - **bureau** : capture d’écran renvoyée en image au LLM (bureau Windows ou Linux, y compris GNOME en Wayland, écran de verrouillage, console texte d’un poste sans affichage ; zoom sur une zone), clic, saisie de texte, touches et raccourcis (Ctrl+Alt+Suppr compris), molette — chaque action renvoie une nouvelle capture.
 
@@ -114,6 +116,7 @@ parc de son profil ; chaque action entre au journal avec son nom (« · API « n
   `GET /api/v1/overview`, `GET /api/v1/server`, `GET /api/v1/journal`.
 - **Ressources des machines** (processeur, mémoire, disques, réseau, durée depuis le démarrage) :
   - `GET /api/v1/devices/{id}/resources` — un poste, en octets et pourcentages ; `?history=1h|24h|7d` ajoute la courbe ;
+  - `GET /api/v1/devices/{id}/events` — journaux d’événements Windows, en lecture seule : `?log=System&levels=error&levels=warning&hours=24`, `source`, `event_id`, `text`, `before` pour la page suivante, `record` pour un événement en entier ;
   - `GET /api/v1/resources?sort=memory&os=linux` — tout le parc, triable par `cpu`, `memory` ou `disk` (le plus chargé d’abord).
 
   Un poste se désigne par son **numéro** ou son **nom exact**. Exemple :
