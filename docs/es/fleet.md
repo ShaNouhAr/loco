@@ -199,12 +199,15 @@ nuevo) y la retoma más tarde. Solo el instalador de la versión en marcha queda
 
 Un instalador detenido por loco puede dejar su instalación abierta *dentro* de Windows Installer (una acción
 personalizada que sigue esperando): toda instalación MSI del equipo se rechaza entonces con 1618, incluida la
-actualización del agente, aunque el bloqueo parezca libre. loco cierra en el acto lo que deja atrás, y lo que ocupa
-Windows Installer cuando loco tiene que instalar se detiene en el acto (Windows lo deshace limpiamente); solo se
-deja terminar la actualización del propio loco, y el servicio Windows Installer se detiene como último recurso. Un
-rechazo así no cuenta como un fallo de la actualización del agente (se reintenta en diez minutos). Para un equipo
-ya bloqueado con un agente más antiguo, el script integrado *Liberar Windows Installer* (Scripts) hace lo mismo;
-si no, reinicie el equipo.
+actualización del agente, aunque el bloqueo parezca libre. loco cierra en el acto lo que deja atrás. Una
+instalación que ocupa Windows Installer cuando loco tiene que instalar se **espera** mientras es reciente (diez
+minutos como máximo, después el resto de la serie se aplaza): puede ser la desinstalación de una versión antigua
+lanzada por el instalador anterior, y detenerla puede dejar Windows Installer inutilizable (1601) hasta el reinicio
+— como Intune, ConfigMgr o Winget-AutoUpdate, loco nunca la detiene. Solo una instalación **bloqueada desde hace más
+de 30 minutos** se detiene (Windows la deshace limpiamente), y el servicio Windows Installer como último recurso. Un
+rechazo «ocupado» (1618) no cuenta como un fallo de la actualización del agente (se reintenta dos minutos después),
+y un reinicio del equipo pone a cero sus intentos. Para un equipo ya bloqueado, el script integrado *Libérer Windows
+Installer* (Scripts) lo libera; si no, reinicie el equipo.
 
 **La actualización del agente va primero**, como en Winget-AutoUpdate o Tactical RMM: su código es lo que más cambia
 de una versión a otra (instaladores, Windows Installer, Windows Update). En Windows, una actualización o una

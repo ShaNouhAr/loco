@@ -1932,6 +1932,7 @@
  "Empêcher l'installation d'une mise à jour sur tout le parc ou un groupe, et lever ce blocage.": "Impedir la instalación de una actualización en todo el parque o un grupo, y levantar ese bloqueo.",
  "En attente": "En espera",
  "En attente d'approbation · aucun accès": "A la espera de aprobación · sin acceso",
+ "En attente de Windows Installer (une autre installation en cours)": "Esperando a Windows Installer (otra instalación en curso)",
  "En attente de confirmation sur l'appareil": "Esperando la confirmación en el dispositivo",
  "En attente de l'accord de l'utilisateur…": "Esperando la aprobación del usuario…",
  "En attente de l'accord…": "Esperando la aprobación…",

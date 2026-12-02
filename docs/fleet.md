@@ -199,11 +199,14 @@ new one) and resumes it later. Only the installer of the running version stays c
 
 An installer stopped by loco can leave its installation open *inside* Windows Installer (a custom action still
 waiting): every MSI installation of the machine is then refused with 1618, the agent's update included, although
-the lock looks free. loco closes what it leaves behind right away, and whatever occupies Windows Installer when loco
-has to install is stopped at once (Windows rolls it back); only loco's own update is left to finish, and the
-Windows Installer service is stopped as a last resort. Such a refusal does not count as a failed agent update
-(retried within ten minutes). For a machine already blocked with an older agent, the built-in script *Release
-Windows Installer* (Scripts) does the same, or restart the machine.
+the lock looks free. loco closes what it leaves behind right away. An installation that occupies Windows Installer
+when loco has to install is **waited for** while it is recent (ten minutes at most, then the rest of the series is
+postponed): it may be the uninstall of an old version started by the previous installer, and stopping it can leave
+Windows Installer unusable (1601) until a restart — as Intune, ConfigMgr or Winget-AutoUpdate do, loco never stops
+it. Only an installation **stuck for more than 30 minutes** is stopped (Windows rolls it back), then the Windows
+Installer service as a last resort. A busy refusal (1618) does not count as a failed agent update (retried two
+minutes later), and a restart of the machine starts the agent update attempts over. For a machine already blocked,
+the built-in script *Libérer Windows Installer* (Scripts) frees it, or restart the machine.
 
 **The agent update comes first**, as with Winget-AutoUpdate or Tactical RMM: its code is what changes the most from
 one version to the next (installers, Windows Installer, Windows Update). On Windows, an update or a software

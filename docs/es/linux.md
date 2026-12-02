@@ -47,7 +47,7 @@ y actualiza el software. La salida detallada de apt está en `/var/log/loco-inst
 - `--admin-allow`: redes que abren la interfaz y `/metrics`. Por defecto: como `--allow`.
   Recomendado: solo la red de administración.
 
-El filtrado lo aplican nginx (todos los puertos web) y el propio apt-cacher-ng (tcpwrappers). El propio servidor (127.0.0.1) siempre está autorizado. Sigue siendo aconsejable un cortafuegos de red por delante.
+El filtrado lo aplican nginx (todos los puertos web) y el propio apt-cacher-ng (tcpwrappers). El propio servidor (127.0.0.1) siempre está autorizado. Sigue siendo aconsejable un cortafuegos de red por delante. Una dirección rechazada recibe una página que la indica y dice dónde un administrador añade su red (*Administration › Configuration*, «Qui peut joindre loco» en el appliance), en lugar de un «403 Forbidden» a secas; no se dice nada de las redes autorizadas.
 
 ## 4. Autoridad de certificación y HTTPS
 

@@ -168,6 +168,20 @@ class TestServing(unittest.TestCase):
         windows = (ROOT / "portal/locowin.py").read_text(encoding="utf-8")
         self.assertIn('"snippets/loco-relay.conf": tpl("nginx-relay-snippet.conf")', windows)
 
+    def test_a_refused_address_is_told_why_without_hiding_the_portal_own_refusals(self):
+        """Vu en vrai (2026-12-02) : un collègue arrivant par un VPN dont la plage n'était pas ouverte n'obtenait que le
+        « 403 Forbidden » brut de nginx. La page dit maintenant son adresse et le remède, sans rien dire des réseaux
+        autorisés ; les 403 du portail lui-même (droits d'un compte) ne sont pas remplacés."""
+        portal = (ROOT / "conf/nginx-portal.conf").read_text(encoding="utf-8")
+        self.assertIn("error_page 403 @loco_refused;", portal)
+        block = portal[portal.index("location @loco_refused {"):].split("\n    }", 1)[0]
+        self.assertIn("return 403 ", block)
+        self.assertIn("<code>$remote_addr</code>", block)
+        self.assertIn("Qui peut joindre loco", block)
+        self.assertNotIn("include snippets/", block)                     # la page elle-même n'est jamais refusée
+        self.assertNotRegex(portal, r"(?m)^\s*proxy_intercept_errors\s+on")   # les 403 du portail passent tels quels
+        self.assertNotIn("$allow", block)
+
     def test_stopping_the_service_does_not_wait_for_the_persistent_connections(self):
         # Vu sur une appliance : nginx attendait dix secondes que les agents rendent leur connexion, le service mettait
         # douze secondes à s'arrêter, et le supervisord relancé entre-temps échouait quatre fois sur les cinq permises.

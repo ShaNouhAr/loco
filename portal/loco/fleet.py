@@ -1378,6 +1378,7 @@ PROGRESS_STEPS = {"download": L_("Téléchargement"), "verify": L_("Vérificatio
                   "signature": L_("Vérification de la signature"),
                   "windows_update": L_("Mises à jour Windows"), "updates": L_("Mises à jour du système"),
                   "flatpak": L_("Applications Flatpak"), "confirm": L_("En attente de confirmation sur l'appareil"),
+                  "msi_wait": L_("En attente de Windows Installer (une autre installation en cours)"),
                   "os_upgrade": L_("Mise à jour vers une nouvelle version")}
 # Phases d'une mise à jour du système (étape « updates ») : préparation, téléchargement puis installation.
 UPDATE_PHASES = {"prepare": L_("Préparation"), "download": L_("Téléchargement"), "install": L_("Installation")}
@@ -1439,10 +1440,10 @@ def progress_view(raw):
                 "phase": phase, **extra}
     # Part de chaque logiciel : téléchargement 0-60 %, vérification 60-70 %, installation 70-100 %.
     within = {"download": 0.6 * (p.get("percent") or 0) / 100, "verify": 0.6, "signature": 0.6, "install": 0.7, "confirm": 0.8,
-              "windows_update": 0.0}[p["step"]]
+              "windows_update": 0.0, "msi_wait": 0.0}[p["step"]]
     overall = round(100 * ((index - 1) + within) / total)
-    if p["step"] == "confirm":
-        label = str(PROGRESS_STEPS["confirm"]) + (f" · {p['app']}" if p.get("app") else "")
+    if p["step"] in ("confirm", "msi_wait"):
+        label = str(PROGRESS_STEPS[p["step"]]) + (f" · {p['app']}" if p.get("app") else "")
     else:
         label = PROGRESS_STEPS[p["step"]] + (f" de {p['app']}" if p.get("app") else "")
     if p["step"] == "download" and "percent" in p:

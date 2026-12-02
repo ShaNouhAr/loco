@@ -478,6 +478,15 @@ class TestUpdateWaitsForTheAgent(DeliveryTest):
         # Le compte rendu garde ce que l'ancien agent avait déjà fait, puis ce que le nouveau a fini.
         self.assertEqual(self.commands()[update]["output"], "OK : 7zip.7zip\nMise à jour de l'agent d'abord\nOK : WinMerge.WinMerge")
 
+    def test_waiting_for_windows_installer_is_shown_as_such(self):
+        """Une série qui attend une installation étrangère (dix minutes au plus) le dit sur la fiche, au lieu de rester
+        affichée sur l'étape d'avant (vu en essai réel : « Mises à jour Windows » pendant dix minutes)."""
+        view = fleet.progress_view(json.dumps({"step": "msi_wait", "app": "7zip.7zip", "index": 1, "total": 3}))
+        self.assertTrue(view["label"].startswith("En attente de Windows Installer"))
+        self.assertIn("7zip.7zip", view["label"])
+        self.assertIn("1/3", view["label"])
+        self.assertEqual(fleet._progress({"step": "msi_wait", "app": "7zip.7zip", "index": 1, "total": 3})["step"], "msi_wait")
+
     def test_only_a_running_action_can_be_deferred(self):
         update = self.queue("update")
         with transaction() as conn:

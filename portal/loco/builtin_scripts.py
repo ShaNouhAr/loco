@@ -182,12 +182,28 @@ $ok = $true
 foreach ($dir in (Join-Path $env:SystemRoot 'SoftwareDistribution'), (Join-Path $env:SystemRoot 'System32\catroot2')) {
     if (-not (Test-Path $dir)) { continue }
     $leaf = Split-Path $dir -Leaf
-    try {
-        Rename-Item -Path $dir -NewName ($leaf + '.loco-' + $stamp) -ErrorAction Stop
-        Write-Output ('Mis de cote : ' + $dir)
-    } catch {
-        $ok = $false
-        Write-Output ('Impossible de mettre de cote ' + $dir + ' : ' + $_.Exception.Message)
+    $moved = $false
+    # Le service de chiffrement (cryptsvc) redemarre de lui-meme des qu'un programme verifie une signature et reprend
+    # catroot2 : on l'arrete juste avant chaque essai (vu en vrai : acces refuse au premier essai).
+    for ($try = 1; $try -le 5 -and -not $moved; $try++) {
+        if ($leaf -eq 'catroot2') { Stop-Service -Name cryptsvc -Force -ErrorAction SilentlyContinue }
+        try {
+            Rename-Item -Path $dir -NewName ($leaf + '.loco-' + $stamp) -ErrorAction Stop
+            $moved = $true
+            Write-Output ('Mis de cote : ' + $dir)
+        } catch {
+            $why = $_.Exception.Message
+            Start-Sleep -Seconds 2
+        }
+    }
+    if (-not $moved) {
+        if ($leaf -eq 'catroot2') {
+            # Sans gravite : catroot2 (catalogue des signatures) se reconstruit seul ; SoftwareDistribution suffit le plus souvent.
+            Write-Output ('catroot2 laisse en place (utilise par le service de chiffrement : ' + $why + ') : sans gravite.')
+        } else {
+            $ok = $false
+            Write-Output ('Impossible de mettre de cote ' + $dir + ' : ' + $why)
+        }
     }
     # Copies des reinitialisations precedentes : gardees une semaine.
     Get-ChildItem -Path (Split-Path $dir -Parent) -Filter ($leaf + '.loco-*') -Directory -ErrorAction SilentlyContinue |
@@ -249,10 +265,18 @@ BUILTINS = [
 
 
 def seed(conn, now):
-    """Insère les scripts intégrés absents, une seule fois chacun (drapeau en base) : une suppression par l'admin tient."""
+    """Insère les scripts intégrés absents, une seule fois chacun (drapeau en base) : une suppression par l'admin tient.
+    Un script intégré que personne n'a modifié (toujours signé « loco ») suit sa dernière version : un correctif du
+    script (vu en vrai : catroot2 refusé) arrive ainsi aux serveurs déjà installés ; une version retouchée reste à qui
+    l'a retouchée."""
     for item in BUILTINS:
         key = "seed_script_" + item["flag"]
         if conn.execute("SELECT 1 FROM settings WHERE key=?", (key,)).fetchone():
+            row = conn.execute("SELECT id, content, description FROM scripts WHERE name=? AND platform=? AND updated_by='loco'",
+                               (item["name"], item["platform"])).fetchone()
+            if row and (row[1] != item["content"] or row[2] != item["description"]):
+                conn.execute("UPDATE scripts SET content=?, description=?, version=version+1, updated_at=? WHERE id=?",
+                             (item["content"], item["description"], now, row[0]))
             continue
         conn.execute("INSERT INTO scripts (name, description, platform, content, created_at, updated_at, updated_by) "
                      "VALUES (?,?,?,?,?,?,'loco')",

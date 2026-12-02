@@ -200,12 +200,15 @@ nouveau) et la reprend plus tard. Seul l'installeur de la version en marche rest
 
 Un installeur arrêté par loco peut laisser son installation ouverte *dans* Windows Installer (une action
 personnalisée qui attend encore) : toute installation MSI du poste est alors refusée en 1618, mise à jour de
-l'agent comprise, bien que le verrou paraisse libre. loco referme tout de suite ce qu'il laisse derrière lui, et ce
-qui occupe Windows Installer quand loco doit installer est arrêté sur-le-champ (Windows l'annule proprement) ;
-seule la mise à jour de loco lui-même est laissée finir, et le service Windows Installer est arrêté en dernier
-recours. Un tel refus ne compte pas comme un échec de la mise à jour de l'agent (repris dans les dix minutes). Pour
-un poste déjà bloqué avec un agent plus ancien, le script intégré *Libérer Windows Installer* (Scripts) fait de
-même, sinon redémarrez le poste.
+l'agent comprise, bien que le verrou paraisse libre. loco referme tout de suite ce qu'il laisse derrière lui. Une
+installation qui occupe Windows Installer quand loco doit installer est **attendue** tant qu'elle est récente (dix
+minutes au plus, puis la suite de la série est reportée) : ce peut être la désinstallation d'une ancienne version
+lancée par l'installeur précédent, et l'arrêter peut laisser Windows Installer inutilisable (1601) jusqu'au
+redémarrage — comme Intune, ConfigMgr ou Winget-AutoUpdate, loco ne l'arrête jamais. Seule une installation **figée
+depuis plus de 30 minutes** est arrêtée (Windows l'annule proprement), puis le service Windows Installer en dernier
+recours. Un refus « occupé » (1618) ne compte pas comme un échec de la mise à jour de l'agent (reprise deux minutes
+plus tard), et un redémarrage du poste remet à zéro ses essais. Pour un poste déjà bloqué, le script intégré
+*Libérer Windows Installer* (Scripts) le libère, sinon redémarrez le poste.
 
 **La mise à jour de l'agent passe d'abord**, comme chez Winget-AutoUpdate ou Tactical RMM : son code est ce qui change
 le plus d'une version à l'autre (installeurs, Windows Installer, Windows Update). Sous Windows, une mise à jour ou une

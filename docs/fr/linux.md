@@ -47,7 +47,7 @@ et met à jour le logiciel. La sortie détaillée d'apt est dans `/var/log/loco-
 - `--admin-allow` : réseaux qui ouvrent l'interface et `/metrics`. Par défaut : comme `--allow`.
   Recommandé : le seul réseau d'administration.
 
-Le filtrage est appliqué par nginx (tous les ports web) et par apt-cacher-ng lui-même (tcpwrappers). Le serveur lui-même (127.0.0.1) est toujours autorisé. Un pare-feu réseau en amont reste conseillé.
+Le filtrage est appliqué par nginx (tous les ports web) et par apt-cacher-ng lui-même (tcpwrappers). Le serveur lui-même (127.0.0.1) est toujours autorisé. Un pare-feu réseau en amont reste conseillé. Une adresse refusée reçoit une page qui la donne et dit où un administrateur ajoute son réseau (*Administration › Configuration*, « Qui peut joindre loco » sur l'appliance), au lieu d'un « 403 Forbidden » brut ; rien n'est dit des réseaux autorisés.
 
 ## 4. Autorité de certification et HTTPS
 

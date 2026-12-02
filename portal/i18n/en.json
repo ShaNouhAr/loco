@@ -1932,6 +1932,7 @@
  "Empêcher l'installation d'une mise à jour sur tout le parc ou un groupe, et lever ce blocage.": "Prevent an update from being installed on the whole fleet or a group, and lift that block.",
  "En attente": "Pending",
  "En attente d'approbation · aucun accès": "Waiting for approval · no access",
+ "En attente de Windows Installer (une autre installation en cours)": "Waiting for Windows Installer (another installation in progress)",
  "En attente de confirmation sur l'appareil": "Waiting for confirmation on the device",
  "En attente de l'accord de l'utilisateur…": "Waiting for the user's approval…",
  "En attente de l'accord…": "Waiting for approval…",

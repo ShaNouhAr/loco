@@ -2,6 +2,13 @@
 
 # Changelog
 
+## 2.216.1 — 2026-12-02
+
+- **Windows: a recent installation is waited for, never stopped.** Seen on a colleague's network: right after updating RealVNC Server, loco stopped the uninstall of the old version that the installer had just started ("msiexec /qb /x … for 0 min"), and Windows Installer then refused every installation with 1601, agent update included, until a restart. Like Intune, ConfigMgr or Winget-AutoUpdate, loco now waits for an installation in progress (ten minutes at most, then the rest of the series is postponed); only an installation stuck for more than 30 minutes is stopped — including a custom action the Windows Installer service runs itself, which kept the installation open after its client was stopped. The device's page says it is waiting for Windows Installer. A 1601 is reported as such ("restart the machine"), and a restart starts the agent update attempts over.
+- **Windows Update diagnosis**: it also probes `fe2cr.update.microsoft.com`, the first server Windows Update contacts, and exchanges a request after the TLS handshake, to spot a firewall that cuts the traffic once it recognises it.
+- **Built-in script "Réinitialiser Windows Update"**: catroot2, held again by the cryptographic service, is retried and no longer fails the reset. Built-in scripts nobody edited now follow their latest version on servers already installed.
+- **Refused address**: instead of nginx's bare "403 Forbidden", a page gives the address and where an administrator allows its network.
+
 ## 2.216.0 — 2026-12-01
 
 - **The agent update comes first.** Like Winget-AutoUpdate or Tactical RMM, loco now updates its Windows agent before anything else: an update or a software installation waits for the new agent (*after the agent update* on the device's page, one hour at most). A passing refusal ("Windows Installer busy (1618)", or an agent install still running that an older agent reported as "msiexec wrote nothing") no longer lifts the wait — that is how a device got its update on the old agent and stayed stuck on *installing Microsoft.VSTOR · software 4/7*.

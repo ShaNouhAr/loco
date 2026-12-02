@@ -47,7 +47,7 @@ and updates the software. apt's detailed output is in `/var/log/loco-install.log
 - `--admin-allow`: networks that open the interface and `/metrics`. By default: like `--allow`.
   Recommended: the administration network only.
 
-Filtering is applied by nginx (all the web ports) and by apt-cacher-ng itself (tcpwrappers). The server itself (127.0.0.1) is always allowed. A network firewall upstream is still advised.
+Filtering is applied by nginx (all the web ports) and by apt-cacher-ng itself (tcpwrappers). The server itself (127.0.0.1) is always allowed. A network firewall upstream is still advised. A refused address gets a page that gives it and says where an administrator adds its network (*Administration › Configuration*, “Who can reach loco” on the appliance), instead of a bare “403 Forbidden”; nothing is said about the allowed networks.
 
 ## 4. Certificate authority and HTTPS
 

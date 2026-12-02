@@ -262,7 +262,23 @@ class TestBuiltinScripts(unittest.TestCase):
                      "Rename-Item -Path $dir", "AddDays(-7)", "netsh.exe winhttp show proxy"):
             self.assertIn(step, reset)
         self.assertNotIn("winhttp reset", reset)                         # le proxy (peut-être d'entreprise) n'est pas touché
+        # catroot2 « accès refusé » vu en vrai : cryptsvc redémarre seul ; arrêté avant chaque essai, et sans gravité s'il résiste.
+        self.assertIn("if ($leaf -eq 'catroot2') { Stop-Service -Name cryptsvc -Force", reset)
+        self.assertIn("for ($try = 1; $try -le 5 -and -not $moved; $try++)", reset)
+        self.assertIn("catroot2 laisse en place", reset)
         self.assertNotRegex(reset, "[éèêàçù]")
+
+    def test_an_untouched_builtin_follows_its_latest_version_but_an_edited_one_is_kept(self):
+        """Un correctif d'un script intégré (catroot2 refusé, vu en vrai) doit arriver aux serveurs déjà installés ; une
+        version retouchée par un administrateur n'est jamais écrasée."""
+        self.builtin.seed(self.conn, "2026-01-01 00:00:00")
+        self.conn.execute("UPDATE scripts SET content='ancien' WHERE name='Réinitialiser Windows Update'")
+        self.conn.execute("UPDATE scripts SET content='retouche', updated_by='marie' WHERE name='Nettoyer les fichiers temporaires'")
+        self.builtin.seed(self.conn, "2026-12-02 00:00:00")
+        rows = {n: (c, v) for n, c, v in self.conn.execute("SELECT name, content, version FROM scripts")}
+        self.assertEqual(rows["Réinitialiser Windows Update"], (self.builtin.RESET_WU_WINDOWS, 2))
+        self.assertEqual(rows["Nettoyer les fichiers temporaires"], ("retouche", 1))
+        self.assertEqual(len(rows), len(self.builtin.BUILTINS))            # rien de recréé
 
     def test_deletion_is_not_undone(self):
         self.builtin.seed(self.conn, "2026-01-01 00:00:00")

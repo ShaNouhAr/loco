@@ -2,6 +2,13 @@
 
 # Journal des versions
 
+## 2.216.1 — 2026-12-02
+
+- **Windows : une installation récente est attendue, jamais arrêtée.** Vu sur le réseau d'un collègue : juste après la mise à jour de RealVNC Server, loco arrêtait la désinstallation de l'ancienne version que l'installeur venait de lancer (« msiexec /qb /x … depuis 0 min »), et Windows Installer refusait ensuite toute installation en 1601, mise à jour de l'agent comprise, jusqu'au redémarrage. Comme Intune, ConfigMgr ou Winget-AutoUpdate, loco attend maintenant une installation en cours (dix minutes au plus, puis la suite de la série est reportée) ; seule une installation figée depuis plus de 30 minutes est arrêtée — y compris une action personnalisée exécutée par le service Windows Installer lui-même, qui gardait l'installation ouverte après l'arrêt de son client. La fiche du poste dit qu'elle attend Windows Installer. Un 1601 est dit comme tel (« redémarrez le poste »), et un redémarrage remet à zéro les essais de mise à jour de l'agent.
+- **Diagnostic de Windows Update** : il sonde aussi `fe2cr.update.microsoft.com`, premier serveur que contacte Windows Update, et échange une requête après la négociation TLS, pour repérer un pare-feu qui coupe le trafic une fois reconnu.
+- **Script intégré « Réinitialiser Windows Update »** : catroot2, repris par le service de chiffrement, est réessayé et ne fait plus échouer la réinitialisation. Les scripts intégrés que personne n'a modifiés suivent maintenant leur dernière version sur les serveurs déjà installés.
+- **Adresse refusée** : au lieu du « 403 Forbidden » brut de nginx, une page donne l'adresse et dit où un administrateur autorise son réseau.
+
 ## 2.216.0 — 2026-12-01
 
 - **La mise à jour de l'agent passe d'abord.** Comme Winget-AutoUpdate ou Tactical RMM, loco met maintenant à jour son agent Windows avant tout le reste : une mise à jour ou une installation de logiciel attend le nouvel agent (*après la mise à jour de l'agent* sur la fiche du poste, une heure au plus). Un refus passager (« Windows Installer occupé (1618) », ou une installation de l'agent encore en cours qu'un agent plus ancien disait « msiexec n'a rien écrit ») ne lève plus l'attente — c'est ainsi qu'un poste recevait sa mise à jour sur l'ancien agent et restait bloqué sur *installation de Microsoft.VSTOR · logiciel 4/7*.
