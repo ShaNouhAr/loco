@@ -13,6 +13,7 @@ des fils de gunicorn à l'interface et aux agents.
   les zones modifiées transitent ; rendu PNG, clics, frappes et touches."""
 import base64
 import binascii
+import contextlib
 import hashlib
 import json
 import math
@@ -20,6 +21,7 @@ import os
 import re
 import secrets
 import shlex
+import shutil
 import struct
 import tempfile
 import threading
@@ -910,8 +912,8 @@ def _read_file(args):
         serial = _android_via_adb(dev, error)
         if serial is None:
             raise
-        whole = _adb_get(dev, serial, _path(args))
-        size, data, via = len(whole), bytearray(whole[offset:offset + wanted]), "adb"
+        with _adb_pulled(serial, _path(args)) as (local, size, _digest):
+            data, via = bytearray(_read_range(local, offset, wanted)), "adb"
     out = {"device_id": dev["id"], "path": args["path"], "size": size, "offset": offset, "bytes": len(data),
            "complete": offset + len(data) >= size, **({"via": via} if via else {})}
     if args.get("encoding") == "base64":
@@ -1119,8 +1121,8 @@ def _read_event_log(args):
 # écrit et lit là où l'application loco ne peut pas (/data/local/tmp…). Le contenu passe dans le corps de la requête ou
 # directement d'un poste à l'autre, jamais dans une ligne de commande ; il est vérifié sur l'appareil (taille, SHA-256).
 
-ADB_FILE_MAX = 64 * 1024 * 1024
 STAGE_TTL = 3600                                           # envoi en plusieurs parties : abandonné au bout d'une heure
+STAGE_RESERVE = 512 * 1024 * 1024                          # place toujours laissée libre sur le serveur loco
 
 
 def _adb_serial(dev):
@@ -1148,12 +1150,42 @@ def _stage_dir():
     return folder
 
 
+def _room(size):
+    """Pas de taille maximale : une copie passe par le disque du serveur loco, jamais par sa mémoire. Elle n'est refusée
+    que si elle n'y tient pas (en laissant STAGE_RESERVE de libre)."""
+    free = shutil.disk_usage(_stage_dir()).free
+    if size + STAGE_RESERVE > free:
+        raise ToolError(f"Not enough free space on the loco server for {size} bytes ({free // (1024 * 1024)} MB free).")
+
+
+def _adb_seconds(size):
+    """Délai d'un adb push / pull : un quart d'heure, plus une seconde par Mo (1 Mo/s au moins)."""
+    return 900 + size // (1024 * 1024)
+
+
+def _unlink(path):
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
+
+
+def _file_digest(local):
+    """(taille, sha256) d'un fichier du serveur, lu par morceaux."""
+    digest, size = hashlib.sha256(), 0
+    with open(local, "rb") as f:
+        while chunk := f.read(1024 * 1024):
+            digest.update(chunk)
+            size += len(chunk)
+    return size, digest.hexdigest()
+
+
 def _adb_check(serial, path):
     """(taille, sha256 ou "") du fichier sur l'appareil."""
     from . import adb
     q = shlex.quote(path)
     rc, out = adb.run(["-s", serial, "shell", f"stat -c %s {q} 2>&1; (sha256sum {q} || toybox sha256sum {q}) 2>/dev/null"],
-                      timeout=180)
+                      timeout=1800)
     lines = out.splitlines()
     if rc != 0 or not lines or not lines[0].strip().isdigit():
         raise ToolError(f"{path}: {adb._clean(out) or 'not found on the device'}")
@@ -1164,7 +1196,7 @@ def _adb_check(serial, path):
 def _adb_push_file(dev, serial, local, path, mode=None):
     """adb push d'un fichier du serveur, droits éventuels, puis contrôle sur l'appareil : (taille, sha256)."""
     from . import adb
-    rc, out = adb.run(["-s", serial, "push", local, path], timeout=900)
+    rc, out = adb.run(["-s", serial, "push", local, path], timeout=_adb_seconds(os.path.getsize(local)))
     if rc != 0:
         raise ToolError(f"adb push {path}: {adb._clean(out)}")
     if mode:
@@ -1174,67 +1206,92 @@ def _adb_push_file(dev, serial, local, path, mode=None):
     return _adb_check(serial, path)
 
 
+def _adb_push_checked(dev, serial, local, path, mode, length, expected):
+    """Fichier du serveur (length octets, SHA-256 expected) → appareil par adb, vérifié là-bas : (taille, sha256)."""
+    size, digest = _adb_push_file(dev, serial, local, path, mode)
+    if size != length or (digest and digest != expected):
+        raise ToolError(f"{path} arrived damaged on the device ({size} of {length} bytes, SHA-256 {digest or '?'}).")
+    return size, digest or expected
+
+
 def _adb_put(dev, serial, data, path, mode=None):
     """Octets → fichier de l'appareil par adb, vérifié (taille et SHA-256) : (taille, sha256)."""
     fd, local = tempfile.mkstemp(dir=_stage_dir(), prefix="push-")
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(data)
-        size, digest = _adb_push_file(dev, serial, local, path, mode)
+        return _adb_push_checked(dev, serial, local, path, mode, len(data), hashlib.sha256(data).hexdigest())
     finally:
-        os.unlink(local)
-    expected = hashlib.sha256(data).hexdigest()
-    if size != len(data) or (digest and digest != expected):
-        raise ToolError(f"{path} arrived damaged on the device ({size} of {len(data)} bytes, SHA-256 {digest or '?'}).")
-    return size, digest or expected
+        _unlink(local)
 
 
-def _adb_get(dev, serial, path, limit=ADB_FILE_MAX):
-    """Fichier de l'appareil par adb pull (vérifié par sa taille) : ses octets."""
+def _adb_pull(serial, path, local, size):
     from . import adb
-    size, _digest = _adb_check(serial, path)
-    if size > limit:
-        raise ToolError(f"{path} is {size} bytes: at most {limit // (1024 * 1024)} MB here.")
+    rc, out = adb.run(["-s", serial, "pull", path, local], timeout=_adb_seconds(size))
+    if rc != 0:
+        raise ToolError(f"adb pull {path}: {adb._clean(out)}")
+
+
+@contextlib.contextmanager
+def _adb_pulled(serial, path):
+    """Fichier de l'appareil tiré par adb dans un fichier temporaire du serveur, de toute taille, vérifié (taille, et
+    SHA-256 quand l'appareil sait le calculer) : (chemin local, taille, sha256). Effacé à la sortie."""
+    size, on_device = _adb_check(serial, path)
+    _room(size)
     fd, local = tempfile.mkstemp(dir=_stage_dir(), prefix="pull-")
     os.close(fd)
     try:
-        rc, out = adb.run(["-s", serial, "pull", path, local], timeout=900)
-        if rc != 0:
-            raise ToolError(f"adb pull {path}: {adb._clean(out)}")
-        with open(local, "rb") as f:
-            data = f.read()
+        _adb_pull(serial, path, local, size)
+        length, digest = _file_digest(local)
+        if length != size or (on_device and on_device != digest):
+            raise ToolError(f"{path} changed or arrived incomplete ({length} of {size} bytes): retry.")
+        yield local, size, digest
     finally:
-        os.unlink(local)
-    if len(data) != size:
-        raise ToolError(f"{path} changed or arrived incomplete ({len(data)} of {size} bytes): retry.")
-    return data
+        _unlink(local)
 
 
-def _files_read(dev, path, limit=ADB_FILE_MAX):
-    """Tout un fichier d'un autre poste, par le gestionnaire de fichiers de son agent."""
-    data = bytearray()
-    with Channel(dev, "files") as chan:
+def _read_range(local, offset, wanted):
+    with open(local, "rb") as f:
+        f.seek(offset)
+        return f.read(wanted)
+
+
+def _files_download(dev, path):
+    """Tout un fichier d'un autre poste, par le gestionnaire de fichiers de son agent, dans un fichier temporaire du
+    serveur (de toute taille, par morceaux) : son chemin, à effacer par l'appelant."""
+    fd, local = tempfile.mkstemp(dir=_stage_dir(), prefix="copy-")
+    done = False
+    try:
+        with os.fdopen(fd, "wb") as out, Channel(dev, "files") as chan:
+            files = Files(chan)
+            offset = 0
+            while True:
+                header, chunk = files.call("read", path=path, offset=offset, length=FILE_CHUNK, timeout=60)
+                if offset == 0:
+                    _room(header.get("size", 0))
+                out.write(chunk)
+                offset += len(chunk)
+                if header.get("eof") or not chunk:
+                    break
+        done = True
+        return local
+    finally:
+        if not done:
+            _unlink(local)
+
+
+def _files_upload(dev, path, local):
+    """Un fichier du serveur → un autre poste, par le gestionnaire de fichiers de son agent, par morceaux."""
+    with open(local, "rb") as src, Channel(dev, "files") as chan:
         files = Files(chan)
+        size, offset = os.fstat(src.fileno()).st_size, 0
         while True:
-            header, chunk = files.call("read", path=path, offset=len(data), length=FILE_CHUNK, timeout=60)
-            if header.get("size", 0) > limit:
-                raise ToolError(f"{path} is {header['size']} bytes: at most {limit // (1024 * 1024)} MB here.")
-            data += chunk
-            if header.get("eof") or not chunk:
-                return bytes(data)
-
-
-def _files_write(dev, path, data):
-    with Channel(dev, "files") as chan:
-        files = Files(chan)
-        offset = 0
-        while True:
-            chunk = data[offset:offset + FILE_CHUNK]
-            final = offset + len(chunk) >= len(data)
+            chunk = src.read(FILE_CHUNK)
+            final = offset + len(chunk) >= size or not chunk
             files.call("write", chunk, path=path, offset=offset, final=final, timeout=60)
             offset += len(chunk)
             if final:
-                return
+                return offset
 
 
 def _other_device(args, key, verb):
@@ -1253,12 +1310,13 @@ def _other_device(args, key, verb):
       "can write where the loco app cannot, such as /data/local/tmp. Two ways:\n"
       "- content_base64: the file in base64, in the request body (never in a command line). Up to ~6 MB per call; for "
       "a larger file send parts in order with offset (bytes already sent) and final=false, then the last part with "
-      "final=true.\n"
+      "final=true; as many parts as needed.\n"
       "- from_device + from_path: loco copies the file straight from another loco device (a PC that built it, for "
-      "instance), up to 64 MB, without it going through your context — the right way for builds (.dex, .apk). Needs "
-      "the file tools (read_file) in this access too.\n"
-      "The file is then checked on the device: size and SHA-256 (sha256 lets you give the expected one). mode sets its "
-      "permissions, e.g. 755. The parent folder must exist.",
+      "instance), whatever its size, without it going through your context — the right way for builds (.dex, .apk). "
+      "Needs the file tools (read_file) in this access too.\n"
+      "No size limit: the file goes through the loco server's disk, never its memory (a large one takes a few "
+      "minutes). It is then checked on the device: size and SHA-256 (sha256 lets you give the expected one). mode sets "
+      "its permissions, e.g. 755. The parent folder must exist.",
       {"device": DEVICE,
        "path": {"type": "string", "minLength": 1, "maxLength": 4096, "description": "Absolute destination path on the Android device."},
        "content_base64": {"type": "string", "maxLength": 8_000_000, "description": "File content (or this part of it), base64."},
@@ -1283,7 +1341,7 @@ def _push_file(args):
         if not (args.get("from_device") and args.get("from_path")):
             raise ToolError("from_device and from_path go together.")
         source = _other_device(args, "from_device", "from")
-        data = _files_read(source, _path(args, "from_path"))
+        local = _files_download(source, _path(args, "from_path"))
         origin = f" (copié de {source['hostname']} : {args['from_path'][:200]})"
     else:
         try:
@@ -1291,31 +1349,30 @@ def _push_file(args):
         except (binascii.Error, ValueError):
             raise ToolError("content_base64 is not valid base64.")
         offset, final = args.get("offset", 0), args.get("final", True)
-        stage = os.path.join(_stage_dir(), "part-" + hashlib.sha256(
+        local = os.path.join(_stage_dir(), "part-" + hashlib.sha256(
             f"{g.mcp['token']['id']}:{dev['id']}:{path}".encode()).hexdigest()[:32])
-        have = os.path.getsize(stage) if os.path.exists(stage) else 0
+        have = os.path.getsize(local) if os.path.exists(local) else 0
         if offset == 0:
             have = 0
         if offset != have:
             raise ToolError(f"Expected offset {have} (bytes received so far for {path}), not {offset}.")
-        if have + len(part) > ADB_FILE_MAX:
-            raise ToolError("At most 64 MB per file.")
-        with open(stage, "r+b" if offset else "wb") as f:
-            os.chmod(stage, 0o600)
+        _room(len(part))
+        with open(local, "r+b" if offset else "wb") as f:
+            os.chmod(local, 0o600)
             f.seek(offset)
             f.write(part)
             f.truncate()
         if not final:
             return {"device_id": dev["id"], "path": path, "received": have + len(part), "final": False,
                     "message": "Part kept on the loco server: send the next one with this offset, the last with final=true."}
-        with open(stage, "rb") as f:
-            data = f.read()
-        os.unlink(stage)
         origin = ""
-    digest = hashlib.sha256(data).hexdigest()
-    if expected and expected != digest:
-        raise ToolError(f"The content does not match sha256 (received {len(data)} bytes, SHA-256 {digest}): nothing was written.")
-    size, on_device = _adb_put(dev, serial, data, path, mode)
+    try:
+        length, digest = _file_digest(local)
+        if expected and expected != digest:
+            raise ToolError(f"The content does not match sha256 (received {length} bytes, SHA-256 {digest}): nothing was written.")
+        size, on_device = _adb_push_checked(dev, serial, local, path, mode, length, digest)
+    finally:
+        _unlink(local)
     audit("parc.fichiers.ecriture", f"{dev['hostname']} : {path[:250]} ({size} octets, par adb){origin}{_via()}")
     return {"device_id": dev["id"], "hostname": dev["hostname"], "path": path, "written": size, "sha256": on_device,
             "verified": True, **({"mode": mode} if mode else {})}
@@ -1327,8 +1384,9 @@ def _push_file(args):
       "Fetch a file from an Android device paired with loco, through adb, as Android's \"shell\" user (like adb pull): "
       "it reads where the loco app cannot. Returns the size, the SHA-256 and the content from offset, up to max_bytes "
       "(default 24 KB, 1 MB per call): text, or base64 with encoding=base64. To copy the file to another loco device "
-      "instead (an APK, a log, a screenshot to a PC), give to_device + to_path: the whole file goes there directly, up to "
-      "64 MB, and is checked by its size (needs the file tools, write_file, in this access too).",
+      "instead (an APK, a log, a screenshot to a PC), give to_device + to_path: the whole file goes there directly, "
+      "whatever its size (through the loco server's disk, never its memory), checked by its size and SHA-256 (needs "
+      "the file tools, write_file, in this access too).",
       {"device": DEVICE,
        "path": {"type": "string", "minLength": 1, "maxLength": 4096, "description": "Absolute path on the Android device."},
        "offset": {"type": "integer", "minimum": 0, "description": "Start offset in bytes (default 0)."},
@@ -1346,17 +1404,17 @@ def _pull_file(args):
         if not (args.get("to_device") and args.get("to_path")):
             raise ToolError("to_device and to_path go together.")
         target = _other_device(args, "to_device", "to")
-        data = _adb_get(dev, serial, path)
-        _files_write(target, _path(args, "to_path"), data)
-        audit("parc.fichiers.ecriture", f"{target['hostname']} : {args['to_path'][:200]} ({len(data)} octets, copiés de "
+        with _adb_pulled(serial, path) as (local, size, digest):
+            _files_upload(target, _path(args, "to_path"), local)
+        audit("parc.fichiers.ecriture", f"{target['hostname']} : {args['to_path'][:200]} ({size} octets, copiés de "
                                         f"{dev['hostname']} : {path[:200]} par adb){_via()}")
-        return {"device_id": dev["id"], "path": path, "size": len(data), "sha256": hashlib.sha256(data).hexdigest(),
+        return {"device_id": dev["id"], "path": path, "size": size, "sha256": digest,
                 "copied_to": {"device_id": target["id"], "hostname": target["hostname"], "path": args["to_path"]}}
-    data = _adb_get(dev, serial, path)
     offset, wanted = args.get("offset", 0), args.get("max_bytes", 24576)
-    part = data[offset:offset + wanted]
-    out = {"device_id": dev["id"], "path": path, "size": len(data), "sha256": hashlib.sha256(data).hexdigest(),
-           "offset": offset, "bytes": len(part), "complete": offset + len(part) >= len(data)}
+    with _adb_pulled(serial, path) as (local, size, digest):
+        part = _read_range(local, offset, wanted)
+    out = {"device_id": dev["id"], "path": path, "size": size, "sha256": digest,
+           "offset": offset, "bytes": len(part), "complete": offset + len(part) >= size}
     if args.get("encoding") == "base64":
         out["content_base64"] = base64.b64encode(part).decode()
     elif b"\x00" in part[:8192]:

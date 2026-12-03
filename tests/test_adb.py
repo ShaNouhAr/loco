@@ -519,6 +519,40 @@ class TestMcp(AdbTest):
         linux.enroll()
         self.assertTrue(client.call("push_file", device=LINUX["hostname"], path="/tmp/x", content_base64="YQ==")["isError"])
 
+    def test_adb_copies_have_no_size_limit(self):
+        """Plus de limite de 64 Mo : les copies passent par le disque du serveur loco, par morceaux, jamais entières en
+        mémoire ; elles ne sont refusées que si ce disque n'a pas la place. Rien ne reste sur le serveur ensuite."""
+        import hashlib
+        _a, dev = self.phone()
+        self.pair(dev)
+        client = Client(create(self.admin, "Assistant gros fichiers", ["push_file", "pull_file"])[0])
+        big = os.path.join(self.folder, "gros.img")                       # 70 Mo creux, sauf une marque vers la fin
+        with open(big, "wb") as f:
+            f.truncate(70 * 1024 * 1024)
+            f.seek(69 * 1024 * 1024)
+            f.write(b"marque-de-fin")
+        with open(big, "rb") as f:
+            whole = hashlib.sha256(f.read()).hexdigest()
+        read = client.data("pull_file", device=dev["hostname"], path=big, offset=69 * 1024 * 1024, max_bytes=13)
+        self.assertEqual((read["content"], read["size"], read["sha256"]), ("marque-de-fin", 70 * 1024 * 1024, whole))
+        # Envoi en parties au-delà de l'ancienne limite (14 parties de 5 Mo).
+        target = os.path.join(self.folder, "envoye.img")
+        piece, sent = b"\0" * (5 * 1024 * 1024), 0
+        for n in range(14):
+            result = client.data("push_file", device=dev["hostname"], path=target, offset=sent,
+                                 content_base64=base64.b64encode(piece).decode(), final=n == 13)
+            sent += len(piece)
+        self.assertEqual((result["written"], os.path.getsize(target)), (sent, 70 * 1024 * 1024))
+        self.assertEqual(os.listdir(mcp_remote._stage_dir()), [])
+        # Disque du serveur loco trop plein : refusé clairement, sans rien écrire sur l'appareil.
+        full = os.path.join(self.folder, "plein.bin")
+        with mock.patch.object(mcp_remote.shutil, "disk_usage", return_value=mock.Mock(free=100 * 1024 * 1024)):
+            refused = client.call("push_file", device=dev["hostname"], path=full, content_base64="YQ==")
+            self.assertTrue(refused["isError"])
+            self.assertIn("Not enough free space", refused["content"][0]["text"])
+            self.assertTrue(client.call("pull_file", device=dev["hostname"], path=big)["isError"])
+        self.assertFalse(os.path.exists(full))
+
     def test_write_file_goes_through_adb_where_the_app_cannot_write(self):
         """L'application loco n'a pas accès à /data/local/tmp : write_file passe alors par adb (même appairage), si cet
         accès a aussi les outils adb ; sinon l'erreur de l'application est rendue telle quelle."""

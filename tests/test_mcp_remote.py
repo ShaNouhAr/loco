@@ -451,9 +451,13 @@ class TestFileEncodings(RemoteTest):
                 data = src.read()
                 dst.write(data)
             return len(data), hashlib.sha256(data).hexdigest()
+        def fake_pull(serial, path, local, size):
+            with open(local, "wb") as f:
+                f.write(blob[:1000])
         with mock.patch.object(mcp_remote, "_adb_serial", return_value="serie"), \
                 mock.patch.object(mcp_remote, "_adb_push_file", side_effect=fake_push), \
-                mock.patch.object(mcp_remote, "_adb_get", return_value=blob[:1000]):
+                mock.patch.object(mcp_remote, "_adb_check", return_value=(1000, hashlib.sha256(blob[:1000]).hexdigest())), \
+                mock.patch.object(mcp_remote, "_adb_pull", side_effect=fake_pull):
             pushed = client.data("push_file", device="tablette-adb", path="/data/local/tmp/classes.dex",
                                  from_device=host, from_path=source)
             self.assertEqual((pushed["written"], pushed["sha256"]), (len(blob), hashlib.sha256(blob).hexdigest()))
@@ -462,6 +466,8 @@ class TestFileEncodings(RemoteTest):
                                  to_path=os.path.join(self.folder, "log-copie.txt"))
             self.assertEqual(copied["copied_to"]["path"], os.path.join(self.folder, "log-copie.txt"))
             self.assertEqual(self.read("log-copie.txt"), blob[:1000])
+            self.assertEqual(copied["sha256"], hashlib.sha256(blob[:1000]).hexdigest())
+        self.assertEqual(os.listdir(mcp_remote._stage_dir()), [])          # rien ne reste sur le serveur loco
         no_files = self.client(["push_file"])
         with mock.patch.object(mcp_remote, "_adb_serial", return_value="serie"):
             refused = no_files.call("push_file", device="tablette-adb", path="/data/local/tmp/x", from_device=host, from_path=source)

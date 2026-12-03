@@ -2,6 +2,10 @@
 
 # Journal des versions
 
+## 2.219.1 — 2026-12-03
+
+- **Plus de limite de 64 Mo pour les copies par adb.** `push_file` et `pull_file` (MCP et API) copient des fichiers de toute taille vers et depuis un appareil Android appairé — envoyés en plusieurs parties, ou directement depuis ou vers un autre poste (`from_device` / `to_device`) : un APK de plusieurs centaines de Mo n'a plus à être découpé. Le fichier passe maintenant par morceaux sur le disque du serveur loco au lieu de sa mémoire, et reste vérifié (taille et SHA-256) ; une copie n'est refusée que si le serveur n'a pas la place (en gardant 512 Mo libres), et rien ne reste sur le serveur ensuite. Le délai d'adb grandit avec la taille du fichier. La lecture d'un fichier par adb (`pull_file`, `read_file` sur Android) n'a plus de limite non plus.
+
 ## 2.219.0 — 2026-12-03
 
 - **Proxmox cherche ses mises à jour tout seul, comme un poste Debian.** Proxmox est une Debian : loco relit maintenant ses dépôts (`apt-get update`) toutes les 6 heures, comme l'agent d'un poste Debian — sauf si Proxmox vient de le faire lui-même — puis relève les mises à jour. Plus besoin de cliquer sur *Rechercher les mises à jour* pour les voir ; le bouton reste là pour le faire tout de suite.

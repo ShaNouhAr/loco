@@ -2,6 +2,10 @@
 
 # Changelog
 
+## 2.219.1 — 2026-12-03
+
+- **No more 64 MB limit on copies through adb.** `push_file` and `pull_file` (MCP and API) copy files of any size to and from a paired Android device — sent in parts, or straight from or to another device (`from_device` / `to_device`): an APK of several hundred MB no longer has to be cut into pieces. The file now goes through the loco server's disk in pieces instead of its memory, and is still checked (size and SHA-256); a copy is refused only if the server does not have the room (keeping 512 MB free), and nothing stays on the server afterwards. The adb wait grows with the size of the file. Reading a file through adb (`pull_file`, `read_file` on Android) has no limit either.
+
 ## 2.219.0 — 2026-12-03
 
 - **Proxmox checks for its updates on its own, like a Debian device.** Proxmox is a Debian: loco now reads its repositories again (`apt-get update`) every 6 hours, like a Debian device's agent — unless Proxmox has just done it itself — then lists the updates. No more clicking *Check for updates* to see them; the button stays to do it at once.
