@@ -25,7 +25,7 @@ from flask import abort, flash, g, redirect, render_template, request, session, 
 from . import app, config, homeassistant, proxmox
 from .i18n import L_, _
 from .auth import audit, can, login_required, require
-from .db import connect, db
+from .db import connect, db, lease
 from .util import back
 
 KEY_DIR = os.path.join(config.STATE, "proxmox")
@@ -591,6 +591,63 @@ def start():
         conn.close()
     for host_id in waiting:
         work_soon(host_id)
+    global _scanning
+    if _scanning:
+        return
+    _scanning = True
+
+    def loop():
+        time.sleep(60)
+        while True:
+            try:
+                auto_scan()
+            except Exception:
+                pass
+            time.sleep(SCAN_TICK)
+    threading.Thread(target=loop, name="loco-proxmox-inventaire", daemon=True).start()
+
+
+SCAN_TICK = 300                 # secondes entre deux passages de la boucle de fond
+_scanning = False
+
+
+def auto_scan(now=None):
+    """Proxmox est une Debian : il est suivi comme un poste Debian, dont l'agent relit les dépôts (apt-get update) et
+    refait la liste des mises à jour toutes les SCAN_HOURS heures, et après chaque action. Sans agent sur Proxmox, c'est
+    loco qui le fait par SSH : relecture des dépôts quand la dernière (la sienne, ou celle que Proxmox fait lui-même
+    chaque jour) date de plus de SCAN_HOURS, relevé de l'état comme au contact d'un agent. Personne n'a plus à cliquer
+    pour voir les mises à jour ; « Rechercher les mises à jour » reste là pour le faire tout de suite. Renvoie les
+    serveurs dont la relecture a été lancée."""
+    from . import features, fleet, ha
+    if ha.skip_background() or not lease("proxmox-system"):
+        return []
+    now = now or time.time()
+    started = []
+    conn = connect()
+    try:
+        if "proxmox" in features.disabled(conn):
+            return []
+        for row in conn.execute("SELECT * FROM proxmox_hosts WHERE host_key!=''").fetchall():
+            if active(conn, row["id"]):
+                continue                                    # une action en cours se termine par un relevé
+            info = sys_info(row)
+            last = conn.execute("SELECT MAX(created_at) FROM proxmox_system_jobs WHERE host_id=? AND action='check'",
+                                (row["id"],)).fetchone()[0]
+            try:
+                checked = time.mktime(time.strptime(last, "%Y-%m-%d %H:%M:%S")) if last else 0
+            except ValueError:
+                checked = 0
+            if info is not None and now - max(info.get("lists") or 0, checked) > fleet.SCAN_HOURS * 3600:
+                with conn:
+                    if queue(conn, row["id"], "check", "loco"):
+                        started.append(row["id"])
+            elif now - (row["sys_checked"] or 0) > OVERVIEW_STALE:
+                refresh_soon(row["id"])
+    finally:
+        conn.close()
+    for host_id in started:
+        work_soon(host_id)
+    return started
 
 
 # --------------------------------------------------------------------------- vues
@@ -706,6 +763,15 @@ def update_host(host_id, reboot=False, conn=None, user=None):
     return _launch(row, ["update"] + (["reboot-needed"] if reboot else []), conn, user)
 
 
+def check_host(host_id):
+    """Relit tout de suite les dépôts d'un serveur depuis Mon parc (postes cochés › Rechercher les mises à jour).
+    Renvoie le nombre de tâches lancées (0 sans liaison SSH, ou si une recherche ou une mise à jour est déjà en cours)."""
+    row = db().execute("SELECT * FROM proxmox_hosts WHERE id=?", (host_id,)).fetchone()
+    if row is None or not row["host_key"] or any(j["action"] in ("check", "update") for j in active(db(), host_id)):
+        return 0
+    return _launch(row, ["check"])
+
+
 def reboot_host(host_id):
     """Redémarre un serveur depuis Mon parc (sélection, bouton de sa ligne), après les mises à jour en cours du parc.
     Renvoie le nombre de tâches lancées (0 si déjà prévu ou sans liaison SSH)."""
@@ -766,8 +832,9 @@ def proxmox_system_host(host_id):
     if request.headers.get("X-Requested-With") == "fetch":
         return {"signature": sig}
     from . import groups
+    from . import fleet
     return render_template("proxmox_host.html", v=v, host_groups=groups.host_choices("proxmox", host_id),
-                           host_kind="proxmox", signature=sig, ssh=bool(homeassistant.ssh_binary()), actions=ACTIONS,
+                           host_kind="proxmox", signature=sig, scan_hours=fleet.SCAN_HOURS, ssh=bool(homeassistant.ssh_binary()), actions=ACTIONS,
                            terminal=homeassistant.terminal_ready(), pending=_pending(host_id),
                            public_key=public_key() if can("proxmox.manage") and not row["host_key"] else "",
                            authorized=authorized_line() if can("proxmox.manage") and not row["host_key"] else "")

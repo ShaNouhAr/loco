@@ -1336,12 +1336,14 @@ def apt_update():
     return code, out
 
 
-def scan_updates(state=None):
-    """Partie « mises à jour » de l'inventaire (réseau) : apt-get update / check-update, simulation, et Flatpak."""
+def scan_updates(state=None, refresh=True):
+    """Partie « mises à jour » de l'inventaire (réseau) : apt-get update / check-update, simulation, et Flatpak.
+    refresh=False juste après une action qui vient de relire les dépôts (mise à jour, installation) : la simulation seule
+    suffit, et le résultat de l'action part au serveur en quelques secondes au lieu d'attendre une nouvelle lecture."""
     inv = {"updates": [], "flatpak": 0, "error": "", "warning": ""}
     fam = family()
     if fam == "debian":
-        code, out = apt_update()
+        code, out = apt_update() if refresh else (0, "")
         if code != 0:
             inv["error"] = "apt-get update : " + out.strip().splitlines()[-1][:300] if out.strip() else "apt-get update"
         else:
@@ -1364,7 +1366,7 @@ def scan_updates(state=None):
         tool = "dnf" if shutil.which("dnf") else "yum"
         # -y : accepte l'import de la clé d'un dépôt signé ajouté depuis (dépôt loco du paquet complet, par exemple) ;
         # sans terminal, dnf répondrait non et signalerait une « mauvaise signature ». Rien n'est installé ici.
-        code, out = run([tool, "-y", "-q", "--refresh", "check-update"], timeout=1800)
+        code, out = run([tool, "-y", "-q"] + (["--refresh"] if refresh else []) + ["check-update"], timeout=1800)
         if code not in (0, 100):
             inv["error"] = f"{tool} check-update : code {code}"
         security = set()
@@ -1396,9 +1398,10 @@ def scan_local(fam=None):
             "flatpaks": installed_flatpaks(), "system": system_info(), "hardware": hardware_info()}
 
 
-def scan(state=None, local=None):
-    """Inventaire complet : mises à jour (réseau) et partie locale. `local` réutilise une collecte locale déjà faite."""
-    return {**scan_updates(state), **(local if local is not None else scan_local())}
+def scan(state=None, local=None, refresh=True):
+    """Inventaire complet : mises à jour (réseau) et partie locale. `local` réutilise une collecte locale déjà faite ;
+    refresh=False : dépôts relus à l'instant par l'action qui se termine (voir scan_updates)."""
+    return {**scan_updates(state, refresh), **(local if local is not None else scan_local())}
 
 
 BLOCK_RE = re.compile(r"[A-Za-z0-9*][A-Za-z0-9+._:*-]{0,127}")
@@ -2881,7 +2884,9 @@ def _run_commands(conf, answer, state):
                    0, inv)
         elif action == "update":
             code, out = update(cmd, Progress(lambda data, i=cmd["id"]: report(conf, i, "running", progress=data)), state)
-            inv = scan(state)
+            # Fini : loco le dit tout de suite, et l'inventaire sans nouvelle lecture des dépôts rend l'état en secondes.
+            report(conf, cmd["id"], "running", progress={"step": "finish"})
+            inv = scan(state, refresh=False)
             state["last_scan"] = time.time()
             reboot = cmd.get("reboot") and inv["reboot_required"] and code == 0
             report(conf, cmd["id"], "success" if code == 0 else "failed",
@@ -2892,12 +2897,12 @@ def _run_commands(conf, answer, state):
                 return True
         elif action == "install-package":
             code, out = install_package(cmd)
-            inv = scan(state)
+            inv = scan(state, refresh=False)
             state["last_scan"] = time.time()
             report(conf, cmd["id"], "success" if code == 0 else "failed", out, code, inv)
         elif action == "remove-package":
             code, out = remove_package(cmd)
-            inv = scan(state)
+            inv = scan(state, refresh=False)
             state["last_scan"] = time.time()
             report(conf, cmd["id"], "success" if code == 0 else "failed", out, code, inv)
         elif action == "run-script":

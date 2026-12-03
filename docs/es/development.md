@@ -25,6 +25,8 @@ al lado (`*.fr.md`, `*.es.md`, `docs/fr/`, `docs/es/`) y enlaces al principio de
 ```bash
 sudo apt-get install python3-flask apt-utils gnupg createrepo-c rpm
 python3 -m unittest discover -s tests          # portal, repositorios APT y RPM, firmas reales
+python3 tests/run_parallel.py                  # misma batería, un proceso por módulo (unas 3 veces más rápido)
+tests/ci-local.sh COMMIT                       # la CI de publicación en un host Docker (5 distribuciones, MSI, ISO)
 tests/e2e.sh                                   # de extremo a extremo, SOLO en una máquina desechable
 tests/vm-e2e.sh debian-13                       # VM desechable; necesita QEMU, genisoimage, SSH y curl
 tests/vm-rocky-server-e2e.sh rocky-8             # servidor Rocky 8 nativo, SELinux y cortafuegos activos

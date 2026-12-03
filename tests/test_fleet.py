@@ -1182,6 +1182,40 @@ class TestTrustBundle(FleetTest):
         self.assertEqual(device(a.uid)["trust_sha256"], sha)
 
 
+class TestSearchForUpdates(FleetTest):
+    """L'agent cherche seul les mises à jour toutes les SCAN_HOURS heures et après chaque action ; le bouton
+    « Rechercher les mises à jour » reste là, au cas où, sur la fiche comme pour les postes cochés de Mon parc."""
+
+    def scans(self, dev_id):
+        with transaction() as conn:
+            return [r[0] for r in conn.execute("SELECT state FROM device_commands WHERE device_id=? AND action='scan'", (dev_id,))]
+
+    def test_the_device_page_offers_it_and_says_when_it_is_under_way(self):
+        agent = Agent(LINUX, "192.168.43.60"); agent.enroll(); agent.checkin()
+        dev_id = device(agent.uid)["id"]
+        page = self.admin.c.get(f"/fleet/{dev_id}").get_data(as_text=True)
+        self.assertIn("Rechercher les mises à jour", page)
+        self.assertIn('name="action" value="scan"', page)
+        self.admin.post(f"/fleet/{dev_id}/action", {"action": "scan"}, page=f"/fleet/{dev_id}")
+        self.assertEqual(self.scans(dev_id), ["queued"])
+        page = self.admin.c.get(f"/fleet/{dev_id}").get_data(as_text=True)
+        self.assertIn("Recherche en cours", page)
+        self.assertNotIn('name="action" value="scan"', page)                 # pas deux fois
+
+    def test_checked_devices_search_at_once_and_android_is_left_alone(self):
+        linux = Agent(LINUX, "192.168.43.60"); linux.enroll(); linux.checkin()
+        windows = Agent(WINDOWS, "192.168.43.50"); windows.enroll(); windows.checkin()
+        ids = [device(a.uid)["id"] for a in (linux, windows)]
+        with transaction() as conn:
+            conn.execute("UPDATE devices SET os_family='android' WHERE id=?", (ids[1],))
+        page = self.admin.c.get("/fleet").get_data(as_text=True)
+        self.assertIn('data-action="/fleet/scan-selected"', page)
+        r = self.admin.post("/fleet/scan-selected", {"ids": [str(i) for i in ids]}, page="/fleet")
+        self.assertEqual(r.get_json()["count"], 1)
+        self.assertEqual((self.scans(ids[0]), self.scans(ids[1])), (["queued"], []))
+        self.assertEqual(self.admin.post("/fleet/scan-selected", {"ids": [str(ids[0])]}, page="/fleet").get_json()["count"], 0)   # déjà demandée
+
+
 class TestWuProxy(FleetTest):
     def setUp(self):
         super().setUp()

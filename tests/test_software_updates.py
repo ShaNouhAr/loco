@@ -652,6 +652,17 @@ class TestWindowsAgentSource(unittest.TestCase):
         #     → mis de côté comme déjà à jour, plus reproposé sans fin.
         self.assertIn("before == InstalledWingetVersion(pid, winget, libraries)", self.src)
 
+    def test_after_an_action_the_inventory_is_quick_and_searches_offline(self):
+        """Après une mise à jour, l'agent annonce « finish » puis cherche hors ligne, sur le catalogue que Windows Update
+        vient de relire (quelques secondes au lieu de minutes), avec la recherche en ligne en secours."""
+        self.assertIn("static Dictionary<string, object> Inventory(bool quick = false)", self.src)
+        self.assertIn("try { searcher.Online = false; result = SearchOnce(searcher); }", self.src)
+        self.assertIn("result = SearchUpdates(searcher);            // reprises des coupures de liaison comprises", self.src)
+        self.assertIn('progress("finish", "", 0, 0, -1);\n                        var inv = Inventory(true);', self.src)
+        self.assertEqual(self.src.count("Inventory(true)"), 3)                # mise à jour, retrait de paquet, réparation
+        scan = self.src.index('if (action == "scan")')
+        self.assertIn("var inv = Inventory();", self.src[scan:scan + 120])  # « Rechercher les mises à jour » : en ligne
+
     def test_google_play_games_is_left_to_google_updater(self):
         """winget ne sait ni juger ni mettre à jour Google Play Games (version du catalogue = celle de l'installeur ;
         son installeur demande une installation et reçoit la version de base). L'agent passe par Google Updater, par

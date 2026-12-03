@@ -10,9 +10,9 @@ import tempfile
 import unittest
 from unittest import mock
 
+from test_fleet import FleetTest
 import locoadmin
 import locoha
-from test_fleet import FleetTest
 from test_oidc import DIRECTORY, ISSUER, OidcTest
 from loco import config, db, system
 from loco.permissions import ENDPOINTS

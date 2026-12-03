@@ -505,6 +505,13 @@ class TestUpdateWaitsForTheAgent(DeliveryTest):
         # Le compte rendu garde ce que l'ancien agent avait déjà fait, puis ce que le nouveau a fini.
         self.assertEqual(self.commands()[update]["output"], "OK : 7zip.7zip\nMise à jour de l'agent d'abord\nOK : WinMerge.WinMerge")
 
+    def test_the_end_of_an_update_is_said_at_once(self):
+        """Agents 2.219.0 et plus : l'action finie, l'agent annonce « finish » avant son inventaire rapide ; loco
+        dit « Vérification de ce qui reste à mettre à jour » au lieu d'un « Mise à jour en cours » figé."""
+        self.assertEqual(fleet._progress({"step": "finish"}), {"step": "finish", "app": ""})
+        view = fleet.progress_view(json.dumps({"step": "finish", "app": ""}))
+        self.assertEqual((view["label"], view["percent"], view["step"]), ("Vérification de ce qui reste à mettre à jour", 99, "finish"))
+
     def test_waiting_for_windows_installer_is_shown_as_such(self):
         """Une série qui attend une installation étrangère (dix minutes au plus) le dit sur la fiche, au lieu de rester
         affichée sur l'étape d'avant (vu en essai réel : « Mises à jour Windows » pendant dix minutes)."""

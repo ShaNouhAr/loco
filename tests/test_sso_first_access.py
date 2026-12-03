@@ -18,8 +18,8 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
-import locoadmin
 import test_portal as fixture
+import locoadmin
 from test_fleet import FleetTest
 from test_oidc import DIRECTORY, OidcTest
 from test_sso_check import INTERMEDIATE, OTHER_ROOT, ROOT, issue, pem

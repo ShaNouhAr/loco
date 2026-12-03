@@ -52,7 +52,7 @@ tracking again. Virtual machines keep running; the Proxmox web interface may rel
 Tick *Restart the server afterwards* to chain a restart — only if the update succeeded.
 loco refuses to start an update that would remove the `proxmox-ve` package (badly set repositories).
 
-*Check for updates* only reads the repositories again (`apt-get update`); Proxmox also does it every day.
+Like a Debian device, loco reads its repositories again on its own (`apt-get update`) every 6 hours — unless Proxmox has just done it itself, as it does every day — then lists the updates: no need to click to see them. *Check for updates* does it at once (also from My fleet, on the checked servers).
 
 In My fleet, the row's button, the selection, *Update all* and the whole-fleet schedule start
 the same update. A Proxmox **also restarts from My fleet** — selection, *Update then restart if

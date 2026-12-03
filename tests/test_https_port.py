@@ -9,9 +9,9 @@ import unittest
 import urllib.error
 from unittest import mock
 
+from test_fleet import FleetTest, Agent, LINUX, device
 import locoadmin
 import locoha
-from test_fleet import FleetTest, Agent, LINUX, device
 from loco import config, db, system
 
 ROOT = Path(__file__).resolve().parents[1]

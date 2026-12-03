@@ -25,6 +25,8 @@ The documentation, the README and the changelog are written in English, with Fre
 ```bash
 sudo apt-get install python3-flask apt-utils gnupg createrepo-c rpm
 python3 -m unittest discover -s tests          # portal, APT and RPM repositories, real signatures
+python3 tests/run_parallel.py                  # same suite, one process per module (~3 times faster)
+tests/ci-local.sh COMMIT                       # the release CI on a Docker host (5 distributions, MSI, ISO)
 tests/e2e.sh                                   # end to end, on a DISPOSABLE machine only
 tests/vm-e2e.sh debian-13                       # disposable VM; needs QEMU, genisoimage, SSH and curl
 tests/vm-rocky-server-e2e.sh rocky-8             # native Rocky 8 server, SELinux and firewall on

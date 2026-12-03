@@ -23,6 +23,20 @@ os.environ.update(LOCO_DATA=os.path.join(TMP, "data"), LOCO_STATE=os.path.join(T
                   LOCO_HOST="repo.test", LOCO_WU_LOG=os.path.join(TMP, "wu.log"))
 sys.path.insert(0, os.path.join(ROOT, "portal"))
 
+# Mots de passe : le portail les hache en scrypt (78 ms, autant à chaque vérification), et presque chaque test se
+# connecte — un sixième du temps de la suite. Ici, un hachage rapide, posé AVANT l'import du portail (qui reprend
+# generate_password_hash à son chargement) ; la vérification suit les paramètres enregistrés dans chaque hachage, donc
+# rien d'autre ne change. En production, scrypt reste la règle.
+import werkzeug.security  # noqa: E402
+_slow_hash = werkzeug.security.generate_password_hash
+
+
+def _test_hash(password, method="pbkdf2:sha256:1000", salt_length=16):
+    return _slow_hash(password, method=method, salt_length=salt_length)
+
+
+werkzeug.security.generate_password_hash = _test_hash
+
 import loco  # noqa: E402
 from loco import auth, config, util  # noqa: E402
 from loco.db import transaction as connect  # noqa: E402

@@ -2,6 +2,14 @@
 
 # Changelog
 
+## 2.219.0 — 2026-12-03
+
+- **Proxmox checks for its updates on its own, like a Debian device.** Proxmox is a Debian: loco now reads its repositories again (`apt-get update`) every 6 hours, like a Debian device's agent — unless Proxmox has just done it itself — then lists the updates. No more clicking *Check for updates* to see them; the button stays to do it at once.
+- **Check for updates, just in case, on every device.** A device page now has a *Check for updates* button (it replaces the refresh icon), which shows *Checking* until the agent answers; the checked devices of My fleet have it too, Proxmox servers included. The agent still checks on its own every 6 hours and after each action.
+- **End of an update: the state is reported at once.** A finished update stayed shown "in progress" for minutes: the agent first ran a full inventory again (reading the repositories again on Linux, a new online Windows Update search on Windows). It now says "Checking what is left to update" as soon as it is done, then runs a quick inventory — without reading again the repositories it has just read, Windows Update searched offline on the catalog it has just read (online as a fallback) — and reports its result. Measured on a real Windows: result reported 5 seconds after the installation ended. Also after installing, removing or repairing software.
+- **Development: validation twice as fast, and more reliable.** The test suite runs in parallel (`tests/run_parallel.py`, one process per module: 215 s instead of 690 s on a 5-core machine); the local CI (`tests/ci-local.sh`, now in the repository) tests the 5 distributions at the same time in images prepared once a week, builds the MSI alongside and installs the ISO in BIOS and UEFI in parallel: about 24 minutes instead of 45. Its statuses are finally the real exit codes (they used to be a filter's), a module that fails then passes is reported "unstable", and a test that sometimes failed under load (root shell socket) now waits for a real connection.
+- **Device groups on the Proxmox and Home Assistant pages**: the panel no longer shows when no group exists, and comes at the bottom of the Proxmox page instead of the top.
+
 ## 2.218.0 — 2026-12-03
 
 - **Password chosen or generated, when resetting as when creating an account.** "Reset" now opens a dialog: you type the new password or have it generated, and choose whether it must be changed at first sign-in (left empty, it is generated as before). The generator has its options, like KeePass: length from 8 to 64, upper case, lower case, digits, special characters, no look-alike characters (O 0 o I l 1 |), at least one character of each ticked type, estimated strength in bits; changing an option regenerates at once, and the browser remembers your settings. Uniform draw, with the browser's randomness.

@@ -698,7 +698,9 @@
       var ids = selKept.slice();
       if (!ids.length) return;
       var menu = selSubmit.closest("details"); if (menu) menu.open = false;     // action du menu « Plus » : le menu se referme
-      confirmDialog(selSubmit.dataset.confirm, selSubmit.dataset.confirmText, selSubmit.dataset.confirmOk).then(function (ok) {
+      // Sans texte de confirmation (rechercher les mises à jour), l'action part tout de suite.
+      (selSubmit.dataset.confirm ? confirmDialog(selSubmit.dataset.confirm, selSubmit.dataset.confirmText, selSubmit.dataset.confirmOk)
+                                 : Promise.resolve(true)).then(function (ok) {
         if (!ok) return;
         var data = new FormData();
         data.set("csrf", selSubmit.dataset.csrf);

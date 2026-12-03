@@ -11,7 +11,7 @@ from unittest import mock
 
 import test_portal as fixture
 from test_mcp import Client, create
-from loco import auth, features, homeassistant, permissions, proxmox_system, scripts
+from loco import auth, features, fleet, ha, homeassistant, permissions, proxmox_system, scripts
 from loco.db import transaction
 
 PASSWORD = "Proxmox-Systeme-2026"
@@ -340,7 +340,7 @@ class TestPage(ProxmoxSystemTest):
         html = self.page(row["id"])
         for text in ("Proxmox VE 9.2.21", "4 mises à jour", "redémarrage requis", "dont 1 de sécurité", "7.0.14-23-pve installé",
                      "loco tourne sur ce Proxmox (machine 109", "libssl3t64", "Un nouveau noyau fait partie des mises à jour",
-                     "Rechercher les mises à jour", 'id="px-update"', "1 paquet retenu"):
+                     "Rechercher les mises à jour", "relus seuls toutes les 6 h", 'id="px-update"', "1 paquet retenu"):
             self.assertIn(text, html)
 
     def test_a_pinned_kernel_is_said(self):
@@ -357,6 +357,78 @@ class TestPage(ProxmoxSystemTest):
         self.assertIn("retirerait le paquet proxmox-ve", self.page(row["id"]))
         self.post(f"/proxmox/{row['id']}/system/update")
         self.assertEqual(self.jobs(), [])
+
+
+class TestLikeADebianDevice(ProxmoxSystemTest):
+    """Proxmox est une Debian : suivi comme un poste Debian, dont l'agent relit les dépôts toutes les SCAN_HOURS heures.
+    Personne n'a plus à cliquer pour voir les mises à jour, et « Actualiser » relit les dépôts comme « Rafraîchir »."""
+
+    def setUp(self):
+        super().setUp()
+        for patch in (mock.patch.object(proxmox_system, "lease", return_value=True), mock.patch.object(ha, "skip_background", return_value=False)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def checks(self):
+        return [(j["action"], j["created_by"], j["state"]) for j in self.jobs() if j["action"] == "check"]
+
+    def test_old_package_lists_are_reread_on_their_own_then_not_again(self):
+        row = self.host()                                     # listes relues le 22/11 : bien plus de 6 h
+        self.assertEqual(proxmox_system.auto_scan(), [row["id"]])
+        self.idle()
+        self.assertEqual(self.checks(), [("check", "loco", "success")])
+        self.assertTrue(any("apt-get update -q" in s for s in self.pve.calls))
+        self.assertEqual(proxmox_system.auto_scan(), [])                    # relues à l'instant : pas avant 6 h
+        later = time.time() + fleet.SCAN_HOURS * 3600 + 60
+        self.assertEqual(proxmox_system.auto_scan(now=later), [row["id"]])  # 6 h plus tard, de nouveau
+        self.idle()
+
+    def test_lists_reread_by_proxmox_itself_are_enough(self):
+        row = self.host()
+        recent = time.time() - 3600
+        with mock.patch.object(proxmox_system, "sys_info", return_value={"lists": recent}):
+            self.assertEqual(proxmox_system.auto_scan(), [])                # pve-daily-update l'a fait il y a 1 h
+        self.assertEqual(self.checks(), [])
+        self.assertTrue(row["host_key"])
+
+    def test_nothing_happens_when_proxmox_is_switched_off_or_busy(self):
+        row = self.host()
+        with transaction() as conn:
+            conn.execute("DELETE FROM settings WHERE key=?", (features.OPTIONAL_SETTING,))
+        self.assertEqual(proxmox_system.auto_scan(), [])
+        with transaction() as conn:
+            conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (features.OPTIONAL_SETTING, '["proxmox"]'))
+            proxmox_system.queue(conn, row["id"], "update", "admin")
+        self.assertEqual(proxmox_system.auto_scan(), [])                    # une action en cours finit par un relevé
+        with transaction() as conn:
+            conn.execute("DELETE FROM proxmox_system_jobs")
+
+    def test_the_manual_search_stays_and_checked_servers_can_be_searched_from_my_fleet(self):
+        row = self.host()
+        self.post(f"/proxmox/{row['id']}/system/check")                     # « au cas où » : toujours là
+        self.idle()
+        self.assertEqual(self.checks(), [("check", "admin", "success")])
+        r = self.admin.post("/fleet/scan-selected", {"ids": [f"px-{row['id']}"]}, page="/fleet")
+        self.assertEqual(r.status_code, 200)
+        self.idle()
+        self.assertEqual(len(self.checks()), 2)
+        viewer = self.member("lecteur", ["proxmox.view", "fleet.scan"])
+        viewer.post("/fleet/scan-selected", {"ids": [f"px-{row['id']}"]}, page="/fleet")
+        self.idle()
+        self.assertEqual(len(self.checks()), 2)                               # sans le droit de mettre Proxmox à jour
+
+    def test_the_groups_panel_only_shows_when_there_are_groups_and_comes_last(self):
+        row = self.host()
+        self.assertNotIn("Groupes de machines</h2>", self.page(row["id"]))   # aucun groupe : rien
+        self.admin.post("/fleet/groups/save", {"name": "Serveurs", "kind": "device"}, page="/fleet/groups")
+        self.addCleanup(self.drop_groups)
+        html = self.page(row["id"])
+        self.assertIn("Groupes de machines</h2>", html)
+        self.assertLess(html.index('class="panel hass-host"'), html.index('id="host-groups"'))
+
+    def drop_groups(self):
+        with transaction() as conn:
+            conn.execute("DELETE FROM device_groups WHERE name='Serveurs'")
 
 
 class TestJobs(ProxmoxSystemTest):

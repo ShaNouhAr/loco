@@ -52,7 +52,7 @@ seguimiento. Las máquinas virtuales siguen funcionando; la interfaz web de Prox
 Marque *Reiniciar el servidor después* para encadenar un reinicio — solo si la actualización ha tenido éxito.
 loco se niega a lanzar una actualización que retiraría el paquete `proxmox-ve` (repositorios mal configurados).
 
-*Buscar actualizaciones* solo vuelve a leer los repositorios (`apt-get update`); Proxmox también lo hace cada día.
+Como para un equipo Debian, loco vuelve a leer solo sus repositorios (`apt-get update`) cada 6 horas — salvo si Proxmox acaba de hacerlo él mismo, como cada día — y luego releva las actualizaciones: no hace falta pulsar para verlas. *Buscar actualizaciones* lo hace enseguida (también desde Mi parque, en los servidores marcados).
 
 En Mi parque, el botón de la fila, la selección, *Actualizar todo* y la programación de todo el parque lanzan
 la misma actualización. Un Proxmox **también se reinicia desde Mi parque** — selección, *Actualizar y luego reiniciar si

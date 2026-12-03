@@ -310,6 +310,22 @@ class TestAptRepositoriesDown(unittest.TestCase):
             code, _log = agent.update()
         self.assertEqual((code, bool(streamed)), (0, True))
 
+    def test_right_after_an_update_the_inventory_does_not_read_the_repositories_again(self):
+        """L'action vient de relire les dépôts : l'inventaire qui suit se contente de la simulation, et le résultat part
+        au serveur en quelques secondes — loco n'affiche plus « Mise à jour en cours » une fois la mise à jour finie."""
+        with mock.patch.object(agent, "family", return_value="debian"), mock.patch.object(agent, "apt_update") as refresh, \
+                mock.patch.object(agent, "apt_simulation", return_value=[]), mock.patch.object(agent, "flatpak_updates", return_value=0), \
+                mock.patch.object(agent, "release_offer", return_value=None):
+            self.assertEqual(agent.scan_updates({}, refresh=False)["error"], "")
+            refresh.assert_not_called()
+            refresh.return_value = (0, "")
+            agent.scan_updates({})
+            refresh.assert_called_once()                                    # un inventaire ordinaire relit les dépôts
+        source = SOURCE.read_text()
+        update = source.index('elif action == "update":')
+        self.assertIn('report(conf, cmd["id"], "running", progress={"step": "finish"})', source[update:update + 600])
+        self.assertIn("inv = scan(state, refresh=False)", source[update:update + 600])
+
     def test_an_error_of_the_apt_cache_is_told_as_such(self):
         """Sortie réelle (Debian 13 derrière le cache APT de loco, dépôt injoignable depuis le serveur)."""
         out = ("Err:1 http://nexiste-pas.invalid/debian trixie InRelease\n  502  Bad Gateway [IP: 172.21.0.2 3142]\n"

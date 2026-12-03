@@ -19,9 +19,9 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
+import test_portal as fixture
 import locoadmin
 import locoha
-import test_portal as fixture
 from test_fleet import FleetTest
 from test_oidc import DIRECTORY, OidcTest
 from loco import addresses, config, db, mcp, oidc, system

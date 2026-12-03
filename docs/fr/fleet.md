@@ -49,7 +49,8 @@ distribués ; supprimer le groupe aussi.
 
 - L'agent contacte loco toutes les deux minutes au repos — et toutes les dix secondes tant qu'une action est en
   attente ou vient de s'exécuter, pour qu'elle parte presque tout de suite — et envoie l'inventaire des mises à jour
-  (Windows Update avec les correctifs de sécurité, APT, DNF, Flatpak). L'inventaire des logiciels installés est aussi
+  (Windows Update avec les correctifs de sécurité, APT, DNF, Flatpak), recherchées de nouveau toutes les 6 heures et
+  après chaque action ; *Rechercher les mises à jour* (fiche du poste, ou postes cochés de Mon parc) le fait faire tout de suite. L'inventaire des logiciels installés est aussi
   remonté, sous Windows (logiciels installés) comme sous Linux (paquets APT/RPM avec version, architecture et taille,
   applications Flatpak) ; il s'affiche sur la fiche du poste dans Mon parc. Sous Linux comme sous Windows, la section
   *Caractéristiques* (onglet *Détails*) montre aussi le processeur (cœurs physiques et processeurs logiques), la

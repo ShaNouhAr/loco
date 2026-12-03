@@ -40,5 +40,17 @@ test ! -e "$WORK/overlay/root/.ssh/authorized_keys"
 test ! -e "$WORK/overlay/etc/loco-answers.conf"
 test ! -e "$WORK/overlay/etc/runlevels/default/sshd"
 python3 "$ROOT/tests/iso-console.py" "$ISO"
-"$ROOT/tests/vm-alpine-iso-e2e.sh" "$ISO"
+if [ "${LOCO_ISO_PARALLEL:-0}" = 1 ]; then
+    # BIOS et UEFI en même temps (dossier de travail, port et journaux propres à chaque mode) : deux fois moins long.
+    # Demande environ 4 Go de mémoire libre pour les deux machines virtuelles.
+    LOCO_ISO_MODES=bios "$ROOT/tests/vm-alpine-iso-e2e.sh" "$ISO" > "$LOG_DIR/e2e-bios.log" 2>&1 & bios=$!
+    LOCO_ISO_MODES=uefi "$ROOT/tests/vm-alpine-iso-e2e.sh" "$ISO" > "$LOG_DIR/e2e-uefi.log" 2>&1 & uefi=$!
+    rc=0
+    wait "$bios" || rc=1
+    wait "$uefi" || rc=1
+    cat "$LOG_DIR/e2e-bios.log" "$LOG_DIR/e2e-uefi.log"
+    [ "$rc" = 0 ]
+else
+    "$ROOT/tests/vm-alpine-iso-e2e.sh" "$ISO"
+fi
 echo 'ISO construite et installée en BIOS / UEFI ; redémarrages sans média réussis.'

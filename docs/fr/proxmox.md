@@ -52,7 +52,7 @@ suivi. Les machines virtuelles continuent de tourner ; l'interface web de Proxmo
 Cochez *Redémarrer le serveur ensuite* pour enchaîner un redémarrage — seulement si la mise à jour a réussi.
 loco refuse de lancer une mise à jour qui retirerait le paquet `proxmox-ve` (dépôts mal réglés).
 
-*Rechercher les mises à jour* relit seulement les dépôts (`apt-get update`) ; Proxmox le fait aussi chaque jour.
+Comme pour un poste Debian, loco relit seul ses dépôts (`apt-get update`) toutes les 6 heures — sauf si Proxmox vient de le faire lui-même, comme chaque jour — puis relève les mises à jour : inutile de cliquer pour les voir. *Rechercher les mises à jour* le fait tout de suite (aussi depuis Mon parc, sur les serveurs cochés).
 
 Dans Mon parc, le bouton de la ligne, la sélection, *Tout mettre à jour* et la planification de tout le parc lancent
 la même mise à jour. Un Proxmox **redémarre aussi depuis Mon parc** — sélection, *Mettre à jour puis redémarrer si

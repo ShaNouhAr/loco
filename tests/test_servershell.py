@@ -72,11 +72,18 @@ class ShellBrokerTest(unittest.TestCase):
         path = os.path.join(tempfile.mkdtemp(), "shell.sock")
         with mock.patch.object(locoadmin, "shell_status", lambda: state[0]):
             threading.Thread(target=locoadmin.shell_broker, args=(path,), daemon=True).start()
-            for _ in range(50):
-                if os.path.exists(path):
+            # Le fichier du socket existe dès bind(), avant listen() : sous charge (suite lancée en parallèle), une
+            # connexion trop tôt était refusée. On attend la première connexion acceptée, pas le fichier.
+            deadline = time.time() + 10
+            while True:
+                try:
+                    opened = locoadmin.shell_call({"op": "open", "sid": "1" * 32}, path=path)
                     break
-                time.sleep(0.02)
-            self.assertEqual(locoadmin.shell_call({"op": "open", "sid": "1" * 32}, path=path)["state"], "active")
+                except (FileNotFoundError, ConnectionRefusedError):
+                    if time.time() > deadline:
+                        raise
+                    time.sleep(0.02)
+            self.assertEqual(opened["state"], "active")
             state[0] = "off"                                     # désactivation…
             self.assertEqual(locoadmin.shell_call({"op": "open", "sid": "2" * 32}, path=path)["state"], "closed")
             self.assertEqual(locoadmin.shell_call({"op": "io", "sid": "1" * 32}, path=path)["state"], "closed")

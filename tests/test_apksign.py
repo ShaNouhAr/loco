@@ -7,6 +7,12 @@ import struct
 import unittest
 import zipfile
 
+import os
+import sys
+
+# Lançable seul (lanceur parallèle de la CI) : le chemin du portail, que d'autres modules posent d'ordinaire avant.
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "portal"))
+
 from loco import apksign
 
 V2_SCHEME_ID = 0x7109871A          # identifiant de la paire « APK Signature Scheme v2 »

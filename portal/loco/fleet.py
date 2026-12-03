@@ -636,9 +636,11 @@ def in_progress(dev, commands):
     restart = any(c["action"] == "reboot" or (c["action"] == "update" and '"reboot": true' in (c["params"] or ""))
                   for c in commands) or reboot_held(dev)
     upgrade = next((c for c in commands if c["action"] == "os-upgrade"), None)
+    scan = next((c for c in commands if c["action"] == "scan"), None)
     # Mise à niveau du système : elle compte comme une mise à jour en cours (rien d'autre n'est lancé par-dessus).
     return {"updating": "" if update is None else "queued" if update["state"] == "queued" else "running", "rebooting": restart,
-            "upgrading": "" if upgrade is None else "queued" if upgrade["state"] == "queued" else "running"}
+            "upgrading": "" if upgrade is None else "queued" if upgrade["state"] == "queued" else "running",
+            "scanning": scan is not None}
 
 
 def _active_window(conn, dev, commands):
@@ -1424,7 +1426,9 @@ PROGRESS_STEPS = {"download": L_("Téléchargement"), "verify": L_("Vérificatio
                   "windows_update": L_("Mises à jour Windows"), "updates": L_("Mises à jour du système"),
                   "flatpak": L_("Applications Flatpak"), "confirm": L_("En attente de confirmation sur l'appareil"),
                   "msi_wait": L_("En attente de Windows Installer (une autre installation en cours)"),
-                  "os_upgrade": L_("Mise à jour vers une nouvelle version")}
+                  "os_upgrade": L_("Mise à jour vers une nouvelle version"),
+                  # Action terminée, inventaire rapide en cours (agents 2.219.0 et plus) : le résultat suit en secondes.
+                  "finish": L_("Vérification de ce qui reste à mettre à jour")}
 # Phases d'une mise à jour du système (étape « updates ») : préparation, téléchargement puis installation.
 UPDATE_PHASES = {"prepare": L_("Préparation"), "download": L_("Téléchargement"), "install": L_("Installation")}
 # Phases d'une mise à niveau vers la version majeure suivante (étape « os_upgrade »).
@@ -1466,6 +1470,8 @@ def progress_view(raw):
     if not isinstance(p, dict) or p.get("step") not in PROGRESS_STEPS:
         return None
     extra = {k: p[k] for k in ("items", "counts") if k in p}      # liste des paquets et compteurs (affichage en direct)
+    if p["step"] == "finish":
+        return {"label": str(PROGRESS_STEPS["finish"]), "percent": 99, "step": "finish", **extra}
     total, index = p.get("total") or 1, min(p.get("index") or 1, p.get("total") or 1)
     if p["step"] == "os_upgrade":
         phase = p.get("phase") if p.get("phase") in UPGRADE_PHASES else "install"
@@ -2599,6 +2605,7 @@ def fleet():
     from .auth import scope_summary
     limit = None if scope.whole() else scope_summary(db(), *scope.declared(db(), g.user["role"]))
     return render_template("fleet.html", device_groups=groups.listing("device", include_hosts=True), selected_group=selected_group, rows=rows,
+                           scan_hours=SCAN_HOURS,
                            fleet_limit=limit, query=query, page=page, pages=pages, shown=shown, view=view, extras=extras,
                            counts=counts, systems=systems, total=total, state=state, system=system, dist_key=dist,
                            signature=signature, families=FAMILIES, actions=ACTIONS, to_update=to_update, updating=updating,
@@ -2775,7 +2782,7 @@ def fleet_device(dev_id):
                            net_policy=net_policy_text(dev),
                            apps=apps, families=FAMILIES, actions=ACTIONS, signature=signature,
                            soft=soft, pkg_updates=pkg_updates, pkg_stats=pkg_stats, boot_text=boot_text,
-                           needs_update=needs_update(dev), pending=waiting, updating=busy["updating"], rebooting=busy["rebooting"], summary=summary,
+                           needs_update=needs_update(dev), pending=waiting, updating=busy["updating"], rebooting=busy["rebooting"], scanning=busy["scanning"], summary=summary,
                            release=release_offer(dev), upgrading=busy["upgrading"], upgrade_ready=upgrade_ready(dev),
                            upgrading_name=next((json.loads(c["params"] or "{}").get("name", "") for c in waiting if c["action"] == "os-upgrade"), ""),
                            upgrade_blocked=dev["os_family"] != "windows" and bool(update_blocks.patterns_for(db(), dev)),
@@ -3112,11 +3119,11 @@ def _split_selection(raw_ids):
 
 
 def _px_bulk(px_ids, what="update", reboot=False):
-    """Mise à jour (« update », suivie si demandé d'un redémarrage s'il devient nécessaire) ou redémarrage (« reboot »)
-    des serveurs Proxmox cochés, selon les droits du compte. Comme un poste, mais un hyperviseur s'arrête avec toutes ses
-    machines : il attend d'abord la fin des mises à jour en cours sur les postes du parc (une heure au plus). Renvoie le
-    nombre de tâches lancées."""
-    needed = "proxmox.update" if what == "update" else "proxmox.restart"
+    """Mise à jour (« update », suivie si demandé d'un redémarrage s'il devient nécessaire), redémarrage (« reboot ») ou
+    recherche des mises à jour (« check ») des serveurs Proxmox cochés, selon les droits du compte. Comme un poste, mais
+    un hyperviseur s'arrête avec toutes ses machines : il attend d'abord la fin des mises à jour en cours sur les postes
+    du parc (une heure au plus). Renvoie le nombre de tâches lancées."""
+    needed = "proxmox.restart" if what == "reboot" else "proxmox.update"
     if not px_ids or not features.enabled("proxmox") or not can(needed):
         return 0
     from . import proxmox_system
@@ -3124,7 +3131,8 @@ def _px_bulk(px_ids, what="update", reboot=False):
     count = 0
     for hid in px_ids:
         try:
-            count += bool(proxmox_system.update_host(hid, reboot) if what == "update" else proxmox_system.reboot_host(hid))
+            count += bool(proxmox_system.update_host(hid, reboot) if what == "update" else proxmox_system.check_host(hid)
+                          if what == "check" else proxmox_system.reboot_host(hid))
         except Exception:                                     # un serveur injoignable ne doit pas faire échouer le lot
             pass
     return count
@@ -3194,6 +3202,37 @@ def fleet_update_selected():
     db().commit()
     audit("parc.mise-a-jour-selection", f"{counted(count + ha_count, 'poste')}{', avec redémarrage' if reboot else ''}{_kept_text(kept)}")
     return {"ok": True, "count": count + ha_count}
+
+
+@app.route("/fleet/scan-selected", methods=["POST"])
+@login_required
+def fleet_scan_selected():
+    """Fait chercher tout de suite les mises à jour aux postes cochés (leur agent le fait de lui-même toutes les
+    SCAN_HOURS heures et après chaque action) ; les serveurs Proxmox cochés relisent leurs dépôts. Les appareils Android
+    et les postes retirés sont laissés et comptés."""
+    require("fleet.scan")
+    raw = request.form.getlist("ids")
+    if not raw or len(raw) > 5000:
+        abort(400)
+    ids, ha_ids, px_ids = _split_selection(raw)
+    rows = {r["d"]["id"]: r for r in _rows() if r["d"]["id"] in ids}
+    count = 0
+    for dev_id in ids:
+        r = rows.get(dev_id)
+        if r and r["d"]["state"] == "active" and r["d"]["os_family"] != "android" and queue(r["d"], "scan", {}):
+            count += 1
+    count += _px_bulk(px_ids, "check")
+    db().commit()
+    total = len(ids) + len(px_ids)
+    audit("parc.recherche-selection", f"{counted(count, 'poste')} sur {counted(total, 'sélectionné')}")
+    if count:
+        flash(n_("Recherche des mises à jour demandée sur %(num)s poste : faite à son prochain contact.",
+                 "Recherche des mises à jour demandée sur %(num)s postes : faite au prochain contact de chacun.", count), "ok")
+    if total > count:
+        flash(n_("%(num)s poste laissé tel quel : recherche déjà demandée, appareil Android, poste retiré ou sans droit.",
+                 "%(num)s postes laissés tels quels : recherche déjà demandée, appareils Android, postes retirés ou sans droit.",
+                 total - count), "error")
+    return {"ok": True, "count": count, "skipped": total - count}
 
 
 @app.route("/fleet/reboot-selected", methods=["POST"])

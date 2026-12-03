@@ -49,7 +49,8 @@ distribuidos; eliminar el grupo también.
 
 - El agente contacta con loco cada dos minutos en reposo — y cada diez segundos mientras hay una acción
   pendiente o acaba de ejecutarse, para que salga casi de inmediato — y envía el inventario de las actualizaciones
-  (Windows Update con los parches de seguridad, APT, DNF, Flatpak). También se envía el inventario de los programas instalados,
+  (Windows Update con los parches de seguridad, APT, DNF, Flatpak), buscadas de nuevo cada 6 horas y tras cada
+  acción; *Buscar actualizaciones* (ficha del equipo, o equipos marcados de Mi parque) lo hace hacer enseguida. También se envía el inventario de los programas instalados,
   en Windows (programas instalados) como en Linux (paquetes APT/RPM con versión, arquitectura y tamaño,
   aplicaciones Flatpak); se muestra en la ficha del equipo en Mi parque. En Linux como en Windows, la sección
   *Características* (pestaña *Detalles*) muestra también el procesador (núcleos físicos y procesadores lógicos), la

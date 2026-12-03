@@ -28,7 +28,6 @@
   </div>
 </div>
 <div class="stack" data-poll="{{ url_for('proxmox_system_host', host_id=p.id) }}" data-poll-kind="reload" data-poll-every="4000" data-signature="{{ signature }}">
-{% include "_host_groups.html" %}
 {% if not ssh %}
 <div class="note err"><p>{{ _("Le client SSH (commande ssh) n'est pas installé sur ce serveur : loco ne peut pas gérer le système de Proxmox. Installez le paquet openssh-client, puis rechargez cette page.") }}</p></div>
 {% endif %}
@@ -98,7 +97,7 @@
         {% elif not v.updating %}
         <form method="post" action="{{ url_for('proxmox_system_check', host_id=p.id) }}">
           <input type="hidden" name="csrf" value="{{ csrf }}">
-          <button class="btn" title="{{ _('Relire les dépôts de Proxmox (apt-get update)') }}"><span class="spin"></span>{{ _("Rechercher les mises à jour") }}</button>
+          <button class="btn" title="{{ _('Relire les dépôts de Proxmox (apt-get update) tout de suite ; loco le fait aussi seul toutes les %(n)s h', n=scan_hours) }}"><span class="spin"></span>{{ _("Rechercher les mises à jour") }}</button>
         </form>
         {% endif %}
         {% endif %}
@@ -204,7 +203,7 @@
     {% if info and info.updates %}
     <div class="panel-h sub">
       <h2>{{ _("Mises à jour disponibles") }} <span class="h-count">{{ info.updates|length }}</span></h2>
-      <div class="aside">{% if v.lists %}{{ _("dépôts relus le %(d)s", d=v.lists|date_fr) }}{% endif %}{% if v.lists and info.held %} · {% endif %}{% if info.held %}{{ ngettext('%(num)s paquet retenu', '%(num)s paquets retenus', info.held) }}{% endif %}</div>
+      <div class="aside">{% if v.lists %}{{ _("dépôts relus le %(d)s", d=v.lists|date_fr) }} · {{ _("relus seuls toutes les %(n)s h", n=scan_hours) }}{% endif %}{% if v.lists and info.held %} · {% endif %}{% if info.held %}{{ ngettext('%(num)s paquet retenu', '%(num)s paquets retenus', info.held) }}{% endif %}</div>
     </div>
     <div class="table-wrap">
       <table class="table-cards hass-table">
@@ -273,6 +272,7 @@
 <div class="note"><p>{{ _("Ce serveur n'est relié que pour ses sauvegardes. Un administrateur peut le relier aussi par SSH pour en gérer les mises à jour, le redémarrage et le terminal.") }}</p></div>
 {% endif %}
 {% endif %}
+{% include "_host_groups.html" %}
 </div>
 
 {% if can('proxmox.update') and info and info.updates and not v.blocked %}

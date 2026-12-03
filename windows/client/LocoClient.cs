@@ -1520,7 +1520,11 @@ namespace Loco
                 if (hiddenUpdates.Contains(Convert.ToString(u.Identity.UpdateID))) u.IsHidden = false;
         }
 
-        static Dictionary<string, object> Inventory()
+        // quick : juste après une action (mise à jour, installation…), pour rendre son résultat sans attendre. Windows
+        // Update vient de relire son catalogue : la recherche se fait hors ligne, sur ce catalogue, en quelques secondes
+        // au lieu d'une nouvelle recherche en ligne (souvent plusieurs minutes, pendant lesquelles loco affichait
+        // encore « Mise à jour en cours »). Si elle échoue, la recherche en ligne prend le relais.
+        static Dictionary<string, object> Inventory(bool quick = false)
         {
             var updates = new List<Dictionary<string, object>>();
             Dictionary<string, object> release = null;
@@ -1528,7 +1532,15 @@ namespace Loco
             try
             {
                 dynamic searcher = NewSession().CreateUpdateSearcher();
-                dynamic result = SearchUpdates(searcher);        // reprises des coupures de liaison comprises
+                dynamic result = null;
+                if (quick)
+                    try { searcher.Online = false; result = SearchOnce(searcher); }
+                    catch (Exception e) { Log(Lang.T("recherche hors ligne impossible, recherche en ligne : ", "offline search failed, searching online: ", "búsqueda sin conexión imposible, búsqueda en línea: ") + e.Message); }
+                if (result == null)
+                {
+                    searcher = NewSession().CreateUpdateSearcher();
+                    result = SearchUpdates(searcher);            // reprises des coupures de liaison comprises
+                }
                 foreach (dynamic u in result.Updates)
                 {
                     if (IsUpgrade(u) && !IsBlocked(u))
@@ -4736,7 +4748,10 @@ namespace Loco
                                              "Hay un reinicio pendiente: algunos instaladores pueden fallar hasta que se realice."));
                         if (action == "update" && !yielded && !UpgradeSoftware(software, softwareFallback as Dictionary<string, object>, lines, progress, markPkg)) ok = false;
                         if (yielded) { YieldReport(conf, id, lines); SaveState(lastScan, scanHours, true); return true; }
-                        var inv = Inventory();
+                        // Fini : loco le dit tout de suite (« Vérification de ce qui reste à mettre à jour »), et l'inventaire
+                        // rapide rend l'état réel en quelques secondes.
+                        progress("finish", "", 0, 0, -1);
+                        var inv = Inventory(true);
                         lastScan = now;
                         bool reboot = Convert.ToBoolean(cmd.ContainsKey("reboot") ? cmd["reboot"] : false) && (bool)inv["reboot_required"] && ok;
                         if (reboot) lines.Add(Lang.T("Redémarrage dans une minute.", "Rebooting in one minute.", "Reinicio en un minuto."));
@@ -4817,7 +4832,7 @@ namespace Loco
                                 if (code != 0) ok = false;
                             }
                         }
-                        var inv = Inventory();
+                        var inv = Inventory(true);
                         lastScan = now;
                         Report(conf, id, ok ? "success" : "failed", string.Join("\n", lines), ok ? 0 : 1, inv);
                     }
@@ -4873,7 +4888,7 @@ namespace Loco
                                 SaveWingetSkip(skip);
                             }
                         }
-                        var inv = Inventory();
+                        var inv = Inventory(true);
                         lastScan = now;
                         Report(conf, id, ok ? "success" : "failed", string.Join("\n", lines), ok ? 0 : 1, inv);
                     }

@@ -214,7 +214,7 @@ ENDPOINTS = {
     "schedules": "fleet.view", "schedule_editor": ("fleet.update", "fleet.reboot", "scripts.run"),
     "schedule_save": ("fleet.update", "fleet.reboot", "scripts.run"), "schedule_toggle": ("fleet.update", "fleet.reboot", "scripts.run"),
     "schedule_delete": ("fleet.update", "fleet.reboot", "scripts.run"),
-    "fleet_update_all": "fleet.bulk_update", "fleet_update_selected": "fleet.update", "fleet_reboot_selected": "fleet.reboot",
+    "fleet_update_all": "fleet.bulk_update", "fleet_update_selected": "fleet.update", "fleet_reboot_selected": "fleet.reboot", "fleet_scan_selected": "fleet.scan",
     "fleet_rotate_key": "fleet.settings", "fleet_group_rotate_key": "fleet.settings", "fleet_threshold": "fleet.settings",
     "fleet_server_address": "fleet.settings", "fleet_settings": "fleet.settings",
     "remote_open": ("remote.terminal", "remote.desktop", "remote.files", "remote.adb", "remote.events"),
