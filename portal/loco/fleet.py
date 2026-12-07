@@ -29,7 +29,7 @@ import zipfile
 
 from flask import Response, abort, current_app, flash, g, redirect, render_template, request, url_for
 
-from . import addresses, agentpkg, app, apksign, config, features, permissions, scope, wake
+from . import addresses, agentpkg, app, apksign, config, features, ipam, permissions, scope, wake
 from .i18n import L_, _, n_
 from .auth import audit, can, login_required, require
 from .db import db, durable, relax
@@ -744,7 +744,8 @@ def _identity(data):
     addresses = [a for a in (data.get("addresses") or []) if isinstance(a, str)][:16]
     return {"hostname": _text(data.get("hostname"), 100), "os_family": family,
             "os_name": _text(os_info.get("name"), 120), "agent_version": _text(data.get("agent_version"), 20),
-            "addresses": " ".join(_text(a, 45) for a in addresses), "net_info": wake.clean_info(data)}
+            "addresses": " ".join(_text(a, 45) for a in addresses), "net_info": wake.clean_info(data),
+            "ifaces": ipam.clean(data)}
 
 
 @app.route("/agent/api/enroll", methods=["POST"])
@@ -783,6 +784,8 @@ def agent_enroll():
                                ident["os_name"], ident["agent_version"], ident["addresses"])).lastrowid
     if ident["net_info"] is not None:
         conn.execute("UPDATE devices SET net_info=? WHERE id=?", (ident["net_info"], dev_id))
+    if ident["ifaces"] is not None:
+        conn.execute("UPDATE devices SET ifaces=? WHERE id=?", (ident["ifaces"], dev_id))
     if ident["os_family"] == "android" and device_form(data) is not None:
         conn.execute("UPDATE devices SET form=? WHERE id=?", (device_form(data), dev_id))
     joined = ""
@@ -1273,6 +1276,8 @@ def agent_checkin():
                   ident["addresses"], dev["id"]))
     if ident["net_info"] is not None:   # agents 2.134.0 et plus : cartes et réseaux, pour le réveil à distance
         conn.execute("UPDATE devices SET net_info=? WHERE id=?", (ident["net_info"], dev["id"]))
+    if ident["ifaces"] is not None:     # agents 2.220.0 et plus : cartes et leurs adresses, pour les reconnaître
+        conn.execute("UPDATE devices SET ifaces=? WHERE id=?", (ident["ifaces"], dev["id"]))
     wake.arrived(conn, dev["id"])
     # agents 2.212.0 et plus : « agent_update » dit pourquoi la dernière mise à jour de l'agent n'a pas abouti.
     settle_agent_updates(conn, dev, ident["agent_version"], _text(data.get("agent_update"), 300))
@@ -2338,10 +2343,11 @@ PAGE_SIZE = 50
 
 
 def main_address(dev):
-    """Adresse à afficher : celle par laquelle loco voit le poste s'il la déclare, sinon la première déclarée.
-    L'ordre seul ne suffit pas : le pont d'un poste qui a Docker peut passer devant sa carte réseau."""
-    own = (dev["addresses"] or "").split()
-    return dev["ip"] if dev["ip"] in own else own[0] if own else dev["ip"] or ""
+    """Adresse à afficher : celle par laquelle loco voit le poste s'il la déclare, sinon la plus utile qu'il déclare
+    (IPv4 du réseau local avant Tailscale, un VPN ou l'IPv6 ; jamais un pont Docker ni une IPv6 temporaire). L'ordre
+    seul ne suffit pas : le pont d'un poste qui a Docker peut passer devant sa carte réseau, et un téléphone relayé par
+    Tailscale annonce d'abord ses IPv6."""
+    return ipam.main_address(dev) or ""
 
 
 def short_os(name):
@@ -2417,12 +2423,14 @@ def _urgency(row):
 def _enrich(rows, names=None):
     """Colonnes de la liste : adresse du poste, compteurs, groupes, contact en clair ; postes à traiter d'abord."""
     names = _group_names() if names is None else names
+    relays = ipam.routers() if rows else {}
     for r in rows:
         d = r["d"]
         own = (d["addresses"] or "").split()
+        via = d["ip"] if d["ip"] and own and d["ip"] not in own else ""
         r.update(label=status_label(d, r["color"]), presence=presence(d), address=main_address(d),
                  os_short=short_os(d["os_name"]) or FAMILIES.get(d["os_family"], ""),
-                 via=d["ip"] if d["ip"] and own and d["ip"] not in own else "",
+                 via=f"Tailscale · {relays[via]}" if via in relays else via,
                  system=d["updates"], security=d["security_updates"],
                  linux=d["os_family"] != "windows", seen=ago_text(d["last_seen"]), groups=names.get(d["id"], []),
                  release=release_offer(d))
@@ -2763,7 +2771,8 @@ def fleet_device(dev_id):
         from . import adb
         adb_view = adb.view(dev)
     from . import reservations
-    return render_template("fleet_device.html", software_aside=_aside_view(dev, inv), android_view=android_view, adb_view=adb_view, address=main_address(dev), mon=mon,
+    ipv = ipam.device_view(dev)
+    return render_template("fleet_device.html", software_aside=_aside_view(dev, inv), android_view=android_view, adb_view=adb_view, address=ipv["main"], ipv=ipv, mon=mon,
                            reservation=reservations.view(dev), min_password=config.MIN_PASSWORD, device_groups=groups.listing("device"), memberships=groups.memberships("device", dev_id), dev=dev, inv=inv, color=color, reason=reason, history=history,
                            wake_offer=wake.offer(dev, wake.context()), net=wake.info(dev), wake_controls=wake.controls(dev),
                            remote_ready=version_key(dev["agent_version"]) >= (2, 4),

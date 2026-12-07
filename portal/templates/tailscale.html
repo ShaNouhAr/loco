@@ -1,0 +1,93 @@
+{% extends 'base.html' %}
+{% block title %}Tailscale · {{ host }}{% endblock %}
+{% block content %}
+{% include '_fleet_nav.html' %}
+{% from '_nav_icons.html' import device_icon %}
+<div class="head">
+  <div>
+    <h1>Tailscale</h1>
+    <p>{% if linked %}{{ _("Votre tailnet %(domain)s, lu par l'API de Tailscale toutes les %(n)s minutes, en lecture seule : loco n'y change rien.", domain=domain or '', n=poll) }}{% else %}{{ _("Reliez votre tailnet pour suivre ses appareils depuis loco : adresses Tailscale, connexion, version du client, clés qui expirent et routes de sous-réseau. loco le lit sans jamais rien y changer.") }}{% endif %}</p>
+  </div>
+</div>
+
+<div class="stack">
+  {% if linked %}
+  {% if state.error %}<p class="note err">{{ _("Dernière lecture du tailnet en échec (%(at)s) : %(e)s", at=(state.error_at|int)|date_fr, e=state.error) }}</p>{% endif %}
+  {% if alerts.expired or alerts.expiring or alerts.outdated or alerts.pending or alerts.unauthorized %}
+  <div class="note warn">
+    <ul class="ts-alerts">
+      {% if alerts.expired %}<li>{{ ngettext("%(num)s appareil a une clé expirée : il ne joint plus le tailnet tant qu'on ne l'a pas reconnecté.", "%(num)s appareils ont une clé expirée : ils ne joignent plus le tailnet tant qu'on ne les a pas reconnectés.", alerts.expired) }}</li>{% endif %}
+      {% if alerts.expiring %}<li>{{ ngettext("%(num)s clé expire dans moins de %(d)s jours.", "%(num)s clés expirent dans moins de %(d)s jours.", alerts.expiring, d=14) }}</li>{% endif %}
+      {% if alerts.outdated %}<li>{{ ngettext("%(num)s client Tailscale a une mise à jour disponible.", "%(num)s clients Tailscale ont une mise à jour disponible.", alerts.outdated) }}</li>{% endif %}
+      {% if alerts.pending %}<li>{{ ngettext("%(num)s appareil annonce des routes pas encore approuvées dans la console Tailscale.", "%(num)s appareils annoncent des routes pas encore approuvées dans la console Tailscale.", alerts.pending) }}</li>{% endif %}
+      {% if alerts.unauthorized %}<li>{{ ngettext("%(num)s appareil attend d'être autorisé dans la console Tailscale.", "%(num)s appareils attendent d'être autorisés dans la console Tailscale.", alerts.unauthorized) }}</li>{% endif %}
+    </ul>
+  </div>
+  {% endif %}
+
+  <section class="panel">
+    <div class="panel-h"><h2>{{ _("Appareils du tailnet") }} <span class="h-count">{{ rows|length }}</span></h2>
+      <div class="aside">
+        <span>{{ _("%(online)s connectés · %(fleet)s dans le parc", online=online, fleet=in_fleet) }}</span>
+        {% if state.at %}<span title="{{ (state.at|int)|date_fr }}">{{ _("lu %(ago)s", ago=ago(now - state.at)) }}</span>{% endif %}
+        <form method="post" action="{{ url_for('tailscale_refresh') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm"><span class="spin"></span>{{ _("Relire") }}</button></form>
+      </div>
+    </div>
+    {% if rows %}
+    <div class="table-wrap"><table class="table-cards ts-table">
+      <thead><tr><th>{{ _("Appareil") }}</th><th>{{ _("Adresse Tailscale") }}</th><th>{{ _("État") }}</th><th>{{ _("Client") }}</th><th>{{ _("Clé") }}</th><th>{{ _("Routes") }}</th></tr></thead>
+      <tbody>
+        {% for r in rows %}{% set n = r.node %}{% set v = r.v %}
+        <tr>
+          <td data-label="{{ _('Appareil') }}"><strong>{{ n.host or n.name }}</strong>{% if n.external %} <span class="tag">{{ _("partagé") }}</span>{% endif %}{% if n.ephemeral %} <span class="tag">{{ _("éphémère") }}</span>{% endif %}{% for t in n.tags %} <span class="tag">{{ t }}</span>{% endfor %}
+            <span class="sub"><span class="mono" title="{{ n.name }}">{{ n.name.split('.')[0] }}</span> · {{ n.distro or n.os }}</span>
+            {% if r.dev %}<span class="sub nowrap">{{ device_icon(r.dev) }}<a href="{{ url_for('fleet_device', dev_id=r.dev.id) }}">{{ r.devname }}</a> <span class="faint">{{ _("dans le parc") }}</span></span>{% endif %}</td>
+          <td data-label="{{ _('Adresse Tailscale') }}" class="nowrap"><span class="mono">{{ v.v4 or '—' }}</span>{% if v.v6 %}<span class="sub mono small">{{ v.v6 }}</span>{% endif %}</td>
+          <td data-label="{{ _('État') }}" class="nowrap">{% if not n.authorized %}<span class="st warn">{{ _("à autoriser") }}</span>{% elif n.online %}<span class="st ok">{{ _("connecté") }}</span>{% elif v.seen_ago is not none %}<span class="st">{{ _("vu %(ago)s", ago=ago(v.seen_ago)) }}</span>{% else %}<span class="st">{{ _("déconnecté") }}</span>{% endif %}{% if n.multiple %}<span class="sub st err">{{ _("même clé sur plusieurs machines") }}</span>{% endif %}</td>
+          <td data-label="{{ _('Client') }}" class="nowrap">{% if n.version %}<span class="mono small" title="{{ n.version_full }}">{{ n.version }}</span>{% else %}<span class="muted">—</span>{% endif %}{% if n.outdated %}<span class="sub st warn">{{ _("mise à jour disponible") }}</span>{% endif %}</td>
+          <td data-label="{{ _('Clé') }}" class="nowrap">{% if n.key_expiry_disabled %}<span class="muted">{{ _("n'expire pas") }}</span>{% elif v.expired %}<span class="st err">{{ _("expirée") }}</span>{% elif v.days is not none %}<span class="{{ 'st warn' if v.expiring else 'muted' }}" title="{{ (n.expires|int)|date_fr }}">{{ ngettext("expire dans %(num)s jour", "expire dans %(num)s jours", v.days) }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+          <td data-label="{{ _('Routes') }}" class="small">
+            {% for route in v.routes %}<span class="mono">{{ route }}</span>{% if not loop.last %}, {% endif %}{% endfor %}
+            {% if v.exit %}<span class="{{ 'sub' if v.routes }}">{{ _("nœud de sortie") }}{% if v.exit_pending %} <span class="st warn">{{ _("à approuver") }}</span>{% endif %}</span>{% endif %}
+            {% if v.pending %}<span class="sub"><span class="st warn">{{ _("à approuver :") }}</span> {% for route in v.pending %}<span class="mono">{{ route }}</span>{% if not loop.last %}, {% endif %}{% endfor %}</span>{% endif %}
+            {% if not v.routes and not v.exit and not v.pending %}<span class="muted">—</span>{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table></div>
+    {% else %}
+    <p class="empty">{{ _("Aucun appareil lu pour l'instant.") }}</p>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  {% if manage %}
+  <form method="post" action="{{ url_for('tailscale_settings') }}" class="panel" id="acces">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="panel-h"><h2>{{ _("Accès à l'API de Tailscale") }}</h2>{% if linked %}<div class="aside">{{ _("client OAuth %(id)s", id=cfg.client_id) if cfg.mode == 'oauth' else _("clé d'API") }}</div>{% endif %}</div>
+    <div class="panel-b stack-sm">
+      <div class="seg" role="radiogroup" aria-label="{{ _('Type d’accès') }}">
+        <label><input type="radio" name="mode" value="oauth"{{ ' checked' if cfg.mode == 'oauth' }}><span>{{ _("Client OAuth (recommandé)") }}</span></label>
+        <label><input type="radio" name="mode" value="token"{{ ' checked' if cfg.mode == 'token' }}><span>{{ _("Clé d'API") }}</span></label>
+      </div>
+      <div class="ts-fields">
+        <label class="f" data-show-for="mode:oauth"><span>{{ _("Identifiant du client") }}</span><input type="text" name="client_id" value="{{ cfg.client_id }}" maxlength="128" spellcheck="false" autocomplete="off" class="mono"></label>
+        <label class="f"><span data-show-for="mode:oauth">{{ _("Secret du client") }}</span><span data-show-for="mode:token">{{ _("Clé d'API") }}</span><input type="password" name="secret" value="{{ mask if cfg.secret }}" maxlength="220" spellcheck="false" autocomplete="off" class="mono" placeholder="tskey-…"></label>
+        <label class="f"><span>{{ _("Tailnet") }} <em class="faint">{{ _("(« - » : celui de l'accès)") }}</em></span><input type="text" name="tailnet" value="{{ cfg.tailnet or '-' }}" maxlength="200" spellcheck="false" autocomplete="off" class="mono"></label>
+      </div>
+      <p class="hint" data-show-for="mode:oauth">{{ _("Console d'administration de Tailscale › Settings › Trust credentials : créez un client OAuth avec la seule portée « devices:core:read » (lecture des appareils). Son accès ne périme pas : loco en tire un jeton d'une heure à chaque lecture.") }}</p>
+      <p class="hint" data-show-for="mode:token">{{ _("Console d'administration de Tailscale › Settings › Keys › Generate access token. Une clé d'API vaut tous les droits de son créateur et expire au bout de 90 jours au plus : préférez un client OAuth.") }}</p>
+      <p class="hint">{{ _("Le secret est chiffré avec la clé de ce serveur. loco joint api.tailscale.com en HTTPS, par le proxy du serveur s'il en a un.") }}</p>
+    </div>
+    <div class="panel-f row-between">
+      <span>{% if linked %}<button type="submit" class="btn sm danger" form="ts-unlink">{{ _("Délier") }}</button>{% endif %}</span>
+      <button class="btn primary"><span class="spin"></span>{{ _("Enregistrer et lire le tailnet") if not linked else _("Enregistrer") }}</button>
+    </div>
+  </form>
+  {% if linked %}<form method="post" action="{{ url_for('tailscale_unlink') }}" id="ts-unlink" data-confirm="{{ _('Délier Tailscale ?') }}" data-confirm-text="{{ _('loco efface l’accès à l’API et la liste des appareils du tailnet. Rien ne change dans le tailnet lui-même ; pensez à révoquer le client OAuth ou la clé dans la console de Tailscale.') }}" data-confirm-ok="{{ _('Délier') }}"><input type="hidden" name="csrf" value="{{ csrf }}"></form>{% endif %}
+  {% elif not linked %}
+  <section class="panel"><p class="empty">{{ _("Tailscale n'est pas encore relié : un compte qui a le droit « Relier Tailscale » le fait sur cette page.") }}</p></section>
+  {% endif %}
+</div>
+{% endblock %}

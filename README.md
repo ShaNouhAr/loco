@@ -221,6 +221,8 @@ Behind a company proxy? That works too.
 
 **Wazuh agent** *(optional)* — you have a Wazuh manager? loco installs its agent on the devices you tick, set up for your manager, and shows on each device page whether it is connected. The official package is checked by loco then handed to the devices, which do not need the Internet. Removing the agent from a device can also delete its entry on the manager. [Learn more](docs/wazuh.md).
 
+**Tailscale** *(optional)* — loco reads your tailnet through the Tailscale API, read-only: Tailscale addresses, connection, client version, keys about to expire, subnet routes to approve, each device matched with its fleet device. A device that reaches loco through a Tailscale subnet router is recognized as such. [Learn more](docs/tailscale.md).
+
 <br>
 
 ### <img src="docs/media/icones/apparence.svg" width="26" align="top" alt=""> &nbsp;Your look

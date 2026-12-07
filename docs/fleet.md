@@ -294,6 +294,40 @@ configuration* of an SSO provider. They go in a dedicated block of `/etc/hosts`,
 
 On Windows, the MSI also installs **loco-tray.exe**, started in each user session. Its dot mirrors the state in My fleet: green with no updates, orange from 1 to 9 updates, red from 10 (adjustable threshold). An unavailable or outdated state is grey. The menu and the double-click only show details: **no update action is available to the user**. The companion does not contact the server and reads no token; it reads a public state file, which standard users can only read. The privileged service alone is responsible for the actions received from loco.
 
+## IP addresses
+
+**Every address of a device, recognized.** Agents 2.220 and later describe their network cards (name, type, addresses
+with their prefix, temporary IPv6 privacy addresses). The device page (*Details* tab) lists each address with its kind:
+*Local network*, *Tailscale*, *VPN*, *Mobile data*, *Virtual* (Docker bridges, Hyper-V, WSL, VirtualBox), *IPv6*,
+*Public*. With an older agent, the kind is deduced from the range until the agent updates itself.
+
+**Main address**: the one My fleet shows. It is the address loco sees the device from when the device declares it (but
+never a Docker bridge), otherwise the most useful one it declares: the local network IPv4 before Tailscale, a VPN, mobile
+data, then IPv6 — never a temporary IPv6. A phone whose traffic goes through a Tailscale subnet router no longer shows an
+IPv6 address instead of its Wi-Fi address.
+
+**Seen through**: when loco sees a device from an address it does not declare, the device page says what stands in between
+— a Tailscale subnet router (named when the [Tailscale integration](tailscale.md) is linked), another device of the fleet
+acting as a router, or a router / NAT.
+
+**Addressing plan**: *My fleet › IP addresses* gathers the networks of the fleet and of the loco server and, for each, who
+uses each address: devices (as their agent reports; an address declared by two online devices is flagged *duplicated*, an
+offline device keeping an old address is only shown as *former address*), devices found by a scan, noted addresses. The
+free ranges help choose a static address. The Tailscale addresses and the other addresses (VPN, mobile data, IPv6) come
+below.
+
+- **Scan the network** (right *Manage the addressing plan*): only on the loco server's own networks (1,024 addresses at
+  most). loco sends one datagram to each address, which makes the system ask for its MAC address (ARP): the devices that
+  are there answer, even when their firewall ignores ping. No privilege is needed and nothing is installed or changed on
+  the network. Each device found is recorded with its MAC address and DNS name (and recognized when the MAC is that of a
+  fleet device); a device not seen again for 30 days is forgotten.
+- **Note an address** (same right): *Office printer*, *DHCP reservation*… An empty note removes it. A noted address is
+  no longer counted as free.
+- A profile limited to part of the fleet sees the addresses of its devices only, without scan results or notes.
+
+The `get_device` tool (MCP and REST API) returns the same details in `network`: each address with its kind, card and
+prefix, the main address, what stands between the device and loco, and its tailnet entry.
+
 ## Scripts
 
 ![Script library and run history](media/en/scripts.webp)

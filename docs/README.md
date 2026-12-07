@@ -21,6 +21,7 @@ Where to start? With what you want to do.
 | Follow **Home Assistant** | [Home Assistant](homeassistant.md) |
 | Update a **Proxmox VE** server and open its terminal | [Proxmox VE](proxmox.md) |
 | Install the **Wazuh agent** on devices | [Wazuh agent](wazuh.md) |
+| Follow your **Tailscale** tailnet: addresses, connection, keys, subnet routes | [Tailscale](tailscale.md) |
 | Manage Cisco and Extreme **switches** and Stormshield **firewalls** (experimental) | [Network devices](network-devices.md) |
 | **Share folders** on the network (SMB), with size limits and accounts | [File shares](file-shares.md) |
 | **Contribute** | [Development](development.md) |

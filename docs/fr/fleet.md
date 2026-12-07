@@ -296,6 +296,40 @@ configuration* d'un fournisseur SSO. Ils vont dans un bloc dédié de `/etc/host
 
 Sur Windows, le MSI installe aussi **loco-tray.exe**, lancé dans chaque session utilisateur. Sa pastille reprend l'état de Mon parc : vert sans mise à jour, orange de 1 à 9 mises à jour, rouge à partir de 10 (seuil réglable). Un état indisponible ou ancien est gris. Le menu et le double-clic affichent uniquement des détails : **aucune action de mise à jour n'est accessible à l'utilisateur**. Le compagnon ne contacte pas le serveur et ne lit aucun jeton ; il consulte un fichier d'état public, accessible uniquement en lecture aux utilisateurs standards. Le service privilégié reste seul responsable des actions reçues de loco.
 
+## Adresses IP
+
+**Chaque adresse d'un poste, reconnue.** Les agents 2.220 et plus décrivent leurs cartes réseau (nom, type, adresses
+avec leur préfixe, IPv6 temporaires de vie privée). La fiche du poste (onglet *Détails*) liste chaque adresse avec son
+genre : *Réseau local*, *Tailscale*, *VPN*, *Données mobiles*, *Virtuelle* (ponts Docker, Hyper-V, WSL, VirtualBox),
+*IPv6*, *Publique*. Avec un agent plus ancien, le genre est déduit de la plage en attendant sa mise à jour.
+
+**Adresse principale** : celle qu'affiche Mon parc. C'est l'adresse depuis laquelle loco voit le poste quand le poste la
+déclare (jamais un pont Docker), sinon la plus utile qu'il déclare : l'IPv4 du réseau local avant Tailscale, un VPN,
+les données mobiles, puis l'IPv6 — jamais une IPv6 temporaire. Un téléphone dont le trafic passe par un routeur de
+sous-réseau Tailscale n'affiche plus une adresse IPv6 au lieu de son adresse Wi-Fi.
+
+**Vu depuis** : quand loco voit un poste depuis une adresse que celui-ci ne déclare pas, la fiche dit ce qui se trouve
+entre les deux — un routeur de sous-réseau Tailscale (nommé quand l'[intégration Tailscale](tailscale.md) est reliée),
+un autre poste du parc qui sert de routeur, ou un routeur / NAT.
+
+**Plan d'adressage** : *Mon parc › Adresses IP* réunit les réseaux du parc et du serveur loco et, pour chacun, qui
+occupe chaque adresse : postes (d'après leur agent ; une adresse déclarée par deux postes en ligne est signalée *en
+double*, un poste hors ligne qui garde une ancienne adresse est seulement noté *ancienne adresse*), appareils trouvés
+par une analyse, adresses notées. Les plages libres aident à choisir une adresse fixe. Les adresses Tailscale et les
+autres adresses (VPN, données mobiles, IPv6) viennent ensuite.
+
+- **Analyser le réseau** (droit *Gérer le plan d'adressage*) : seulement les réseaux du serveur loco lui-même (1 024
+  adresses au plus). loco envoie un datagramme à chaque adresse, ce qui fait demander son adresse MAC par le système
+  (ARP) : les appareils présents répondent, même quand leur pare-feu ignore le ping. Aucun privilège n'est nécessaire,
+  rien n'est installé ni modifié sur le réseau. Chaque appareil trouvé est noté avec son adresse MAC et son nom DNS (et
+  reconnu quand la MAC est celle d'un poste du parc) ; un appareil qu'on ne revoit pas pendant 30 jours est oublié.
+- **Noter une adresse** (même droit) : *Imprimante du bureau*, *réservation DHCP*… Une note vide la retire. Une adresse
+  notée ne compte plus comme libre.
+- Un profil limité à une partie du parc ne voit que les adresses de ses postes, sans analyse ni notes.
+
+L'outil `get_device` (MCP et API REST) rend les mêmes informations dans `network` : chaque adresse avec son genre, sa
+carte et son préfixe, l'adresse principale, ce qui se trouve entre le poste et loco, et son entrée dans le tailnet.
+
 ## Scripts
 
 ![Bibliothèque de scripts et historique des exécutions](../media/scripts.webp)

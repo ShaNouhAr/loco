@@ -221,6 +221,8 @@ Derrière un proxy d'entreprise ? Ça marche aussi.
 
 **Agent Wazuh** *(facultatif)* — vous avez un manager Wazuh ? loco pose son agent sur les postes que vous cochez, réglé pour votre manager, et montre sur chaque fiche s'il est connecté. Le paquet officiel est vérifié par loco puis remis aux postes, qui n'ont pas besoin d'Internet. Retirer l'agent d'un poste peut aussi effacer son entrée sur le manager. [En savoir plus](docs/fr/wazuh.md).
 
+**Tailscale** *(facultatif)* — loco lit votre tailnet par l'API de Tailscale, en lecture seule : adresses Tailscale, connexion, version du client, clés sur le point d'expirer, routes de sous-réseau à approuver, chaque appareil rapproché de son poste du parc. Un poste qui joint loco par un routeur de sous-réseau Tailscale est reconnu comme tel. [En savoir plus](docs/fr/tailscale.md).
+
 <br>
 
 ### <img src="docs/media/icones/apparence.svg" width="26" align="top" alt=""> &nbsp;À votre image

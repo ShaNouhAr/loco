@@ -294,6 +294,44 @@ def addresses():
     return [f[2] for f in sorted(found, key=lambda f: f[:2])][:16]
 
 
+def interfaces():
+    """Cartes réseau du poste et leurs adresses (avec la longueur du préfixe), pour que loco les reconnaisse : réseau
+    local, Tailscale ou autre VPN, Docker et machines virtuelles, données mobiles. Les adresses IPv6 temporaires (vie
+    privée) sont signalées : elles changent souvent et ne servent pas à joindre le poste."""
+    found = {}
+    try:
+        out = subprocess.run(("ip", "-o", "addr", "show", "scope", "global"), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             universal_newlines=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    for line in out.splitlines():
+        fields = line.split()
+        if len(fields) < 4 or fields[2] not in ("inet", "inet6"):
+            continue
+        nic = fields[1].split("@")[0]
+        entry = found.setdefault(nic, {"name": nic, "type": _nic_type(nic), "addresses": [], "temporary": []})
+        if len(entry["addresses"]) < 16:
+            entry["addresses"].append(fields[3])
+            if fields[2] == "inet6" and "temporary" in fields[4:]:
+                entry["temporary"].append(fields[3].split("/")[0])
+    return list(found.values())[:16]
+
+
+def _nic_type(nic):
+    if VIRTUAL_NIC.match(nic):
+        return "virtual"
+    if VPN_NIC.match(nic) or _sys_net(nic, "type") in ("65534", "776"):
+        return "tunnel"
+    if re.match(r"(wwan|wwp|ppp)", nic):
+        return "mobile"
+    base = os.path.join(SYS_NET, nic)
+    if os.path.exists(os.path.join(base, "wireless")) or os.path.exists(os.path.join(base, "phy80211")):
+        return "wifi"
+    if os.path.exists(os.path.join(base, "device")) and _sys_net(nic, "type") == "1":
+        return "ethernet"
+    return ""
+
+
 def local_networks():
     """Adresses IPv4 du poste par interface : {"eth0": ["192.168.1.5/24"]}."""
     found = {}
@@ -432,7 +470,7 @@ def identity():
     rel = os_release()
     networks = local_networks()
     return {"hostname": socket.gethostname(), "agent_version": VERSION, "addresses": addresses(), "trust": trust_sha(), "cards": network_cards(networks),
-            "boot": boot_time(),
+            "boot": boot_time(), "interfaces": interfaces(),
             "networks": [a for nic, values in networks.items() if not VIRTUAL_NIC.match(nic) and not VPN_NIC.match(nic) for a in values][:16],
             "os": {"family": family(), "name": rel.get("PRETTY_NAME") or platform.platform()}, "wazuh": wazuh_state()}
 

@@ -1077,6 +1077,24 @@ MIGRATIONS = [
     ALTER TABLE script_run_targets ADD COLUMN ssh_started REAL NOT NULL DEFAULT 0;
     CREATE INDEX script_run_targets_ssh_pending ON script_run_targets(last_state, id) WHERE ssh_identity!='';
     """,
+    # 64 : adresses IP. Cartes réseau déclarées par l'agent (nom, type, adresses avec leur préfixe) ; plan d'adressage :
+    # appareils vus à l'analyse du réseau du serveur (adresse, MAC, nom DNS) et notes posées sur une adresse.
+    """
+    ALTER TABLE devices ADD COLUMN ifaces TEXT NOT NULL DEFAULT '';
+    CREATE TABLE ip_hosts (
+        address TEXT PRIMARY KEY,
+        network TEXT NOT NULL DEFAULT '',
+        mac TEXT NOT NULL DEFAULT '',
+        name TEXT NOT NULL DEFAULT '',
+        seen_at TEXT NOT NULL DEFAULT ''
+    );
+    CREATE TABLE ip_notes (
+        address TEXT PRIMARY KEY,
+        label TEXT NOT NULL,
+        updated_by TEXT NOT NULL DEFAULT '',
+        updated_at TEXT NOT NULL DEFAULT ''
+    );
+    """,
 ]
 
 

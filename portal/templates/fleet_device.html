@@ -589,8 +589,9 @@
       <dl class="kv">
         <dt>{{ _("Système") }}</dt><dd>{{ dev.os_name or families.get(dev.os_family, '—') }}</dd>
         {% if android %}<dt>{{ _("Type d’appareil") }}</dt><dd>{{ device_kind_label(device_kind(dev)) }}{% if not dev.form %} <span class="muted small">{{ _("(supposé : l’application de cet appareil ne l’annonce pas encore)") }}</span>{% endif %}</dd>{% endif %}
-        <dt>{{ _("Adresses du poste") }}</dt><dd class="mono">{{ dev.addresses or '—' }}</dd>
-        <dt>{{ _("Vu par loco depuis") }}</dt><dd><span class="mono">{{ dev.ip or '—' }}</span>{% if dev.ip and dev.ip not in (dev.addresses or '').split() %} <span class="muted small">{{ _("(routeur ou NAT entre le poste et loco)") }}</span>{% endif %}</dd>
+        <dt>{{ _("Adresse principale") }}</dt><dd><span class="mono">{{ ipv.main or '—' }}</span> <span class="muted small">·</span> <a class="small" href="{{ url_for('fleet_ip') }}">{{ _("plan d'adressage") }}</a></dd>
+        <dt>{{ _("Vu par loco depuis") }}</dt><dd><span class="mono">{{ dev.ip or '—' }}</span>{% if ipv.via %} <span class="muted small">{% if ipv.via.kind == 'tailscale' %}{{ _("(routeur de sous-réseau Tailscale « %(name)s » : le poste joint loco par Tailscale)", name=ipv.via.name) }}{% elif ipv.via.kind == 'device' %}{{ _("(par le poste %(name)s, qui sert de routeur)", name=ipv.via.device.label or ipv.via.device.hostname) }}{% else %}{{ _("(routeur ou NAT entre le poste et loco)") }}{% endif %}</span>{% endif %}</dd>
+        {% if ipv.node %}{% set tsn = ipv.node %}<dt>Tailscale</dt><dd><span class="mono">{{ tsn.addresses|first }}</span> <span class="muted small">· {{ tsn.name }}</span> · {% if tsn.online %}<span class="st ok">{{ _("connecté") }}</span>{% else %}<span class="st">{{ _("déconnecté") }}</span>{% endif %}{% if tsn.version %} <span class="muted small">· {{ _("client %(v)s", v=tsn.version) }}</span>{% endif %}{% if tsn.outdated %} <span class="st warn small">{{ _("mise à jour disponible") }}</span>{% endif %}{% if can('tailscale.view') %} <a class="small" href="{{ url_for('tailscale') }}">{{ _("page Tailscale") }}</a>{% endif %}</dd>{% endif %}
         <dt>{{ _("Dernier contact") }}</dt><dd>{{ summary.seen }} <span class="faint small">· {{ dev.last_seen|date_fr }}</span></dd>
         <dt>{{ _("Dernier inventaire") }}</dt><dd>{{ summary.scanned }}{% if dev.last_scan %} <span class="faint small">· {{ dev.last_scan|date_fr }}</span>{% endif %}</dd>
         <dt>{{ _("Agent") }}</dt><dd><span class="mono">{{ _("loco-client %(v)s", v=dev.agent_version or '?') }}</span>{% if agent_outdated %} <span class="muted small">{{ _("· ce serveur est en %(v)s", v=server_version) }}</span>{% else %} <span class="muted small">{{ _("· à jour") }}</span>{% endif %}</dd>
@@ -600,6 +601,21 @@
         <dt>{{ _("Inscrit") }}</dt><dd>{{ summary.enrolled }} <span class="faint small">· {{ dev.enrolled_at|date_fr }}</span></dd>
         <dt>{{ _("Identifiant") }}</dt><dd class="mono small break">{{ dev.uid }}</dd>
       </dl>
+      {% if ipv.addresses %}
+      <div class="panel-h sub"><h2>{{ _("Adresses IP") }} <span class="h-count">{{ ipv.addresses|length }}</span></h2>{% if not ipv.described %}<div class="aside">{{ _("genre déduit de la plage : l'agent décrira ses cartes après sa mise à jour") }}</div>{% endif %}</div>
+      <div class="table-wrap"><table class="table-cards ip-addresses">
+        <thead><tr><th>{{ _("Adresse") }}</th><th>{{ _("Genre") }}</th><th>{{ _("Carte") }}</th></tr></thead>
+        <tbody>
+          {% for a in ipv.addresses %}
+          <tr{% if a.temporary or a.kind == 'virtual' %} class="muted"{% endif %}>
+            <td class="mono small" data-label="{{ _('Adresse') }}">{{ a.ip }}{% if a.prefix is not none %}<span class="faint">/{{ a.prefix }}</span>{% endif %}{% if a.ip == ipv.main %} <span class="tag">{{ _("principale") }}</span>{% endif %}{% if a.seen %} <span class="tag">{{ _("vue par loco") }}</span>{% endif %}</td>
+            <td class="nowrap small" data-label="{{ _('Genre') }}">{{ a.label }}{% if a.temporary %} <span class="faint">{{ _("· temporaire") }}</span>{% endif %}</td>
+            <td class="small" data-label="{{ _('Carte') }}">{{ a.nic or '—' }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table></div>
+      {% endif %}
       {% if net.cards is defined %}
       <div class="panel-h sub"><h2>{{ _("Cartes réseau") }}</h2></div>
       {% if net.cards %}

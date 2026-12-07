@@ -41,7 +41,8 @@ class TestPages(FleetTest):
         self.assertNotIn('<span class="mono">172.17.0.1</span>', fleet_page)
         details = self.admin.c.get(f"/fleet/{dev['id']}").get_data(as_text=True)
         self.assertIn('<span class="mono">192.168.43.90</span>', details)
-        self.assertIn("172.17.0.1 192.168.43.90", details)       # toutes les adresses restent sur la fiche
+        self.assertIn("172.17.0.1", details)                      # toutes les adresses restent sur la fiche
+        self.assertIn("192.168.43.90", details)
         found = self.admin.c.get("/fleet/search.json").get_json()["devices"]
         self.assertIn("192.168.43.90", found[0]["sub"])
         self.assertNotIn("172.17.0.1", found[0]["sub"])

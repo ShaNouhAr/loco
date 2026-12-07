@@ -191,6 +191,62 @@ class TestTopBarOnPhones(BrowserTest):
             conn.execute("DELETE FROM settings WHERE key IN (?, ?)", (features.EXPERIMENTAL_SETTING, features.OPTIONAL_SETTING))
 
 
+class TestIpAddresses(BrowserTest):
+    """Adresses IP et Tailscale : pages sans débordement ni erreur, sur ordinateur et sur téléphone."""
+
+    def seed(self):
+        import test_ipam
+        from loco import features, tailscale
+        with transaction() as conn:
+            conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (features.OPTIONAL_SETTING, '["tailscale"]'))
+            tailscale._save(conn, {"mode": "oauth", "client_id": "kAbCdEf123", "secret": "tskey-client-kAbCdEf123-SECRET", "tailnet": "-"})
+            conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (tailscale.STATE, json.dumps(
+                {"at": time.time(), "devices": [tailscale.normalize(d) for d in test_ipam.API_DEVICES["devices"]], "error": ""})))
+            conn.execute("INSERT OR REPLACE INTO ip_notes (address, label) VALUES ('192.168.42.10', 'Imprimante du bureau')")
+        self.addCleanup(self.restore)
+        phone = Agent(test_ipam.PHONE, "192.168.42.215")
+        phone.enroll()
+        Agent(test_ipam.DOCKER_HOST, "192.168.42.52").enroll()
+        return device(phone.uid)
+
+    def restore(self):
+        from loco import features, tailscale
+        with transaction() as conn:
+            conn.execute("DELETE FROM settings WHERE key IN (?, ?, ?)", (features.OPTIONAL_SETTING, tailscale.SETTING, tailscale.STATE))
+            conn.execute("DELETE FROM ip_notes")
+
+    def check(self, paths):
+        for path in paths:
+            self.page.goto(path)
+            self.assertLessEqual(self.overflow(), 0, path)
+            sub = self.page.locator(".subnav")
+            if sub.count():
+                self.assertLessEqual(sub.evaluate("n => n.getBoundingClientRect().right - innerWidth"), 0, path)
+            ARTIFACTS.mkdir(parents=True, exist_ok=True)
+            name = path.strip("/").replace("/", "-") or "home"
+            self.page.screenshot(path=ARTIFACTS / f"ip-{self.viewport['width']}-{name}.png", full_page=True)
+
+    def test_pages_fit_on_a_desktop(self):
+        dev = self.seed()
+        self.check(["/fleet/ip", "/tailscale", f"/fleet/{dev['id']}", "/fleet"])
+        self.page.goto(f"/fleet/{dev['id']}")
+        self.page.locator("[data-tab=details]").first.click()
+        expect(self.page.locator("table.ip-addresses")).to_contain_text("192.168.42.156")
+        expect(self.page.locator("body")).to_contain_text("routeur de sous-réseau Tailscale")
+        self.assertLessEqual(self.overflow(), 0)
+        self.page.screenshot(path=ARTIFACTS / "ip-1440-device-details.png", full_page=True)
+
+    def test_pages_fit_on_a_phone(self):
+        self.context.close()
+        self.context = self.browser.new_context(viewport=PHONE, locale="fr-FR", base_url=BASE)
+        self.page = self.watch(self.context.new_page())
+        self.sign_in(self.page)
+        self.page.wait_for_url(BASE + "/")
+        self.viewport = PHONE
+        dev = self.seed()
+        self.check(["/fleet/ip", "/tailscale", f"/fleet/{dev['id']}"])
+
+
 class TestSignIn(BrowserTest):
     signed_in = False
 

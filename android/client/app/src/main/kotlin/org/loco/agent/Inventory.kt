@@ -21,6 +21,7 @@ object Inventory {
         put("os", JSONObject().put("family", "android").put("name", osName()))
         put("agent_version", BuildConfig.VERSION_NAME)
         put("addresses", JSONArray(addresses()))
+        put("interfaces", interfaces())
         put("form", form(context))
     }
 
@@ -89,6 +90,38 @@ object Inventory {
         } catch (_: Exception) {
         }
         return out.distinct().take(16)
+    }
+
+    /** Cartes réseau en service et leurs adresses (avec la longueur du préfixe) : loco y reconnaît le Wi-Fi, les données
+     *  mobiles et un VPN comme Tailscale (interface tun). */
+    private fun interfaces(): JSONArray {
+        val out = JSONArray()
+        try {
+            for (ni in NetworkInterface.getNetworkInterfaces()) {
+                if (!ni.isUp || ni.isLoopback) continue
+                val list = JSONArray()
+                for (ia in ni.interfaceAddresses) {
+                    val a = ia.address ?: continue
+                    if (a.isLoopbackAddress || a.isLinkLocalAddress) continue
+                    val text = a.hostAddress?.substringBefore('%') ?: continue
+                    list.put(if (ia.networkPrefixLength > 0) "$text/${ia.networkPrefixLength}" else text)
+                    if (list.length() >= 16) break
+                }
+                if (list.length() == 0) continue
+                val name = ni.name ?: ""
+                val type = when {
+                    name.startsWith("wlan") || name.startsWith("swlan") || name.startsWith("ap") -> "wifi"
+                    name.startsWith("rmnet") || name.startsWith("ccmni") || name.startsWith("v4-rmnet") || name.startsWith("seth") || name.startsWith("pdp") -> "mobile"
+                    name.startsWith("tun") || name.startsWith("ppp") || name.startsWith("ipsec") || name.startsWith("wg") -> "tunnel"
+                    name.startsWith("eth") -> "ethernet"
+                    else -> ""
+                }
+                out.put(JSONObject().put("name", name).put("type", type).put("addresses", list))
+                if (out.length() >= 16) break
+            }
+        } catch (_: Exception) {
+        }
+        return out
     }
 
     /** Application qui a installé le paquet (Google Play, F-Droid, loco…) : loco ne met à jour que les siennes. */

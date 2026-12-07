@@ -21,6 +21,7 @@ Par où commencer ? Par ce que vous voulez faire.
 | Suivre **Home Assistant** | [Home Assistant](homeassistant.md) |
 | Mettre à jour un **Proxmox VE** et ouvrir son terminal | [Proxmox VE](proxmox.md) |
 | Poser l'**agent Wazuh** sur les postes | [Agent Wazuh](wazuh.md) |
+| Suivre votre tailnet **Tailscale** : adresses, connexion, clés, routes de sous-réseau | [Tailscale](tailscale.md) |
 | Gérer les **switchs** Cisco et Extreme et les **pare-feu** Stormshield (expérimental) | [Équipements réseau](network-devices.md) |
 | **Partager des dossiers** sur le réseau (SMB), avec tailles limites et comptes | [Partages de fichiers](file-shares.md) |
 | **Contribuer** | [Développement](development.md) |

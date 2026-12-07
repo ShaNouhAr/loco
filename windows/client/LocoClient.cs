@@ -755,6 +755,7 @@ namespace Loco
             return new Dictionary<string, object> {
                 { "hostname", Environment.MachineName.ToLowerInvariant() }, { "agent_version", Version },
                 { "addresses", addresses }, { "trust", TrustSha() }, { "cards", cards }, { "networks", networks.Take(16).ToList() }, { "wake_error", wakeError },
+                { "interfaces", Interfaces() },
                 { "os", new Dictionary<string, object> { { "family", "windows" }, { "name", caption } } }, { "wazuh", WazuhInfo() },
                 { "boot", BootTime() } };
         }
@@ -816,6 +817,51 @@ namespace Loco
                     { "up", up }, { "usb", usb.Contains(nic.Id) }, { "wol", wifi ? "" : state }, { "networks", addresses } });
             }
             return cards.Take(16).ToList();
+        }
+
+        static readonly Regex TunnelNic = new Regex("tailscale|wireguard|wintun|tap-|openvpn|zerotier|vpn|fortinet|globalprotect|pangp|anyconnect|cisco", RegexOptions.IgnoreCase);
+        static readonly Regex HostOnlyNic = new Regex("hyper-v|virtualbox|vmware|docker|wsl|^vethernet|npcap|loopback|bluetooth", RegexOptions.IgnoreCase);
+
+        // Cartes en service et leurs adresses (avec la longueur du préfixe), pour que loco reconnaisse le réseau local, Tailscale ou
+        // un autre VPN, les cartes virtuelles (Hyper-V, WSL, VirtualBox) et les données mobiles. IPv6 temporaires (vie privée) signalées.
+        static List<Dictionary<string, object>> Interfaces()
+        {
+            var found = new List<Dictionary<string, object>>();
+            try
+            {
+                foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (nic.OperationalStatus != OperationalStatus.Up || nic.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+                    var addresses = new List<string>();
+                    var temporary = new List<string>();
+                    var props = nic.GetIPProperties();
+                    bool routed = props.GatewayAddresses.Any(g => !g.Address.Equals(IPAddress.Any) && !g.Address.Equals(IPAddress.IPv6Any));
+                    foreach (var a in props.UnicastAddresses)
+                    {
+                        var ip = a.Address;
+                        if (IPAddress.IsLoopback(ip) || ip.IsIPv6LinkLocal || ip.ToString().StartsWith("169.254.")) continue;
+                        string text = ip.ToString().Split('%')[0];
+                        int prefix = 0;
+                        try { prefix = a.PrefixLength; } catch (Exception) { }
+                        addresses.Add(prefix > 0 ? text + "/" + prefix : text);
+                        try { if (ip.AddressFamily == AddressFamily.InterNetworkV6 && a.SuffixOrigin == SuffixOrigin.Random) temporary.Add(text); } catch (Exception) { }
+                        if (addresses.Count >= 16) break;
+                    }
+                    if (addresses.Count == 0) continue;
+                    string label = nic.Name + " " + nic.Description, kind = "";
+                    var type = nic.NetworkInterfaceType;
+                    if (TunnelNic.IsMatch(label) || type == NetworkInterfaceType.Tunnel) kind = "tunnel";
+                    else if (HostOnlyNic.IsMatch(label) && !routed) kind = "virtual";     // vEthernet d'un commutateur externe Hyper-V : la vraie carte
+                    else if (type == NetworkInterfaceType.Wireless80211) kind = "wifi";
+                    else if (type == NetworkInterfaceType.Wwanpp || type == NetworkInterfaceType.Wwanpp2 || type == NetworkInterfaceType.Ppp) kind = "mobile";
+                    else if (type == NetworkInterfaceType.Ethernet || type == NetworkInterfaceType.GigabitEthernet || type == NetworkInterfaceType.FastEthernetT
+                             || type == NetworkInterfaceType.FastEthernetFx || type == NetworkInterfaceType.Ethernet3Megabit) kind = "ethernet";
+                    found.Add(new Dictionary<string, object> { { "name", nic.Name }, { "type", kind }, { "addresses", addresses }, { "temporary", temporary } });
+                    if (found.Count >= 16) break;
+                }
+            }
+            catch (Exception) { }
+            return found;
         }
 
         static string wakeError = "";

@@ -221,6 +221,8 @@ Teléfonos y tabletas Android, Home Assistant, agente Wazuh: mismo portal, mismo
 
 **Agente Wazuh** *(opcional)* — ¿tiene un manager Wazuh? loco instala su agente en los equipos que usted marca, configurado para su manager, y muestra en cada ficha si está conectado. loco verifica el paquete oficial y luego lo entrega a los equipos, que no necesitan Internet. Retirar el agente de un equipo también puede borrar su entrada en el manager. [Más información](docs/es/wazuh.md).
 
+**Tailscale** *(opcional)* — loco lee su tailnet por la API de Tailscale, en solo lectura: direcciones Tailscale, conexión, versión del cliente, claves a punto de caducar, rutas de subred por aprobar, cada dispositivo asociado a su equipo del parque. Un equipo que llega a loco por un router de subred Tailscale se reconoce como tal. [Más información](docs/es/tailscale.md).
+
 <br>
 
 ### <img src="docs/media/icones/apparence.svg" width="26" align="top" alt=""> &nbsp;A su imagen

@@ -295,6 +295,41 @@ configuración* de un proveedor SSO. Van en un bloque dedicado de `/etc/hosts`, 
 
 En Windows, el MSI instala también **loco-tray.exe**, lanzado en cada sesión de usuario. Su indicador refleja el estado de Mi parque: verde sin actualizaciones, naranja de 1 a 9 actualizaciones, rojo a partir de 10 (umbral ajustable). Un estado no disponible o antiguo aparece en gris. El menú y el doble clic solo muestran detalles: **el usuario no tiene acceso a ninguna acción de actualización**. El acompañante no contacta con el servidor y no lee ningún token; consulta un archivo de estado público, que los usuarios estándar solo pueden leer. El servicio privilegiado sigue siendo el único responsable de las acciones recibidas de loco.
 
+## Direcciones IP
+
+**Cada dirección de un equipo, reconocida.** Los agentes 2.220 y posteriores describen sus tarjetas de red (nombre,
+tipo, direcciones con su prefijo, IPv6 temporales de privacidad). La ficha del equipo (pestaña *Detalles*) lista cada
+dirección con su tipo: *Red local*, *Tailscale*, *VPN*, *Datos móviles*, *Virtual* (puentes Docker, Hyper-V, WSL,
+VirtualBox), *IPv6*, *Pública*. Con un agente más antiguo, el tipo se deduce del rango hasta que se actualiza.
+
+**Dirección principal**: la que muestra Mi parque. Es la dirección desde la que loco ve el equipo cuando el equipo la
+declara (nunca un puente Docker); si no, la más útil que declara: la IPv4 de la red local antes que Tailscale, una VPN,
+los datos móviles y luego la IPv6 — nunca una IPv6 temporal. Un teléfono cuyo tráfico pasa por un router de subred
+Tailscale ya no muestra una dirección IPv6 en lugar de su dirección Wi-Fi.
+
+**Visto desde**: cuando loco ve un equipo desde una dirección que este no declara, la ficha dice qué hay entre ambos —
+un router de subred Tailscale (con su nombre cuando la [integración Tailscale](tailscale.md) está vinculada), otro equipo
+del parque que hace de router, o un router / NAT.
+
+**Plan de direccionamiento**: *Mi parque › Direcciones IP* reúne las redes del parque y del servidor loco y, para cada
+una, quién ocupa cada dirección: equipos (según su agente; una dirección declarada por dos equipos en línea se marca
+*duplicada*, un equipo sin conexión que conserva una dirección antigua solo se indica como *dirección anterior*),
+dispositivos encontrados por un análisis, direcciones anotadas. Los rangos libres ayudan a elegir una dirección fija.
+Las direcciones Tailscale y las demás (VPN, datos móviles, IPv6) vienen después.
+
+- **Analizar la red** (derecho *Gestionar el plan de direccionamiento*): solo las redes del propio servidor loco (1.024
+  direcciones como máximo). loco envía un datagrama a cada dirección, lo que hace que el sistema pida su dirección MAC
+  (ARP): los dispositivos presentes responden, incluso cuando su cortafuegos ignora el ping. No hace falta ningún
+  privilegio y no se instala ni se modifica nada en la red. Cada dispositivo encontrado se anota con su dirección MAC y
+  su nombre DNS (y se reconoce cuando la MAC es la de un equipo del parque); un dispositivo que no se vuelve a ver en
+  30 días se olvida.
+- **Anotar una dirección** (mismo derecho): *Impresora de la oficina*, *reserva DHCP*… Una nota vacía la quita. Una
+  dirección anotada deja de contar como libre.
+- Un perfil limitado a una parte del parque solo ve las direcciones de sus equipos, sin análisis ni notas.
+
+La herramienta `get_device` (MCP y API REST) devuelve la misma información en `network`: cada dirección con su tipo,
+su tarjeta y su prefijo, la dirección principal, qué hay entre el equipo y loco, y su entrada en el tailnet.
+
 ## Scripts
 
 ![Biblioteca de scripts e historial de ejecuciones](../media/es/scripts.webp)

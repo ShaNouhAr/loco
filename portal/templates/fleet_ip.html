@@ -1,0 +1,127 @@
+{% extends 'base.html' %}
+{% block title %}{{ _("Adresses IP") }} · {{ host }}{% endblock %}
+{% block content %}
+{% include '_fleet_nav.html' %}
+{% from '_nav_icons.html' import device_icon %}
+<div class="head">
+  <div>
+    <h1>{{ _("Adresses IP") }}</h1>
+    <p>{{ _("Les réseaux du parc et de ce serveur, et qui y occupe chaque adresse : postes (d'après leur agent), appareils trouvés en analysant le réseau, adresses notées. Les plages libres aident à choisir une adresse fixe.") }}</p>
+  </div>
+</div>
+
+<div class="stack">
+  {% if conflicts %}
+  <p class="note warn">{{ ngettext("%(num)s adresse est déclarée par deux postes en ligne : l'un des deux ne joint sans doute plus le réseau correctement.", "%(num)s adresses sont déclarées par deux postes en ligne : l'un des deux, chaque fois, ne joint sans doute plus le réseau correctement.", conflicts) }}</p>
+  {% endif %}
+
+  {% for n in networks %}{% set anchor = 'net-' ~ n.network|replace('.', '-')|replace('/', '-') %}
+  <section class="panel" id="{{ anchor }}">
+    <div class="panel-h">
+      <h2><span class="mono">{{ n.network }}</span> <span class="h-count">{{ ngettext("%(num)s adresse occupée", "%(num)s adresses occupées", n.used) }}</span></h2>
+      <div class="aside">
+        {% if n.server %}<span class="tag">{{ _("réseau de ce serveur") }}</span>{% endif %}
+        {% if n.assumed %}<span title="{{ _('Les agents de ces postes ne donnent pas encore la longueur du préfixe : réseau supposé en /24 (ils se mettent à jour seuls).') }}">{{ _("préfixe supposé") }}</span>{% endif %}
+        {% if n.conflicts %}<span class="st err">{{ ngettext("%(num)s en double", "%(num)s en double", n.conflicts) }}</span>{% endif %}
+      </div>
+    </div>
+    <div class="table-wrap"><table class="table-cards ip-table">
+      <thead><tr><th>{{ _("Adresse") }}</th><th>{{ _("Appareil") }}</th><th>{{ _("Détail") }}</th><th>{{ _("Vu") }}</th></tr></thead>
+      <tbody>
+        {% for r in n.rows %}
+        <tr>
+          <td class="nowrap" data-label="{{ _('Adresse') }}"><span class="mono">{{ r.ip }}</span>{% if r.conflict %} <span class="st err small">{{ _("en double") }}</span>{% endif %}</td>
+          <td data-label="{{ _('Appareil') }}">
+            {% if r.server %}<span class="nowrap"><strong>loco</strong> <span class="muted small">{{ _("(ce serveur)") }}</span></span>{% endif %}
+            {% for d in r.devices %}{% set devname = d.label or d.hostname or d.uid[:8] %}
+              <span class="nowrap{{ ' muted' if d.id in r.stale }}">{{ device_icon(d) }}<a href="{{ url_for('fleet_device', dev_id=d.id) }}">{{ devname }}</a>{% if d.id in r.stale and (r.devices|length > 1 or r.host) %} <span class="small">{{ _("(ancienne adresse)") }}</span>{% endif %}</span>{% if not loop.last %}<br>{% endif %}
+            {% endfor %}
+            {% if not r.server and not r.devices %}
+              {% set known = by_mac.get(r.host.mac) if r.host else none %}
+              {% if known %}<span class="nowrap">{{ device_icon(known) }}<a href="{{ url_for('fleet_device', dev_id=known.id) }}">{{ known.label or known.hostname }}</a> <span class="muted small">{{ _("(reconnu à son adresse MAC)") }}</span></span>
+              {% elif r.host and r.host.name %}<span class="mono small">{{ r.host.name }}</span>
+              {% elif r.host %}<span class="muted">{{ _("Inconnu de loco") }}</span>
+              {% endif %}
+            {% endif %}
+            {% if r.note %}<span class="sub">{{ r.note }}</span>{% endif %}
+          </td>
+          <td class="small"{% if r.nics|select|list or r.host %} data-label="{{ _('Détail') }}"{% endif %}>
+            {% if r.nics|select|list %}<span class="muted">{{ r.nics|select|unique|join(', ') }}</span>{% endif %}
+            {% if r.host %}<span class="mono muted{{ ' sub' if r.nics|select|list }}">{{ r.host.mac }}</span>{% if r.host.name and (r.devices or r.server) %}<span class="sub mono">{{ r.host.name }}</span>{% endif %}{% endif %}
+          </td>
+          <td class="nowrap small muted" data-label="{{ _('Vu') }}">{% if r.devices %}{{ r.devices[0].last_seen|date_fr }}{% elif r.host %}{{ r.host.seen_at|date_fr }}{% elif r.note and not r.server %}{{ _("noté") }}{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table></div>
+    <div class="panel-b stack-sm">
+      {% if n.free %}
+      <p class="hint ip-free">{{ _("Libres (%(n)s) :", n=n.free_count) }} {% for a, b, c in n.free %}<span class="mono">{{ a if a == b else a ~ '–' ~ b.split('.')[-1] }}</span>{{ ', ' if not loop.last }}{% endfor %}{{ ' …' if n.free|length >= 12 }}</p>
+      {% elif n.free_count %}
+      <p class="hint">{{ _("%(n)s adresses libres.", n=n.free_count) }}</p>
+      {% endif %}
+      {% if whole and n.server %}
+      <p class="hint">{% if n.scan %}{{ _("Analysé le %(at)s : %(n)s appareils ont répondu.", at=n.scan.at|date_fr, n=n.scan.found) }}{% else %}{{ _("Pas encore analysé : seuls les postes du parc et ce serveur sont connus. Une analyse trouve aussi les imprimantes, box, objets connectés… et rend les plages libres sûres.") }}{% endif %}</p>
+      {% endif %}
+    </div>
+    {% if manage %}
+    <div class="panel-f row-between ip-actions">
+      <form method="post" action="{{ url_for('fleet_ip_note') }}" class="ip-note-form">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="anchor" value="{{ anchor }}">
+        <label class="f"><span>{{ _("Adresse") }}</span><input type="text" name="address" required maxlength="45" class="mono" spellcheck="false" autocomplete="off" placeholder="{{ n.free[0][0] if n.free else '' }}"></label>
+        <label class="f"><span>{{ _("Note") }} <em class="faint">{{ _("(vide pour la retirer)") }}</em></span><input type="text" name="label" maxlength="{{ note_max }}" autocomplete="off" placeholder="{{ _('Imprimante du bureau, réservée DHCP…') }}"></label>
+        <button class="btn sm">{{ _("Noter") }}</button>
+      </form>
+      {% if n.scannable %}
+      <form method="post" action="{{ url_for('fleet_ip_scan') }}" data-confirm="{{ _('Analyser %(network)s ?', network=n.network) }}" data-confirm-text="{{ _('loco interroge chaque adresse du réseau (ARP, quelques secondes) et relève les appareils qui répondent, leur adresse MAC et leur nom DNS. Rien n’est installé ni modifié.') }}" data-confirm-ok="{{ _('Analyser') }}">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="network" value="{{ n.network }}">
+        <button class="btn sm"><span class="spin"></span>{{ _("Analyser le réseau") }}</button>
+      </form>
+      {% endif %}
+    </div>
+    {% endif %}
+  </section>
+  {% else %}
+  <section class="panel"><p class="empty">{{ _("Aucun réseau local connu : aucun poste ne déclare encore d'adresse.") }}</p></section>
+  {% endfor %}
+
+  {% if nodes %}
+  <section class="panel" id="tailscale">
+    <div class="panel-h"><h2>Tailscale <span class="h-count">{{ nodes|length }}</span></h2>
+      <div class="aside">{% if can('tailscale.view') %}<a href="{{ url_for('tailscale') }}">{{ _("page Tailscale") }}</a>{% endif %}</div></div>
+    <div class="table-wrap"><table class="table-cards">
+      <thead><tr><th>{{ _("Adresse") }}</th><th>{{ _("Appareil du tailnet") }}</th><th>{{ _("IPv6") }}</th><th>{{ _("État") }}</th></tr></thead>
+      <tbody>
+        {% for t in ts_rows %}
+        <tr>
+          <td class="nowrap mono" data-label="{{ _('Adresse') }}">{{ t.v4 or '—' }}</td>
+          <td data-label="{{ _('Appareil du tailnet') }}">{% if t.dev %}{{ device_icon(t.dev) }}<a href="{{ url_for('fleet_device', dev_id=t.dev.id) }}">{{ t.node.host }}</a>{% else %}{{ t.node.host }}{% endif %}<span class="sub mono">{{ t.node.name.split('.')[0] }}</span></td>
+          <td class="mono small muted"{% if t.v6 %} data-label="IPv6"{% endif %}>{{ t.v6 }}</td>
+          <td class="nowrap" data-label="{{ _('État') }}">{% if t.node.online %}<span class="st ok">{{ _("connecté") }}</span>{% else %}<span class="st">{{ _("déconnecté") }}</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table></div>
+  </section>
+  {% endif %}
+
+  {% set shown = others|rejectattr('kind', 'equalto', 'tailscale')|list if nodes else others %}
+  {% if shown %}
+  <details class="panel ip-others">
+    <summary class="panel-h"><h2>{{ _("Autres adresses des postes") }}</h2><div class="aside">{{ shown|map(attribute='label')|join(' · ') }}</div></summary>
+    <div class="table-wrap"><table class="table-cards">
+      <thead><tr><th>{{ _("Adresse") }}</th><th>{{ _("Genre") }}</th><th>{{ _("Appareil") }}</th></tr></thead>
+      <tbody>
+        {% for g in shown %}{% for r in g.rows %}
+        <tr>
+          <td class="mono small" data-label="{{ _('Adresse') }}">{{ r.ip }}</td>
+          <td class="nowrap small" data-label="{{ _('Genre') }}">{{ g.label }}</td>
+          <td data-label="{{ _('Appareil') }}">{% for d in r.devices %}<a href="{{ url_for('fleet_device', dev_id=d.id) }}">{{ d.label or d.hostname }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</td>
+        </tr>
+        {% endfor %}{% endfor %}
+      </tbody>
+    </table></div>
+  </details>
+  {% endif %}
+</div>
+{% endblock %}

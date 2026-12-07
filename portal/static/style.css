@@ -2985,3 +2985,14 @@ label.f > span.share-size-in { display: flex; align-items: center; gap: 12px; }
   .share-kinds { grid-template-columns: minmax(0, 1fr); }
   .share-pw-rules { grid-template-columns: 1fr; }
 }
+/* Adresses IP : note sur une ligne (adresse, note, bouton), analyse à droite ; Tailscale : réglages sur une ligne. */
+.ip-actions { flex-wrap: wrap; gap: 12px 20px; align-items: flex-end; }
+.ip-note-form { display: grid; grid-template-columns: 170px minmax(0, 1fr) auto; gap: 12px; align-items: end; flex: 1 1 520px; max-width: 760px; }
+.ip-note-form label.f { margin: 0; }
+.ip-free .mono { white-space: nowrap; }
+.ts-fields { display: grid; grid-template-columns: 1fr 1.3fr .7fr; gap: 16px; }
+.ts-alerts { margin: 0; padding-left: 18px; }
+@media (max-width: 720px) {
+  .ip-note-form { grid-template-columns: minmax(0, 1fr); flex-basis: 100%; }
+  .ts-fields { grid-template-columns: minmax(0, 1fr); }
+}

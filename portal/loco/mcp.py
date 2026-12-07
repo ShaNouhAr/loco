@@ -322,6 +322,24 @@ def _list_devices(args):
         "pending_actions": len(r["pending"]), "groups": [x["name"] for x in r["groups"]]} for r in rows[:limit]]}
 
 
+def _network_view(dev):
+    from . import ipam
+    view = ipam.device_view(dev)
+    via = view["via"]
+    node = view["node"]
+    return {"main_address": view["main"] or None,
+            "addresses": [{"address": e["ip"], "kind": e["kind"], "prefix": e["prefix"], "interface": e["nic"] or None,
+                           **({"temporary": True} if e["temporary"] else {}), **({"seen_by_loco": True} if e["seen"] else {})}
+                          for e in view["addresses"]],
+            "reached_via": None if via is None else {
+                "address": via["ip"], "kind": {"tailscale": "tailscale_subnet_router", "device": "fleet_device", "nat": "router_or_nat"}[via["kind"]],
+                **({"name": via["name"]} if via["kind"] == "tailscale" else {}),
+                **({"device_id": via["device"]["id"]} if via["kind"] == "device" else {})},
+            "tailscale": None if node is None else {
+                "name": node["name"], "addresses": node["addresses"], "online": node["online"], "client_version": node["version"],
+                "update_available": node["outdated"], "key_expires": node["expires"] or None}}
+
+
 @tool("get_device", "fleet", "Get device details", L_("Consulter un poste"),
       L_("Fiche d'un poste : système, mises à jour en attente, logiciels du catalogue, supervision, actions récentes."),
       ("fleet.view",),
@@ -329,7 +347,10 @@ def _list_devices(args):
       "versions (Windows), software updatable by winget outside the catalog (Windows, pending_software), package "
       "counts (Linux), system characteristics and hardware configuration (model, BIOS, mainboard, memory modules, disks), "
       "latest CPU / memory / disk measures, pending actions and the most recent actions with their "
-      "result and output. For memory and disk sizes in bytes and history, use get_device_resources.",
+      "result and output. network gives every address with its kind (lan, tailscale, vpn, mobile, virtual, ipv6…), "
+      "card and prefix, the main address, what stands between the device and loco when loco sees it from another "
+      "address (a Tailscale subnet router, a NAT) and, with the Tailscale integration, its tailnet entry. For memory "
+      "and disk sizes in bytes and history, use get_device_resources.",
       {"device": DEVICE}, ("device",))
 def _get_device(args):
     from . import monitoring
@@ -346,7 +367,7 @@ def _get_device(args):
            "pending_updates": [{"name": u.get("name"), "version": u.get("version"), "security": bool(u.get("security")),
                                 **({"id": u["id"]} if u.get("id") else {}), **({"blocked": True} if u.get("blocked") else {})}
                                for u in updates[:200] if isinstance(u, dict)],
-           "updates_selectable": fleet.selectable(dev), "wake": _wake_state(dev),
+           "updates_selectable": fleet.selectable(dev), "wake": _wake_state(dev), "network": _network_view(dev),
            "flatpak_updates": int(inv.get("flatpak") or 0),
            "groups": [x["name"] for x in groups.memberships("device", dev["id"])],
            "pending_actions": [_command(c) for c in fleet.pending(dev["id"])],

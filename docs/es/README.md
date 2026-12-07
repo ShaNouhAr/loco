@@ -21,6 +21,7 @@
 | Seguir **Home Assistant** | [Home Assistant](homeassistant.md) |
 | Actualizar un **Proxmox VE** y abrir su terminal | [Proxmox VE](proxmox.md) |
 | Instalar el **agente Wazuh** en los equipos | [Agente Wazuh](wazuh.md) |
+| Seguir su tailnet **Tailscale**: direcciones, conexión, claves, rutas de subred | [Tailscale](tailscale.md) |
 | Gestionar los **switches** Cisco y Extreme y los **cortafuegos** Stormshield (experimental) | [Dispositivos de red](network-devices.md) |
 | **Compartir carpetas** en la red (SMB), con tamaños límite y cuentas | [Recursos compartidos](file-shares.md) |
 | **Contribuir** | [Desarrollo](development.md) |

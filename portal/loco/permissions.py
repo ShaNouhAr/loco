@@ -27,6 +27,7 @@ GROUPS = [
         ("fleet.block", L_("Bloquer des mises à jour"), L_("Empêcher l'installation d'une mise à jour sur tout le parc ou un groupe, et lever ce blocage."), ("fleet.view",), True),
         ("fleet.wake", L_("Réveiller les appareils"), L_("Allumer à distance un poste éteint, branché en Ethernet sur un réseau joignable (Wake-on-LAN)."), ("fleet.view",), False),
         ("fleet.remove", L_("Retirer les agents et appareils"), L_("Désinstaller l'agent ou oublier un appareil."), ("fleet.view",), True),
+        ("fleet.addresses", L_("Gérer le plan d'adressage"), L_("Analyser les réseaux du serveur loco (appareils présents, adresse MAC, nom DNS) et noter une adresse IP (réservée, imprimante…) sur la page Adresses IP."), ("fleet.view",), False),
         ("fleet.settings", L_("Configurer le parc"), L_("Seuil des pastilles, clé d'inscription et adresses du serveur annoncées aux agents."), ("fleet.view",), True),
         ("remote.terminal", L_("Ouvrir un terminal distant"), L_("Shell root ou PowerShell SYSTEM : contrôle privilégié du poste."), ("fleet.view",), True),
         ("remote.desktop", L_("Ouvrir le bureau noVNC"), L_("Contrôler le bureau, y compris l’UAC et l’écran verrouillé sous Windows (SYSTEM)."), ("fleet.view",), True),
@@ -98,6 +99,10 @@ GROUPS = [
         ("samba.view", L_("Consulter les partages de fichiers"), L_("Partages du serveur loco : partitions, place occupée et son historique, utilisateurs Samba et leurs droits, connexions en cours."), (), False),
         ("samba.manage", L_("Gérer les partages de fichiers"), L_("Installer Samba, créer, modifier ou retirer un partage et sa taille limite, ajouter les utilisateurs Samba (comptes loco ou non), choisir leur mot de passe et leurs droits."), ("samba.view",), True),
         ("samba.files", L_("Ouvrir les partages dans le navigateur"), L_("Parcourir, téléverser, télécharger, renommer, déplacer et supprimer les fichiers des partages depuis loco : tous les partages avec le droit « Gérer les partages de fichiers », sinon ceux de l'utilisateur Samba lié au compte, avec ses droits sur le réseau (lecture, ou lecture et écriture)."), (), True),
+    ]),
+    (L_("Tailscale"), [
+        ("tailscale.view", L_("Consulter Tailscale"), L_("Appareils du tailnet : adresses Tailscale, connexion, version du client, expiration des clés et routes de sous-réseau ; relire le tailnet."), (), False),
+        ("tailscale.manage", L_("Relier Tailscale"), L_("Enregistrer ou retirer le client OAuth ou la clé d'API avec lesquels loco lit le tailnet."), ("tailscale.view",), True),
     ]),
     (L_("Wazuh"), [
         ("wazuh.view", L_("Consulter Wazuh"), L_("État de l'agent Wazuh sur les postes du parc."), ("fleet.view",), False),
@@ -215,6 +220,9 @@ ENDPOINTS = {
     "schedule_save": ("fleet.update", "fleet.reboot", "scripts.run"), "schedule_toggle": ("fleet.update", "fleet.reboot", "scripts.run"),
     "schedule_delete": ("fleet.update", "fleet.reboot", "scripts.run"),
     "fleet_update_all": "fleet.bulk_update", "fleet_update_selected": "fleet.update", "fleet_reboot_selected": "fleet.reboot", "fleet_scan_selected": "fleet.scan",
+    "fleet_ip": "fleet.view", "fleet_ip_scan": "fleet.addresses", "fleet_ip_note": "fleet.addresses",
+    "tailscale": "tailscale.view", "tailscale_refresh": "tailscale.view", "tailscale_settings": "tailscale.manage",
+    "tailscale_unlink": "tailscale.manage",
     "fleet_rotate_key": "fleet.settings", "fleet_group_rotate_key": "fleet.settings", "fleet_threshold": "fleet.settings",
     "fleet_server_address": "fleet.settings", "fleet_settings": "fleet.settings",
     "remote_open": ("remote.terminal", "remote.desktop", "remote.files", "remote.adb", "remote.events"),
