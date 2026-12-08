@@ -166,6 +166,13 @@ choisissez ce mode, et l'application vous guide pas à pas. Sans elle le nom du 
 en pause : il n'est jamais actif par défaut sur un réseau qu'il ne sait pas nommer. Un Wi-Fi s'approuve d'un bouton
 quand l'appareil y est relié, ou par son nom ; la liste reste sur l'appareil.
 
+**Aussi par Tailscale** : dès que l'agent a vu [Tailscale](https://tailscale.com) allumé (un VPN actif avec une adresse
+Tailscale), le panneau propose cette option en plus de *Hors données mobiles* et *Wi-Fi choisis seulement*. Elle est
+activée la première fois que Tailscale est vu, et peut être désactivée. Avec elle, hors d'un réseau de confiance,
+l'agent reste actif tant que Tailscale porte le trafic de l'appareil — données mobiles comprises — puisque loco est
+alors joint par votre tailnet (un routeur de sous-réseau vers le réseau de loco, par exemple), chiffré ; Tailscale
+éteint, le mode s'applique comme avant. L'en-tête dit alors « Actif par Tailscale ».
+
 Côté portail, la fiche de l'appareil indique seulement le réglage (« actif hors données mobiles seulement »,
 « actif sur 2 Wi-Fi approuvés seulement ») : c'est ce qui explique qu'il apparaisse hors ligne par moments. Le
 réglage appartient à la personne qui tient l'appareil ; il ne se change pas depuis le portail.

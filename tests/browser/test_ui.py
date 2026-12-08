@@ -199,7 +199,7 @@ class TestIpAddresses(BrowserTest):
         from loco import features, tailscale
         with transaction() as conn:
             conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (features.OPTIONAL_SETTING, '["tailscale"]'))
-            tailscale._save(conn, {"mode": "oauth", "client_id": "kAbCdEf123", "secret": "tskey-client-kAbCdEf123-SECRET", "tailnet": "-"})
+            tailscale._save(conn, {"mode": "oauth", "client_id": "kAbCdEf123", "secret": test_ipam.fake_key("client", "kAbCdEf123-SECRET"), "tailnet": "-"})
             conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (tailscale.STATE, json.dumps(
                 {"at": time.time(), "devices": [tailscale.normalize(d) for d in test_ipam.API_DEVICES["devices"]], "error": ""})))
             conn.execute("INSERT OR REPLACE INTO ip_notes (address, label) VALUES ('192.168.42.10', 'Imprimante du bureau')")

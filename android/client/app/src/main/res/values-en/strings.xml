@@ -120,6 +120,7 @@
     <string name="net_title">Trusted networks</string>
     <string name="net_hint">Choose where this device stays in touch with loco. Elsewhere the agent is paused: no contact, no session, nothing is sent.</string>
     <string name="net_here_on">Active here</string>
+    <string name="net_here_tailscale">Active through Tailscale</string>
     <string name="net_here_off">Paused here</string>
     <string name="net_all">Everywhere</string>
     <string name="net_all_hint">Wi-Fi, wired network and mobile data.</string>
@@ -127,6 +128,12 @@
     <string name="net_wifi_hint">On any Wi-Fi or wired network, never on the mobile network.</string>
     <string name="net_trusted">Chosen Wi-Fi only</string>
     <string name="net_trusted_hint">Only on the Wi-Fi networks you name.</string>
+    <string name="net_tailscale">Also through Tailscale</string>
+    <string name="net_tailscale_hint">Active on any network, mobile data included, when Tailscale is on: loco is then reached through your tailnet, encrypted.</string>
+    <string name="net_tailscale_up">Tailscale is on right now.</string>
+    <string name="net_tailscale_down">Tailscale is off right now.</string>
+    <string name="net_tailscale_on">Turn on</string>
+    <string name="net_tailscale_off">Turn off</string>
     <string name="net_chosen">Chosen</string>
     <string name="net_choose">Choose</string>
     <string name="net_perm_text">Android only gives the name of a Wi-Fi network to apps allowed to use location. loco never reads your position: the permission only serves to recognise the Wi-Fi. Without it, the agent stays paused.</string>

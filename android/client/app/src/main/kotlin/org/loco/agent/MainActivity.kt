@@ -245,7 +245,8 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 addView(ui.text(getString(R.string.net_title), 15f, 600), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                addView(ui.status(getString(if (now.active) R.string.net_here_on else R.string.net_here_off), if (now.active) Ui.Tone.OK else Ui.Tone.WARN))
+                addView(ui.status(getString(if (now.why == Networks.Why.TAILSCALE) R.string.net_here_tailscale else if (now.active) R.string.net_here_on else R.string.net_here_off),
+                    if (now.active) Ui.Tone.OK else Ui.Tone.WARN))
             })
             addView(ui.text(getString(R.string.net_hint), 13.5f, 400, ui.text2), ui.spaced(5))
         })
@@ -253,7 +254,31 @@ class MainActivity : Activity() {
         choice(panel, Networks.WIFI, mode, R.string.net_wifi, R.string.net_wifi_hint)
         choice(panel, Networks.TRUSTED, mode, R.string.net_trusted, R.string.net_trusted_hint)
         if (mode == Networks.TRUSTED) trustedWifi(panel)
+        val tailscale = Networks.tailscaleUp(this, store)
+        if (store.tailscaleSeen && (mode == Networks.WIFI || mode == Networks.TRUSTED)) tailscaleOption(panel, tailscale)
         return panel
+    }
+
+    /** Proposée seulement si Tailscale a déjà été vu allumé ici : rester actif partout quand le tunnel est en service. */
+    private fun tailscaleOption(panel: LinearLayout, up: Boolean) {
+        val on = store.viaTailscale
+        panel.addView(ui.divider())
+        panel.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(ui.dp(18), ui.dp(12), ui.dp(14), ui.dp(12))
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(ui.text(getString(R.string.net_tailscale), 14.5f, if (on) 600 else 500))
+                addView(ui.text(getString(R.string.net_tailscale_hint) + " " + getString(if (up) R.string.net_tailscale_up else R.string.net_tailscale_down),
+                    13f, 400, ui.text2), ui.spaced(2))
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = ui.dp(12) })
+            addView(ui.button(getString(if (on) R.string.net_tailscale_off else R.string.net_tailscale_on), if (on) Ui.Kind.DEFAULT else Ui.Kind.PRIMARY) {
+                store.viaTailscale = !on
+                LocoService.networksChanged(this@MainActivity)
+                render()
+            })
+        })
     }
 
     /** Un mode au choix : titre et explication, « Choisi » ou le bouton pour le choisir. */

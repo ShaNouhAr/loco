@@ -161,6 +161,18 @@ class TestTrustedNetworks(FleetTest):
         self.assertEqual(self.announce({"mode": "all"}), "")                               # revenu à « partout »
         self.assertNotIn("seulement", self.card())
 
+    def test_also_through_tailscale(self):
+        """Application 2.220.1 : « Aussi par Tailscale » — actif partout quand le tunnel Tailscale est en service."""
+        self.assertEqual(self.announce({"mode": "trusted", "count": 1, "tailscale": True}), "trusted:1+ts")
+        self.assertIn("actif sur 1 Wi-Fi approuvé, et partout quand Tailscale est allumé", self.card())
+        self.assertEqual(self.announce({"mode": "trusted", "count": 0, "tailscale": True}), "trusted:0+ts")
+        self.assertIn("actif seulement quand Tailscale est allumé", self.card())
+        self.assertEqual(self.announce({"mode": "wifi", "count": 0, "tailscale": True}), "wifi+ts")
+        self.assertIn("actif hors données mobiles, et partout quand Tailscale est allumé", self.card())
+        self.assertEqual(self.announce({"mode": "trusted", "count": 1, "tailscale": False}), "trusted:1")
+        self.assertEqual(self.announce({"mode": "all", "count": 0, "tailscale": True}), "")      # partout : rien à ajouter
+        self.assertEqual(self.announce({"mode": "trusted", "count": 1, "tailscale": "oui"}), "trusted:1")
+
     def test_an_older_app_or_a_malformed_announcement_changes_nothing(self):
         self.assertEqual(self.announce({"mode": "wifi"}), "wifi")
         self.assertEqual(self.announce(None), "wifi")                                      # application d'avant : rien d'annoncé

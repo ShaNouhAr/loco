@@ -2,6 +2,12 @@
 
 # Journal des versions
 
+## 2.220.1 — 2026-12-08
+
+- **Android : aussi par Tailscale.** Un téléphone réglé sur *Wi-Fi choisis seulement* ou *Hors données mobiles* se mettait en pause sur les données mobiles même avec Tailscale allumé : loco le perdait dès qu'il quittait la maison. Dès que l'application a vu Tailscale allumé, le panneau *Réseaux de confiance* propose *Aussi par Tailscale* (activée à ce moment-là, désactivable) : hors d'un réseau de confiance, l'agent reste actif tant que Tailscale porte le trafic de l'appareil, données mobiles comprises — loco est alors joint par le tailnet, chiffré. La fiche de l'appareil le dit (*actif sur 1 Wi-Fi approuvé, et partout quand Tailscale est allumé*).
+- **Adresses IP** : la carte interne `vgate0` des téléphones OnePlus (OxygenOS, 172.30.x.x/32) n'est plus prise pour un réseau local.
+- **Tests** : les fausses clés Tailscale des tests sont assemblées à l'exécution, pour que la détection de secrets de GitHub ne les prenne plus pour de vraies clés.
+
 ## 2.220.0 — 2026-12-07
 
 - **Adresses IP : chaque adresse d'un poste reconnue, et un plan d'adressage.** Les agents décrivent maintenant leurs cartes réseau (nom, type, adresses avec leur préfixe, IPv6 temporaires). La fiche d'un poste liste chaque adresse avec son genre — réseau local, Tailscale, VPN, données mobiles, virtuelle (Docker, Hyper-V, WSL), IPv6, publique — et l'adresse principale est la bonne : un téléphone dont le trafic passe par un routeur de sous-réseau Tailscale n'affiche plus une IPv6 temporaire au lieu de son adresse Wi-Fi, un pont Docker ne passe jamais devant. Quand loco voit un poste depuis une adresse qu'il ne déclare pas, la fiche dit ce qui se trouve entre les deux (routeur de sous-réseau Tailscale, poste du parc qui sert de routeur, ou NAT). Nouvelle page *Mon parc › Adresses IP* : les réseaux du parc et du serveur, qui occupe chaque adresse, les adresses déclarées par deux postes en ligne (*en double*), les plages libres, des notes sur une adresse (*imprimante*, *réservation DHCP*), et l'analyse des réseaux du serveur (ARP, sans privilège) qui trouve imprimantes, box et objets connectés avec leur adresse MAC et leur nom DNS. `get_device` (MCP et API) rend les mêmes informations dans `network`. Nouveau droit *Gérer le plan d'adressage*.

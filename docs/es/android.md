@@ -166,6 +166,13 @@ elige este modo, y la aplicación le guía paso a paso. Sin él, el nombre de la
 en pausa: nunca está activo por defecto en una red que no sabe nombrar. Una Wi-Fi se aprueba con un botón
 cuando el dispositivo está conectado a ella, o por su nombre; la lista se queda en el dispositivo.
 
+**También por Tailscale**: en cuanto el agente ha visto [Tailscale](https://tailscale.com) encendido (una VPN activa con
+una dirección Tailscale), el panel ofrece esta opción además de *Sin datos móviles* y *Solo las Wi-Fi elegidas*. Se
+activa la primera vez que se ve Tailscale, y se puede desactivar. Con ella, fuera de una red de confianza, el agente
+sigue activo mientras Tailscale lleve el tráfico del dispositivo — datos móviles incluidos — ya que loco se alcanza
+entonces por su tailnet (un router de subred hacia la red de loco, por ejemplo), cifrado; con Tailscale apagado, el
+modo se aplica como antes. La cabecera dice entonces «Activo por Tailscale».
+
 En el portal, la ficha del dispositivo solo indica el ajuste («activo solo sin datos móviles»,
 «activo solo en 2 Wi-Fi aprobadas»): eso explica que aparezca desconectado a ratos. El
 ajuste pertenece a la persona que tiene el dispositivo; no se cambia desde el portal.

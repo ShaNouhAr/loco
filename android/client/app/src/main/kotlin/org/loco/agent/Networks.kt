@@ -10,6 +10,10 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
+import java.net.Inet4Address
+import java.net.Inet6Address
+import java.net.InetAddress
+import java.net.NetworkInterface
 
 /**
  * Réseaux de confiance : la personne choisit où l'agent est actif — partout, hors données mobiles, ou seulement sur les
@@ -26,8 +30,8 @@ object Networks {
     const val WIFI = "wifi"
     const val TRUSTED = "trusted"
 
-    /** Pourquoi l'agent est actif ou en pause sur le réseau du moment. */
-    enum class Why { OK, MOBILE, WIRED, OTHER_WIFI, UNNAMED }
+    /** Pourquoi l'agent est actif ou en pause sur le réseau du moment (TAILSCALE : actif par le tunnel Tailscale). */
+    enum class Why { OK, MOBILE, WIRED, OTHER_WIFI, UNNAMED, TAILSCALE }
 
     class Status(val active: Boolean, val why: Why, val wifi: String?)
 
@@ -49,6 +53,16 @@ object Networks {
     fun status(context: Context, store: Store): Status {
         val mode = store.netMode
         if (mode != WIFI && mode != TRUSTED) return Status(true, Why.OK, null)
+        val plain = plainStatus(context, store, mode)
+        if (plain.active) return plain
+        // « Aussi par Tailscale » : ailleurs que sur un réseau de confiance, l'agent reste actif tant que le tunnel
+        // Tailscale porte le trafic de l'appareil — loco est alors joint par le tailnet, chiffré de bout en bout. La
+        // détection vient d'abord : Tailscale vu ici pour la première fois active l'option (sauf refus de la personne).
+        val up = tailscaleUp(context, store)
+        return if (up && store.viaTailscale) Status(true, Why.TAILSCALE, null) else plain
+    }
+
+    private fun plainStatus(context: Context, store: Store, mode: String): Status {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         // Aucun réseau : rien à retenir, l'agent est simplement hors ligne.
         val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return Status(true, Why.OK, null)
@@ -58,6 +72,34 @@ object Networks {
         if (!wifi) return Status(false, if (wired) Why.WIRED else Why.MOBILE, null)
         val name = wifiName(context) ?: return Status(false, Why.UNNAMED, null)
         return if (name in store.trustedWifi) Status(true, Why.OK, name) else Status(false, Why.OTHER_WIFI, name)
+    }
+
+    /**
+     * Tailscale porte le trafic de l'appareil : le réseau actif est un VPN, et une interface en service a une adresse
+     * Tailscale (fd7a:115c:a1e0::/48, ou 100.64.0.0/10 sur une interface de tunnel — les opérateurs utilisent aussi
+     * cette plage, mais sur leurs propres interfaces). Vu une fois, Tailscale est retenu : l'option « Aussi par
+     * Tailscale » n'est proposée qu'aux appareils qui s'en servent.
+     */
+    fun tailscaleUp(context: Context, store: Store? = null): Boolean {
+        val up = try {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+            caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                NetworkInterface.getNetworkInterfaces()?.toList().orEmpty().any { ni ->
+                    ni.isUp && ni.inetAddresses.toList().any { isTailscale(it, ni.name ?: "") }
+                }
+        } catch (_: Exception) {
+            false
+        }
+        if (up && store != null && !store.tailscaleSeen) store.tailscaleSeen = true
+        return up
+    }
+
+    private fun isTailscale(a: InetAddress, nic: String): Boolean {
+        val b = a.address
+        if (a is Inet6Address) return b.size == 16 && b[0] == 0xfd.toByte() && b[1] == 0x7a.toByte() && b[2] == 0x11.toByte() &&
+            b[3] == 0x5c.toByte() && b[4] == 0xa1.toByte() && b[5] == 0xe0.toByte()
+        return a is Inet4Address && b[0] == 100.toByte() && (b[1].toInt() and 0xC0) == 0x40 && (nic.startsWith("tun") || nic.startsWith("tailscale"))
     }
 
     /** Nom du Wi-Fi auquel l'appareil est relié ; null s'il n'y en a pas ou si Android le cache (localisation). */

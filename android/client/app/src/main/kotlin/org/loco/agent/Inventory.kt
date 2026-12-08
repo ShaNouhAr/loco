@@ -39,7 +39,11 @@ object Inventory {
         put("adb", AdbProbe.snapshot(context))
         // Réseaux de confiance choisis sur l'appareil : loco sait ainsi pourquoi il le voit par intermittence. Le nom
         // des Wi-Fi reste sur l'appareil.
-        Store(context).let { put("networks", JSONObject().put("mode", it.netMode).put("count", it.trustedWifi.size)) }
+        Store(context).let {
+            Networks.tailscaleUp(context, it)          // retient que Tailscale sert sur cet appareil
+            put("networks", JSONObject().put("mode", it.netMode).put("count", it.trustedWifi.size)
+                .put("tailscale", it.tailscaleSeen && it.viaTailscale))
+        }
         val system = JSONObject()
             .put("sdk", Build.VERSION.SDK_INT)
             .put("abis", JSONArray(Build.SUPPORTED_ABIS.toList()))

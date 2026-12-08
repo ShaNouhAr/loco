@@ -140,6 +140,7 @@
     <string name="net_title">Réseaux de confiance</string>
     <string name="net_hint">Choisissez où cet appareil reste en contact avec loco. Ailleurs l\'agent est en pause : aucun contact, aucune session, rien n\'est transmis.</string>
     <string name="net_here_on">Actif ici</string>
+    <string name="net_here_tailscale">Actif par Tailscale</string>
     <string name="net_here_off">En pause ici</string>
     <string name="net_all">Partout</string>
     <string name="net_all_hint">Wi-Fi, réseau filaire et données mobiles.</string>
@@ -147,6 +148,12 @@
     <string name="net_wifi_hint">Sur tout Wi-Fi ou réseau filaire, jamais sur le réseau mobile.</string>
     <string name="net_trusted">Wi-Fi choisis seulement</string>
     <string name="net_trusted_hint">Seulement sur les réseaux Wi-Fi que vous nommez.</string>
+    <string name="net_tailscale">Aussi par Tailscale</string>
+    <string name="net_tailscale_hint">Actif sur tout réseau, données mobiles comprises, quand Tailscale est allumé : loco est alors joint par votre tailnet, chiffré.</string>
+    <string name="net_tailscale_up">Tailscale est allumé en ce moment.</string>
+    <string name="net_tailscale_down">Tailscale est éteint en ce moment.</string>
+    <string name="net_tailscale_on">Activer</string>
+    <string name="net_tailscale_off">Désactiver</string>
     <string name="net_chosen">Choisi</string>
     <string name="net_choose">Choisir</string>
     <string name="net_perm_text">Android ne donne le nom d\'un Wi-Fi qu\'aux applications autorisées à la localisation. loco ne lit jamais votre position : l\'autorisation ne sert qu\'à reconnaître le Wi-Fi. Sans elle, l\'agent reste en pause.</string>

@@ -2,6 +2,12 @@
 
 # Registro de cambios
 
+## 2.220.1 — 2026-12-08
+
+- **Android: también por Tailscale.** Un teléfono configurado en *Solo las Wi-Fi elegidas* o *Sin datos móviles* se ponía en pausa con los datos móviles incluso con Tailscale encendido: loco lo perdía en cuanto salía de casa. En cuanto la aplicación ha visto Tailscale encendido, el panel *Redes de confianza* ofrece *También por Tailscale* (activada en ese momento, se puede desactivar): fuera de una red de confianza, el agente sigue activo mientras Tailscale lleve el tráfico del dispositivo, datos móviles incluidos — loco se alcanza entonces por el tailnet, cifrado. La ficha del dispositivo lo indica (*activo en 1 Wi-Fi aprobada, y en todas partes cuando Tailscale está encendido*).
+- **Direcciones IP**: la tarjeta interna `vgate0` de los teléfonos OnePlus (OxygenOS, 172.30.x.x/32) ya no se toma por una red local.
+- **Pruebas**: las claves Tailscale falsas de las pruebas se construyen en tiempo de ejecución, para que la detección de secretos de GitHub ya no las tome por claves reales.
+
 ## 2.220.0 — 2026-12-07
 
 - **Direcciones IP: cada dirección de un equipo reconocida, y un plan de direccionamiento.** Los agentes describen ahora sus tarjetas de red (nombre, tipo, direcciones con su prefijo, IPv6 temporales). La ficha de un equipo lista cada dirección con su tipo — red local, Tailscale, VPN, datos móviles, virtual (Docker, Hyper-V, WSL), IPv6, pública — y la dirección principal es la útil: un teléfono cuyo tráfico pasa por un router de subred Tailscale ya no muestra una IPv6 temporal en lugar de su dirección Wi-Fi, un puente Docker nunca va primero. Cuando loco ve un equipo desde una dirección que este no declara, la ficha dice qué hay entre ambos (router de subred Tailscale, equipo del parque que hace de router, o NAT). Nueva página *Mi parque › Direcciones IP*: las redes del parque y del servidor, quién ocupa cada dirección, las direcciones declaradas por dos equipos en línea (*duplicadas*), los rangos libres, notas sobre una dirección (*impresora*, *reserva DHCP*), y el análisis de las redes del servidor (ARP, sin privilegios) que encuentra impresoras, routers y objetos conectados con su dirección MAC y su nombre DNS. `get_device` (MCP y API) devuelve lo mismo en `network`. Nuevo derecho *Gestionar el plan de direccionamiento*.

@@ -28,7 +28,7 @@ TYPES = ("wifi", "ethernet", "tunnel", "virtual", "mobile", "")
 MAX_IFACES, MAX_ADDRESSES = 16, 16
 TAILSCALE_V4 = ipaddress.ip_network("100.64.0.0/10")        # aussi la plage des opérateurs (CGNAT, RFC 6598)
 TAILSCALE_V6 = ipaddress.ip_network("fd7a:115c:a1e0::/48")
-VIRTUAL_NAME = re.compile(r"docker|br-|veth|virbr|vboxnet|vmnet|cni|flannel|cali|lxc|lxd|podman|hyper-v|vethernet|wsl|virtualbox|vmware", re.I)
+VIRTUAL_NAME = re.compile(r"docker|br-|veth|virbr|vboxnet|vmnet|cni|flannel|cali|lxc|lxd|podman|hyper-v|vethernet|wsl|virtualbox|vmware|vgate|dummy", re.I)
 TUNNEL_NAME = re.compile(r"tailscale|tun|tap|wg|wireguard|zt|zerotier|vpn|ppp|ipsec|wintun", re.I)
 
 # genre -> (libellé, ordre pour l'adresse principale : la plus petite gagne)

@@ -951,16 +951,22 @@ def net_policy(data):
         return None                 # application d'avant : rien n'est annoncé, rien ne change
     count = networks.get("count")
     count = count if isinstance(count, int) and not isinstance(count, bool) and 0 <= count <= 1000 else 0
-    return {"wifi": "wifi", "trusted": f"trusted:{count}"}.get(networks.get("mode"), "")
+    policy = {"wifi": "wifi", "trusted": f"trusted:{count}"}.get(networks.get("mode"), "")
+    return policy + "+ts" if policy and networks.get("tailscale") is True else policy
 
 
 def net_policy_text(dev):
     """Où l'appareil reste en contact, dit comme sur sa fiche ; vide s'il est actif partout."""
     policy = dev["net_policy"] or ""
+    policy, ts = (policy[:-3], True) if policy.endswith("+ts") else (policy, False)
     if policy == "wifi":
-        return _("actif hors données mobiles seulement")
+        return _("actif hors données mobiles, et partout quand Tailscale est allumé") if ts else _("actif hors données mobiles seulement")
     if policy.startswith("trusted:"):
         count = int(policy[8:]) if policy[8:].isdigit() else 0
+        if ts:
+            return (_("actif sur 1 Wi-Fi approuvé, et partout quand Tailscale est allumé") if count == 1 else
+                    _("actif sur %(n)s Wi-Fi approuvés, et partout quand Tailscale est allumé", n=count) if count
+                    else _("actif seulement quand Tailscale est allumé (aucun Wi-Fi approuvé)"))
         return (_("actif sur 1 Wi-Fi approuvé seulement") if count == 1 else
                 _("actif sur %(n)s Wi-Fi approuvés seulement", n=count) if count else _("en pause : aucun Wi-Fi approuvé"))
     return ""

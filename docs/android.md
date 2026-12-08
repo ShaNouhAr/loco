@@ -166,6 +166,13 @@ choose this mode, and the app guides you step by step. Without it the Wi-Fi name
 paused: it is never active by default on a network it cannot name. A Wi-Fi network is approved with a button
 while the device is connected to it, or by its name; the list stays on the device.
 
+**Also through Tailscale**: once the agent has seen [Tailscale](https://tailscale.com) on (a VPN active with a Tailscale
+address), the panel offers this extra option with *No mobile data* and *Chosen Wi-Fi only*. It is turned on the
+first time Tailscale is seen, and can be turned off. With it, outside a trusted network, the agent stays active as long
+as Tailscale carries the device's traffic — mobile data included — since loco is then reached through your tailnet
+(a subnet router towards loco's network, for instance), encrypted; with Tailscale off, the mode applies as before. The
+header then says "Active through Tailscale".
+
 On the portal side, the device's page only shows the setting ("active off mobile data only",
 "active on 2 approved Wi-Fi networks only"): that explains why it appears offline at times. The
 setting belongs to the person who holds the device; it cannot be changed from the portal.

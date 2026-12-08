@@ -16,6 +16,17 @@ from loco.db import transaction
 PASSWORD = "Ipam-Password-2026"
 
 
+def fake_key(kind, body):
+    """Fausse clé Tailscale pour les tests, assemblée à l'exécution : écrite en clair, elle passe pour une vraie clé aux
+    yeux des détecteurs de secrets (GitHub)."""
+    return "-".join(("tskey", kind, body))
+
+
+FAKE_CLIENT_SECRET = fake_key("client", "kAbCdEf123-SECRETSECRET")
+FAKE_ACCESS = fake_key("acces", "1234567890")
+FAKE_API_KEY = fake_key("api", "abcdefgh12345")
+
+
 def member(name, grants):
     """Compte dont le profil ne porte que les droits donnés."""
     with transaction() as conn:
@@ -93,6 +104,13 @@ class TestClassification(unittest.TestCase):
         self.assertIn(("100.70.1.2", "cgnat"), kinds)                        # opérateur ou Tailscale : on ne sait pas
         self.assertIn(("fd7a:115c:a1e0::5", "tailscale"), kinds)               # plage propre à Tailscale
         self.assertEqual(ipam.classify("100.70.1.2", tailscale=frozenset({"100.70.1.2"})), "tailscale")
+
+    def test_android_virtual_gateway_is_not_a_local_network(self):
+        """OxygenOS (OnePlus) ajoute une carte « vgate0 » en 172.30.x.x/32 : interne au téléphone, pas un réseau local."""
+        phone = dict(PHONE, interfaces=PHONE["interfaces"] + [{"name": "vgate0", "type": "", "addresses": ["172.30.240.76/32"]}])
+        found = {e["ip"]: e["kind"] for e in ipam.addresses(dev_row(phone, "192.168.42.215"))}
+        self.assertEqual(found["172.30.240.76"], "virtual")
+        self.assertEqual(ipam.main_address(dev_row(phone, "192.168.42.215")), "192.168.42.156")
 
     def test_reported_interfaces_are_cleaned(self):
         dirty = {"interfaces": [{"name": "x" * 100, "type": "weird", "addresses": ["999.1.1.1/24", "127.0.0.1/8", "fe80::1/64",
@@ -266,7 +284,7 @@ class TestTailscale(FleetTest):
             if fail:
                 raise tailscale.TailscaleError(fail)
             if url.endswith("/oauth/token"):
-                return {"access_token": "tskey-acces-1234567890", "token_type": "Bearer", "expires_in": 3600}
+                return {"access_token": FAKE_ACCESS, "token_type": "Bearer", "expires_in": 3600}
             return devices
         return mock.patch.object(tailscale, "_call", side_effect=call), calls
 
@@ -274,7 +292,7 @@ class TestTailscale(FleetTest):
         patch, calls = self.api()
         with patch:
             r = self.admin.c.post("/tailscale/settings", data={"csrf": self.admin.token("/fleet/ip"), "mode": "oauth", "client_id": "kAbCdEf123",
-                                                               "secret": "tskey-client-kAbCdEf123-SECRETSECRET", "tailnet": "-"},
+                                                               "secret": FAKE_CLIENT_SECRET, "tailnet": "-"},
                                   follow_redirects=True)
         return r, calls
 
@@ -293,14 +311,14 @@ class TestTailscale(FleetTest):
         self.assertIn(b"grant_type=client_credentials", token_call[1])
         devices_call = calls[1]
         self.assertTrue(devices_call[0].endswith("/api/v2/tailnet/-/devices?fields=all"))
-        self.assertEqual(devices_call[2]["Authorization"], "Bearer tskey-acces-1234567890")
+        self.assertEqual(devices_call[2]["Authorization"], "Bearer " + FAKE_ACCESS)
         # Le secret est scellé, jamais en clair dans la base ni dans la page.
         with transaction() as conn:
             stored = conn.execute("SELECT value FROM settings WHERE key=?", (tailscale.SETTING,)).fetchone()[0]
         self.assertNotIn("SECRETSECRET", stored)
         self.assertNotIn("SECRETSECRET", self.admin.c.get("/tailscale").get_data(as_text=True))
         with fixture.loco.app.test_request_context():
-            self.assertEqual(tailscale.load()["secret"], "tskey-client-kAbCdEf123-SECRETSECRET")
+            self.assertEqual(tailscale.load()["secret"], FAKE_CLIENT_SECRET)
 
     def test_the_page_lists_devices_alerts_and_fleet_matches(self):
         Agent(PHONE, "192.168.42.215").enroll()
@@ -330,7 +348,7 @@ class TestTailscale(FleetTest):
         patch, _calls = self.api(fail="Tailscale refuse l'accès (HTTP 401)")
         with patch:
             r = self.admin.c.post("/tailscale/settings", data={"csrf": self.admin.token("/fleet/ip"), "mode": "token",
-                                                               "secret": "tskey-api-abcdefgh12345", "tailnet": "-"}, follow_redirects=True)
+                                                               "secret": FAKE_API_KEY, "tailnet": "-"}, follow_redirects=True)
         self.assertIn("Réglages non enregistrés", r.get_data(as_text=True))
         with fixture.loco.app.test_request_context():
             self.assertFalse(tailscale.configured())
@@ -373,7 +391,7 @@ class TestTailscale(FleetTest):
     def test_viewers_cannot_link(self):
         viewer = member("ts", ["fleet.view", "tailscale.view"])
         self.assertEqual(viewer.c.get("/tailscale").status_code, 200)
-        r = viewer.c.post("/tailscale/settings", data={"csrf": viewer.token("/tailscale"), "mode": "token", "secret": "tskey-api-abcdefgh12345"})
+        r = viewer.c.post("/tailscale/settings", data={"csrf": viewer.token("/tailscale"), "mode": "token", "secret": FAKE_API_KEY})
         self.assertEqual(r.status_code, 403)
 
     def test_normalize_survives_odd_answers(self):

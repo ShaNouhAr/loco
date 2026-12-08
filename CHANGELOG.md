@@ -2,6 +2,12 @@
 
 # Changelog
 
+## 2.220.1 — 2026-12-08
+
+- **Android: also through Tailscale.** A phone set to *Chosen Wi-Fi only* or *No mobile data* paused itself on mobile data even with Tailscale on, so loco lost it as soon as it left home. Once the app has seen Tailscale on, the *Trusted networks* panel offers *Also through Tailscale* (turned on at that moment, can be turned off): outside a trusted network the agent stays active as long as Tailscale carries the device's traffic, mobile data included — loco is then reached through the tailnet, encrypted. The device page says it (*active on 1 approved Wi-Fi, and anywhere when Tailscale is on*).
+- **IP addresses**: the internal `vgate0` card of OnePlus phones (OxygenOS, 172.30.x.x/32) is no longer taken for a local network.
+- **Tests**: the fake Tailscale keys of the tests are built at run time, so that GitHub's secret scanning no longer takes them for real keys.
+
 ## 2.220.0 — 2026-12-07
 
 - **IP addresses: every address of a device recognized, and an addressing plan.** Agents now describe their network cards (name, type, addresses with their prefix, temporary IPv6). The device page lists each address with its kind — local network, Tailscale, VPN, mobile data, virtual (Docker, Hyper-V, WSL), IPv6, public — and the main address is the useful one: a phone whose traffic goes through a Tailscale subnet router no longer shows a temporary IPv6 instead of its Wi-Fi address, a Docker bridge never comes first. When loco sees a device from an address it does not declare, the page says what is in between (Tailscale subnet router, a fleet device acting as a router, or a NAT). New *My fleet › IP addresses* page: the networks of the fleet and of the server, who uses each address, addresses declared by two online devices (*duplicated*), free ranges, notes on an address (*printer*, *DHCP reservation*), and a scan of the server's networks (ARP, no privilege) that finds printers, boxes and connected objects with their MAC address and DNS name. `get_device` (MCP and API) returns the same in `network`. New right *Manage the addressing plan*.

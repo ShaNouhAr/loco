@@ -120,6 +120,7 @@
     <string name="net_title">Redes de confianza</string>
     <string name="net_hint">Elija dónde este dispositivo sigue en contacto con loco. En otro lugar el agente está en pausa: ningún contacto, ninguna sesión, nada se transmite.</string>
     <string name="net_here_on">Activo aquí</string>
+    <string name="net_here_tailscale">Activo por Tailscale</string>
     <string name="net_here_off">En pausa aquí</string>
     <string name="net_all">En todas partes</string>
     <string name="net_all_hint">Wi-Fi, red cableada y datos móviles.</string>
@@ -127,6 +128,12 @@
     <string name="net_wifi_hint">En cualquier Wi-Fi o red cableada, nunca en la red móvil.</string>
     <string name="net_trusted">Solo Wi-Fi elegidas</string>
     <string name="net_trusted_hint">Solo en las redes Wi-Fi que usted nombre.</string>
+    <string name="net_tailscale">También por Tailscale</string>
+    <string name="net_tailscale_hint">Activo en cualquier red, datos móviles incluidos, cuando Tailscale está encendido: loco se alcanza entonces por su tailnet, cifrado.</string>
+    <string name="net_tailscale_up">Tailscale está encendido ahora mismo.</string>
+    <string name="net_tailscale_down">Tailscale está apagado ahora mismo.</string>
+    <string name="net_tailscale_on">Activar</string>
+    <string name="net_tailscale_off">Desactivar</string>
     <string name="net_chosen">Elegido</string>
     <string name="net_choose">Elegir</string>
     <string name="net_perm_text">Android solo da el nombre de una Wi-Fi a las aplicaciones autorizadas a la ubicación. loco nunca lee su posición: el permiso solo sirve para reconocer la Wi-Fi. Sin él, el agente sigue en pausa.</string>

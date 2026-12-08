@@ -72,6 +72,14 @@ class Store(context: Context) {
     var trustedWifi: Set<String>
         get() = HashSet(prefs.getStringSet("trusted_wifi", emptySet()) ?: emptySet())
         set(v) = prefs.edit().putStringSet("trusted_wifi", HashSet(v)).apply()
+    /** Tailscale a déjà été vu allumé sur cet appareil : l'option « Aussi par Tailscale » est alors proposée. */
+    var tailscaleSeen: Boolean
+        get() = prefs.getBoolean("tailscale_seen", false)
+        set(v) = prefs.edit().putBoolean("tailscale_seen", v).apply()
+    /** Actif aussi partout quand Tailscale est allumé : le choix de la personne, sinon oui dès que Tailscale a été vu. */
+    var viaTailscale: Boolean
+        get() = if (prefs.contains("via_tailscale")) prefs.getBoolean("via_tailscale", false) else tailscaleSeen
+        set(v) = prefs.edit().putBoolean("via_tailscale", v).apply()
 
     val enrolled: Boolean get() = token.isNotEmpty() && server.isNotEmpty() && caPem.isNotEmpty()
 
