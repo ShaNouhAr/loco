@@ -94,14 +94,52 @@ def _unscoped(value):
     return True
 
 
+ANY_NETWORKS = "0.0.0.0/0 ::/0"                 # « tous les réseaux » (any) : aucune restriction d'adresse
+ANY_WORDS = ("any", "all", "tous", "tout", "todos", "todas")
+
+
+def covers_all(value):
+    """Les réseaux donnés laissent passer toute adresse IPv4 et IPv6 (réglage « tous les réseaux »)."""
+    items = (value or "").split()
+    return "0.0.0.0/0" in items and "::/0" in items
+
+
+def _host_bits(item, net):
+    """Message pour « 10.90.90.0/16 » : une adresse qui n'est pas celle du réseau de ce préfixe. Ramenée en silence à
+    10.90.0.0/16 (vu en vrai), elle ouvrait un autre réseau que celui voulu, sans que personne ne s'en aperçoive."""
+    ip = ipaddress.ip_interface(item).ip
+    if ip.version == 4 and net.prefixlen < 24 and int(ip) & 0xFF == 0:
+        narrow, narrow_text = str(ipaddress.ip_network(f"{ip}/24")), ip.exploded.rsplit(".", 1)[0] + ".x"
+        return t(f"{item} n'est pas l'adresse d'un réseau /{net.prefixlen} : écrivez {net} pour tout le réseau, ou {narrow} pour {narrow_text} seulement",
+                 f"{item} is not the address of a /{net.prefixlen} network: write {net} for the whole network, or {narrow} for {narrow_text} only",
+                 f"{item} no es la dirección de una red /{net.prefixlen}: escriba {net} para toda la red, o {narrow} solo para {narrow_text}")
+    return t(f"{item} n'est pas l'adresse d'un réseau /{net.prefixlen} : écrivez {net} pour tout le réseau, ou {ip} pour cette seule adresse",
+             f"{item} is not the address of a /{net.prefixlen} network: write {net} for the whole network, or {ip} for this address only",
+             f"{item} no es la dirección de una red /{net.prefixlen}: escriba {net} para toda la red, o {ip} solo para esta dirección")
+
+
 def _networks(value):
-    items = value.split()
+    """Réseaux autorisés, normalisés : « any » (ou 0.0.0.0/0 et ::/0) pour tous ; sinon adresses et réseaux CIDR,
+    séparés par des espaces, virgules ou points-virgules. Un réseau écrit avec une adresse qui n'est pas la sienne
+    (10.90.90.0/16) est refusé avec les deux corrections possibles, plutôt que corrigé sans le dire."""
+    items = value.replace(",", " ").replace(";", " ").split()
     if not items:
         raise ValueError(t("au moins un réseau attendu", "at least one network expected", "se espera al menos una red"))
-    try:
-        return " ".join(str(ipaddress.ip_network(n, strict=False)) for n in items if _unscoped(n))
-    except ValueError:
-        raise ValueError(t("réseau invalide (ex. 192.168.1.0/24)", "invalid network (e.g. 192.168.1.0/24)", "red no válida (ej. 192.168.1.0/24)")) from None
+    if any(i.lower() in ANY_WORDS for i in items):
+        return ANY_NETWORKS
+    out = []
+    for item in items:
+        try:
+            _unscoped(item)
+            net = ipaddress.ip_network(item, strict=False)
+        except ValueError:
+            raise ValueError(t(f"réseau invalide : {item} (ex. 192.168.1.0/24)", f"invalid network: {item} (e.g. 192.168.1.0/24)",
+                               f"red no válida: {item} (ej. 192.168.1.0/24)")) from None
+        if "/" in item and net.network_address != ipaddress.ip_interface(item).ip:
+            raise ValueError(_host_bits(item, net))
+        if str(net) not in out:
+            out.append(str(net))
+    return ANY_NETWORKS if covers_all(" ".join(out)) else " ".join(out)
 
 
 def _ips(value):

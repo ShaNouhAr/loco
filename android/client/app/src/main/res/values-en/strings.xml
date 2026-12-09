@@ -15,6 +15,7 @@
     <string name="leave_explain">The device will be removed from this server and the agent will stop. You can enroll it again later.</string>
     <string name="cancel">Cancel</string>
     <string name="enroll_intro">Enter the server address and the enrollment key shown by the portal, in My fleet › Enrollment, Android tab.</string>
+    <string name="enroll_qr_hint">Easier: on the same portal page, scan the QR code with the phone\'s camera. The app downloads already set up and enrolls by itself, with nothing to type.</string>
     <string name="field_server">Server address</string>
     <string name="field_key">Enrollment key</string>
     <string name="field_key_hint">key shown by the portal</string>

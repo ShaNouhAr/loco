@@ -90,9 +90,15 @@
         <div class="fleet-setting-actions">
           <div class="set-key mono" title="{{ _('Clé en clair dans les commandes de la page Enrôlement') }}">{{ enroll_key[:4] }}<span class="muted">•••••••••••••</span></div>
           <form method="post" action="{{ url_for('fleet_rotate_key') }}" data-confirm="{{ _('Changer la clé d\'inscription ?') }}" data-confirm-text="{{ _('Les commandes déjà copiées ne fonctionneront plus. Les postes inscrits restent rattachés.') }}" data-confirm-ok="{{ _('Changer') }}">
-            <input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm">{{ _("Changer la clé") }}</button>
+            <input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm">{{ _("Tirer une nouvelle clé") }}</button>
           </form>
         </div>
+        <form method="post" action="{{ url_for('fleet_set_key') }}" class="set-key-form" data-confirm="{{ _('Remplacer la clé d\'inscription ?') }}" data-confirm-text="{{ _('Les commandes déjà copiées ne fonctionneront plus. Les postes inscrits restent rattachés.') }}" data-confirm-ok="{{ _('Remplacer') }}">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="text" name="key" required minlength="12" maxlength="64" pattern="[A-Za-z0-9_\-]{12,64}" spellcheck="false" autocomplete="off" class="mono" aria-label="{{ _('Clé choisie') }}" placeholder="{{ _('clé choisie, 12 caractères ou plus') }}">
+          <button class="btn sm">{{ _("Choisir cette clé") }}</button>
+        </form>
+        <p class="hint">{{ _("Plus simple à saisir sur un téléphone : 12 à 64 lettres sans accent, chiffres, tiret ou tiret bas. Elle suffit à inscrire un appareil dans votre parc : évitez un mot facile à deviner (après 20 clés refusées en un quart d'heure, une adresse doit patienter). Plus simple encore : le QR code de la page Enrôlement, sans rien saisir.") }}</p>
       </div>
     </section>
   </div>

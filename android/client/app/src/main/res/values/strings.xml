@@ -23,6 +23,7 @@
 
     <!-- Inscription -->
     <string name="enroll_intro">Saisissez l\'adresse du serveur et la clé d\'inscription affichées par le portail, dans Mon parc › Enrôlement, onglet Android.</string>
+    <string name="enroll_qr_hint">Plus simple : sur cette même page du portail, scannez le QR code avec l\'appareil photo du téléphone. L\'application se télécharge déjà réglée et s\'inscrit toute seule, sans rien saisir.</string>
     <string name="field_server">Adresse du serveur</string>
     <string name="field_key">Clé d\'inscription</string>
     <string name="field_key_hint">clé affichée par le portail</string>

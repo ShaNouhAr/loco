@@ -63,9 +63,34 @@ class TestSettings(TempAgent):
         self.assertEqual(conf["WU_CACHE_SIZE"], "")
 
     def test_only_real_changes_are_kept_and_normalised(self):
-        clean = locoadmin.validate({"ALLOW": "10.0.0.0/8  192.168.0.0/16", "ADMIN_ALLOW": "192.168.43.7/24",
+        clean = locoadmin.validate({"ALLOW": "10.0.0.0/8  192.168.0.0/16", "ADMIN_ALLOW": "192.168.43.0/24",
                                     "HTTP_ENABLED": "1", "WU_CACHE_SIZE": "50g"})
-        self.assertEqual(clean, {"WU_CACHE_SIZE": "50g"})    # 192.168.43.7/24 : même réseau qu'actuellement
+        self.assertEqual(clean, {"WU_CACHE_SIZE": "50g"})
+        # 192.168.43.7/24 n'est plus ramené en silence à 192.168.43.0/24 : refusé, avec les deux corrections.
+        with self.assertRaises(ValueError):
+            locoadmin.validate({"ADMIN_ALLOW": "192.168.43.7/24"})
+
+    def test_any_opens_all_networks(self):
+        for value in ("any", "Any", "ALL", "10.0.0.0/8 any", "0.0.0.0/0 ::/0", "::/0, 0.0.0.0/0"):
+            with self.subTest(value=value):
+                self.assertEqual(locoadmin._networks(value), "0.0.0.0/0 ::/0")
+        self.assertTrue(locoadmin.covers_all("0.0.0.0/0 ::/0"))
+        self.assertFalse(locoadmin.covers_all("0.0.0.0/0"))                   # IPv4 seule : pas « tous »
+        self.assertEqual(locoadmin._networks("10.0.0.0/8, 192.168.1.0/24;10.90.90.20"), "10.0.0.0/8 192.168.1.0/24 10.90.90.20/32")
+
+    def test_a_network_written_with_another_address_is_refused_with_both_fixes(self):
+        """Vu en vrai : « 10.90.90.0/16 » devenait 10.90.0.0/16 sans le dire, alors que l'on voulait peut-être 10.90.90.0/24."""
+        with self.assertRaises(ValueError) as ctx:
+            locoadmin._networks("192.168.43.0/24 10.90.90.0/16")
+        self.assertIn("10.90.0.0/16", str(ctx.exception))
+        self.assertIn("10.90.90.0/24", str(ctx.exception))
+        with self.assertRaises(ValueError) as ctx:
+            locoadmin._networks("192.168.1.5/24")
+        self.assertIn("192.168.1.0/24", str(ctx.exception))
+        self.assertIn("192.168.1.5 ", str(ctx.exception) + " ")
+        with self.assertRaises(ValueError) as ctx:
+            locoadmin.validate({"ADMIN_ALLOW": "10.90.90.0/16"})
+        self.assertIn("10.90.0.0/16", str(ctx.exception))
 
     def test_values_that_could_reach_the_shell_are_refused(self):
         for key, value in (("UPSTREAM_PROXY", "http://$(reboot):3128"), ("UPSTREAM_PROXY", "http://a`id`:1"),
@@ -624,6 +649,33 @@ class TestPages(TempAgent):
         self.assertEqual(len(names), 1)
         req = locoadmin._read_request(os.path.join(locoadmin.REQUESTS, names[0]))
         self.assertEqual(req["params"], {"WU_CACHE_SIZE": "60g", "ADMIN_ALLOW": "127.0.0.0/8 192.168.43.0/24"})
+
+    def test_all_networks_from_the_configuration_page(self):
+        form = {k: v for k, v in locoadmin.read_conf().items() if k in locoadmin.SETTINGS and k != "ALLOW"}
+        form.update(ALLOW_MODE="any", ADMIN_ALLOW_MODE="list")
+        r = self.b.post("/system/configuration", form, page="/system/configuration")
+        self.assertEqual(r.status_code, 302)
+        names = os.listdir(locoadmin.REQUESTS)
+        req = locoadmin._read_request(os.path.join(locoadmin.REQUESTS, names[0]))
+        self.assertEqual(req["params"], {"ALLOW": "0.0.0.0/0 ::/0"})
+        self.assertEqual(locoadmin.SETTINGS["ALLOW"][2](req["params"]["ALLOW"]), ["--allow", "0.0.0.0/0 ::/0"])
+        # Relue depuis loco.conf, la page coche « Tous les réseaux » et vide le champ.
+        with open(self.conf, encoding="utf-8") as f:
+            text = f.read().replace('ALLOW="10.0.0.0/8 192.168.0.0/16"', 'ALLOW="0.0.0.0/0 ::/0"')
+        with open(self.conf, "w", encoding="utf-8") as f:
+            f.write(text)
+        html = self.b.c.get("/system/configuration").get_data(as_text=True)
+        self.assertRegex(html, r'name="ALLOW_MODE" value="any" checked')
+        self.assertRegex(html, r'name="ADMIN_ALLOW_MODE" value="list" checked')
+        self.assertIn('name="ALLOW" value=""', html)
+        self.assertIn("« any » d", html)
+
+    def test_a_badly_written_network_is_explained(self):
+        form = {k: v for k, v in locoadmin.read_conf().items() if k in locoadmin.SETTINGS}
+        form.update(ALLOW="10.0.0.0/8 10.90.90.0/16", csrf=self.b.token("/system/configuration"))
+        r = self.b.c.post("/system/configuration", data=form, follow_redirects=True)
+        self.assertIn("10.90.90.0/24", r.get_data(as_text=True))
+        self.assertEqual(os.listdir(locoadmin.REQUESTS), [])
 
     def test_admin_cannot_lock_themself_out(self):
         form = {k: v for k, v in locoadmin.read_conf().items() if k in locoadmin.SETTINGS}

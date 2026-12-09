@@ -35,10 +35,34 @@ sys.exit(0 if gateway in net else 1)' "$1" "$2" 2>/dev/null
 appliance_networks() {
     python3 -c '
 import ipaddress, sys
-items = sys.argv[1].split()
+items = sys.argv[1].replace(",", " ").replace(";", " ").split()
 if not items or any("%" in n for n in items):
     sys.exit(1)
+if any(n.lower() in ("any", "all") for n in items):
+    print("0.0.0.0/0 ::/0")
+    sys.exit(0)
 print(" ".join(str(ipaddress.ip_network(n, strict=False)) for n in items))' "$1" 2>/dev/null
+}
+
+# Réseau saisi avec une adresse qui n'est pas la sienne (10.90.90.0/16) : affiche « saisie|réseau|plus étroit » et
+# réussit, pour que l'installateur propose les deux corrections au lieu de ramener la saisie en silence au réseau.
+appliance_network_host_bits() {
+    python3 -c '
+import ipaddress, sys
+for n in sys.argv[1].replace(",", " ").replace(";", " ").split():
+    try:
+        net, ip = ipaddress.ip_network(n, strict=False), ipaddress.ip_interface(n).ip
+    except ValueError:
+        continue
+    if "/" in n and net.network_address != ip:
+        narrow = str(ipaddress.ip_network(f"{ip}/24")) if ip.version == 4 and net.prefixlen < 24 and int(ip) & 0xFF == 0 else str(ip)
+        print(f"{n}|{net}|{narrow}")
+        sys.exit(0)
+sys.exit(1)' "$1" 2>/dev/null
+}
+
+appliance_networks_label() {
+    if [ "$1" = "0.0.0.0/0 ::/0" ]; then printf '%s\n' "$2"; else printf '%s\n' "$1"; fi
 }
 
 appliance_hostname_ok() {

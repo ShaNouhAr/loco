@@ -247,6 +247,80 @@ class TestIpAddresses(BrowserTest):
         self.check(["/fleet/ip", "/tailscale", f"/fleet/{dev['id']}"])
 
 
+class TestAllNetworksAndQr(BrowserTest):
+    """« Tous les réseaux » de la page Configuration (le champ disparaît et revient) et QR code de l'enrôlement Android,
+    sans débordement ni erreur sur ordinateur et sur téléphone."""
+
+    def appliance(self):
+        import test_appliance
+        agent = test_appliance.TempAgent("setUp")
+        agent.setUp()
+        self.addCleanup(agent.tearDown)
+        from loco import appliance as appliance_view
+        for patcher in (mock.patch.object(config, "APPLIANCE", True), mock.patch.object(config, "SERVER_UPDATES", True),
+                        mock.patch.object(appliance_view, "locoadmin", test_appliance.locoadmin, create=True)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        with open(test_appliance.locoadmin.HEARTBEAT, "w") as f:
+            f.write("vivant")
+
+    def android(self):
+        from loco import features
+        with transaction() as conn:
+            conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (features.EXPERIMENTAL_SETTING, '["android"]'))
+        self.addCleanup(self.restore)
+
+    def restore(self):
+        from loco import features
+        with transaction() as conn:
+            conn.execute("DELETE FROM settings WHERE key IN (?, 'android_qr_links')", (features.EXPERIMENTAL_SETTING,))
+
+    def shoot(self, name):
+        ARTIFACTS.mkdir(parents=True, exist_ok=True)
+        self.page.screenshot(path=ARTIFACTS / f"any-{self.viewport['width']}-{name}.png", full_page=True)
+
+    def test_all_networks_hides_the_field(self):
+        self.appliance()
+        self.page.goto("/system/configuration")
+        field = self.page.locator('input[name="ALLOW"]')
+        expect(field).to_be_visible()
+        self.page.locator('input[name="ALLOW_MODE"][value="any"]').check(force=True)
+        expect(field).to_be_hidden()
+        expect(field).to_be_disabled()
+        expect(self.page.locator("body")).to_contain_text("« any » d")
+        self.assertLessEqual(self.overflow(), 0)
+        self.shoot("configuration")
+        self.page.locator('input[name="ALLOW_MODE"][value="list"]').check(force=True)
+        expect(field).to_be_visible()
+
+    def test_qr_code_on_the_enrollment_page(self):
+        self.android()
+        self.page.goto("/enrollment#android")
+        tab = self.page.locator('[data-tab="android"]')
+        if tab.count():
+            tab.first.click()
+        expect(self.page.locator(".enroll-qr svg")).to_be_visible()
+        self.assertLessEqual(self.overflow(), 0)
+        self.shoot("enrollment")
+
+    def test_on_a_phone(self):
+        self.context.close()
+        self.context = self.browser.new_context(viewport=PHONE, locale="fr-FR", base_url=BASE)
+        self.page = self.watch(self.context.new_page())
+        self.sign_in(self.page)
+        self.page.wait_for_url(BASE + "/")
+        self.viewport = PHONE
+        self.appliance()
+        self.android()
+        for path, name in (("/system/configuration", "configuration"), ("/enrollment#android", "enrollment")):
+            self.page.goto(path)
+            tab = self.page.locator('[data-tab="android"]')
+            if name == "enrollment" and tab.count():
+                tab.first.click()
+            self.assertLessEqual(self.overflow(), 0, path)
+            self.shoot(name)
+
+
 class TestSignIn(BrowserTest):
     signed_in = False
 

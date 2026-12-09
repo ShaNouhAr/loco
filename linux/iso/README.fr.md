@@ -21,9 +21,10 @@ sha256sum --ignore-missing -c SHA256SUMS
 2. Choisir le clavier, le disque **entièrement effacé**, le nom, la carte réseau,
    DHCP ou adresse fixe, le fuseau et les mots de passe root et admin.
 3. Choisir le sous-réseau du serveur, les réseaux privés IPv4 pour accéder
-   depuis plusieurs sous-réseaux privés, ou des réseaux personnalisés. En mode
-   personnalisé, le portail peut reprendre la liste des postes ou avoir sa propre
-   liste. Choisir ensuite les fonctions : HTTP des clients,
+   depuis plusieurs sous-réseaux privés, **tous les réseaux (any)** sans
+   restriction, ou des réseaux personnalisés. En mode personnalisé, le portail
+   peut reprendre la liste des postes ou avoir sa propre liste, et `any` vaut
+   tous les réseaux dans l'une comme dans l'autre. Choisir ensuite les fonctions : HTTP des clients,
    Windows Update, RPM, Flatpak. SSH est désactivé par défaut ; en l'activant,
    choisir **Mot de passe root** (aucune clé nécessaire) ou **Clé publique uniquement**.
 4. Vérifier le récapitulatif, installer, retirer le média et redémarrer.

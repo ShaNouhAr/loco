@@ -21,8 +21,9 @@ sha256sum --ignore-missing -c SHA256SUMS
 2. Choose the keyboard, the disk (**entirely erased**), the name, the network card,
    DHCP or a static address, the time zone and the root and admin passwords.
 3. Choose the server subnet, private IPv4 networks for access across private
-   subnets, or custom networks. In custom mode the web portal can use the same
-   list as the clients or a separate list. Then choose the features: client HTTP,
+   subnets, **all networks (any)** with no restriction, or custom networks. In
+   custom mode the web portal can use the same list as the clients or a separate
+   list, and `any` stands for all networks in either list. Then choose the features: client HTTP,
    Windows Update, RPM, Flatpak. SSH is disabled by default; when enabling it,
    choose **Root password** (no key needed) or **Public key only**.
 4. Check the summary, install, remove the media and restart.

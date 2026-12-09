@@ -2,6 +2,13 @@
 
 # Registro de cambios
 
+## 2.221.0 — 2026-12-09
+
+- **Todas las redes («any»).** En *Administración › Configuración › Quién puede alcanzar loco*, los campos *Equipos del parque* y *Equipos que abren este portal* tienen cada uno una opción *Todas las redes* / *Redes elegidas*: *Todas las redes* levanta la restricción de dirección, como la opción «any» de un cortafuegos (escrito `0.0.0.0/0 ::/0` para nginx, Squid, Samba y apt-cacher-ng). El instalador de la ISO ofrece *Todas las redes (any)* junto a la subred del servidor y las redes privadas, y `any` se acepta en las listas personalizadas, en `install.sh --allow / --admin-allow`, Docker (`LOCO_ALLOW`) y en un servidor Windows. La página de rechazo lo menciona.
+- **Una red mal escrita ya no se cambia en silencio.** `10.90.90.0/16` se convertía en 10.90.0.0/16 sin avisar: se creía haber abierto 10.90.90.x cuando otra red lo estaba — o no la que se necesitaba. Ahora se rechaza con las dos correcciones: *escriba 10.90.0.0/16 para toda la red, o 10.90.90.0/24 solo para 10.90.90.x* (página Configuración, `loco-config`, instalador de la ISO).
+- **Inscripción Android sin escribir nada.** La pestaña Android de la página Inscripción muestra un **código QR**: escaneado con la cámara del teléfono, descarga la aplicación ya configurada para este servidor (y el grupo elegido), que se inscribe sola una vez abierta. El enlace es temporal (30 minutos), no requiere cuenta de loco en el teléfono y pasa por las redes de los equipos — por HTTP simple cuando está activo, para que el teléfono no necesite la autoridad de loco. También sustituye la aplicación genérica si ya está instalada. El formulario manual de la aplicación remite a él.
+- **Elegir la clave de inscripción.** *Mi parque › Ajustes › Clave de inscripción* acepta una clave que usted elija (de 12 a 64 caracteres), más fácil de escribir en un teléfono, junto a *Generar una clave nueva*. Las claves de inscripción rechazadas ahora están limitadas: tras 20 en un cuarto de hora, una dirección debe esperar.
+
 ## 2.220.1 — 2026-12-08
 
 - **Android: también por Tailscale.** Un teléfono configurado en *Solo las Wi-Fi elegidas* o *Sin datos móviles* se ponía en pausa con los datos móviles incluso con Tailscale encendido: loco lo perdía en cuanto salía de casa. En cuanto la aplicación ha visto Tailscale encendido, el panel *Redes de confianza* ofrece *También por Tailscale* (activada en ese momento, se puede desactivar): fuera de una red de confianza, el agente sigue activo mientras Tailscale lleve el tráfico del dispositivo, datos móviles incluidos — loco se alcanza entonces por el tailnet, cifrado. La ficha del dispositivo lo indica (*activo en 1 Wi-Fi aprobada, y en todas partes cuando Tailscale está encendido*).

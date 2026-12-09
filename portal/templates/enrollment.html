@@ -220,6 +220,17 @@
         {{ download('android', 'loco-agent.apk', _("Application Android · s'installe et inscrit l'appareil · version %(version)s", version=version), url_for('agent_enroll_apk', groupe=group.id if group else None), _('Télécharger l’APK'), 'btn primary') }}
         {% if not apk_ready %}<p class="note">{{ _("L'APK de cette version n'est pas encore présent sur ce serveur : il se télécharge tout seul depuis la version publiée. Réessayez dans un instant.") }}</p>{% endif %}
         <span class="hint">{{ _("L'adresse de loco, la clé d'inscription et l'empreinte de l'autorité sont déjà dans l'APK : ouverte sur l'appareil, l'application s'inscrit toute seule.") }}</span>
+        {% if android_qr %}
+        <div class="enroll-qr">
+          <div class="mfa-qr" role="img" aria-label="{{ _('QR code du téléchargement de l’application') }}">{{ android_qr.svg|safe }}</div>
+          <div class="stack-sm">
+            <strong>{{ _("Ou scannez ce QR code avec l'appareil photo du téléphone") }}</strong>
+            <p class="muted">{% if group %}{{ _("Il ouvre le téléchargement de l'application, déjà réglée pour ce serveur et le groupe %(g)s : installée puis ouverte, elle s'inscrit toute seule, sans rien saisir.", g=group.name) }}{% else %}{{ _("Il ouvre le téléchargement de l'application, déjà réglée pour ce serveur : installée puis ouverte, elle s'inscrit toute seule, sans rien saisir.") }}{% endif %} {{ _("Si l'application générique est déjà installée, celle-ci la remplace et s'inscrit à son ouverture.") }}</p>
+            <span class="hint">{{ _("Lien valable jusqu'à %(t)s ; il contient la clé d'inscription, comme l'APK : ne le diffusez pas.", t=(android_qr.expires|int)|date_fr) }}{% if not android_qr.http %} {{ _("Le téléphone ne connaît pas encore l'autorité de loco : son navigateur demandera de confirmer l'accès au site avant le téléchargement.") }}{% endif %}</span>
+            <span class="mono small break">{{ android_qr.url }}</span>
+          </div>
+        </div>
+        {% endif %}
         <details class="hint"><summary>{{ _("APK générique et saisie manuelle") }}</summary>
           <div class="stack-sm">
             <p class="muted">{{ _("Ouvrez l'application loco et saisissez l'adresse du serveur et la clé d'inscription :") }}</p>

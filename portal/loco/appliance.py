@@ -403,15 +403,19 @@ def appliance_updates_post():
     return back("appliance_updates")
 
 
+NETWORK_KEYS = ("ALLOW", "ADMIN_ALLOW")       # « Qui peut joindre loco » : tous les réseaux, ou ceux choisis
+
+
 @app.route("/system/configuration")
 @login_required
 def appliance_settings():
     _require_appliance()
     from .util import read_stats
     conf = locoadmin.read_conf()
+    everywhere = {k: locoadmin.covers_all(conf.get(k, "")) for k in NETWORK_KEYS}
     return render_template("appliance_settings.html", conf=conf, settings=locoadmin.SETTINGS, switches=SWITCHES,
                            network=_network(), running=locoadmin.running_job(), agent=locoadmin.agent_running(),
-                           client_ip=request.remote_addr or "", stats=read_stats())
+                           client_ip=request.remote_addr or "", stats=read_stats(), everywhere=everywhere)
 
 
 @app.route("/system/configuration", methods=["POST"])
@@ -422,6 +426,8 @@ def appliance_settings_post():
     for key in locoadmin.SETTINGS:
         if key in SWITCHES:
             changes[key] = "1" if request.form.get(key) == "1" else "0"
+        elif key in NETWORK_KEYS and request.form.get(key + "_MODE") == "any":
+            changes[key] = "any"                    # « Tous les réseaux » : plus aucune restriction d'adresse
         elif key in request.form:
             changes[key] = request.form.get(key, "")
     try:

@@ -15,6 +15,7 @@
     <string name="leave_explain">El dispositivo se quitará de este servidor y el agente se detendrá. Podrá inscribirlo de nuevo más tarde.</string>
     <string name="cancel">Cancelar</string>
     <string name="enroll_intro">Introduzca la dirección del servidor y la clave de inscripción que muestra el portal, en Mi parque › Inscripción, pestaña Android.</string>
+    <string name="enroll_qr_hint">Más sencillo: en esa misma página del portal, escanee el código QR con la cámara del teléfono. La aplicación se descarga ya configurada y se inscribe sola, sin escribir nada.</string>
     <string name="field_server">Dirección del servidor</string>
     <string name="field_key">Clave de inscripción</string>
     <string name="field_key_hint">clave mostrada por el portal</string>

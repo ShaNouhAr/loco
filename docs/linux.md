@@ -46,6 +46,10 @@ and updates the software. apt's detailed output is in `/var/log/loco-install.log
   local repositories, scripts). By default: private networks (RFC 1918, IPv6 ULA).
 - `--admin-allow`: networks that open the interface and `/metrics`. By default: like `--allow`.
   Recommended: the administration network only.
+- `any` (in either option, the ISO installer or *Administration › Configuration*, *All networks*): no address
+  restriction, like a firewall's “any” option. Never with loco reachable from the Internet.
+- A network is written with its own address: `10.90.90.0/16` is refused with both fixes (`10.90.0.0/16` for the
+  whole network, `10.90.90.0/24` for 10.90.90.x only), instead of being turned silently into 10.90.0.0/16.
 
 Filtering is applied by nginx (all the web ports) and by apt-cacher-ng itself (tcpwrappers). The server itself (127.0.0.1) is always allowed. A network firewall upstream is still advised. A refused address gets a page that gives it and says where an administrator adds its network (*Administration › Configuration*, “Who can reach loco” on the appliance), instead of a bare “403 Forbidden”; nothing is said about the allowed networks.
 

@@ -33,12 +33,23 @@
     <form class="stack appliance-form" method="post" action="{{ url_for('appliance_settings_post') }}" data-ajax data-confirm="{{ _('Appliquer les réglages ?') }}" data-confirm-text="{{ _('L\'installation est relancée avec les nouvelles valeurs : les services redémarrent quelques secondes.') }}" data-confirm-ok="{{ _('Appliquer') }}">
       <section class="panel">
         <input type="hidden" name="csrf" value="{{ csrf }}">
-        <div class="panel-h"><h2>{{ _("Qui peut joindre loco") }}</h2><div class="aside">{{ _("adresses ou réseaux, séparés par des espaces") }}</div></div>
+        <div class="panel-h"><h2>{{ _("Qui peut joindre loco") }}</h2><div class="aside">{{ _("tous les réseaux, ou adresses et réseaux choisis") }}</div></div>
         <div class="panel-b stack-sm">
-          <label class="f"><span>{{ _("Postes du parc") }}</span><input type="text" name="ALLOW" value="{{ conf.ALLOW }}" required spellcheck="false" class="mono">
-            <span class="hint">{{ _("Les ordinateurs qui utilisent les dépôts, les caches et l'agent de loco. Exemple : 192.168.10.0/24 10.0.0.0/8.") }}</span></label>
-          <label class="f"><span>{{ _("Ordinateurs qui ouvrent ce portail") }}</span><input type="text" name="ADMIN_ALLOW" value="{{ conf.ADMIN_ALLOW }}" required spellcheck="false" class="mono">
-            <span class="hint">{{ _("Ce portail et ses métriques. Gardez-y votre adresse, sinon vous perdez l'accès : <span class=\"mono\">%(client_ip)s</span>.", client_ip=client_ip) }}</span></label>
+          {% for key, title, hint in [
+            ('ALLOW', _("Postes du parc"), _("Les ordinateurs qui utilisent les dépôts, les caches et l'agent de loco. Exemple : 192.168.10.0/24 10.0.0.0/8.")),
+            ('ADMIN_ALLOW', _("Ordinateurs qui ouvrent ce portail"), _("Ce portail et ses métriques. Gardez-y votre adresse, sinon vous perdez l'accès : <span class=\"mono\">%(client_ip)s</span>.", client_ip=client_ip)),
+          ] %}
+          <div class="f net-allow">
+            <span>{{ title }}</span>
+            <div class="seg" role="radiogroup" aria-label="{{ title }}">
+              <label><input type="radio" name="{{ key }}_MODE" value="any"{{ ' checked' if everywhere[key] }}><span>{{ _("Tous les réseaux") }}</span></label>
+              <label><input type="radio" name="{{ key }}_MODE" value="list"{{ ' checked' if not everywhere[key] }}><span>{{ _("Réseaux choisis") }}</span></label>
+            </div>
+            <label class="f" data-show-for="{{ key }}_MODE:list"><input type="text" name="{{ key }}" value="{{ '' if everywhere[key] else conf[key] }}" required spellcheck="false" class="mono" aria-label="{{ title }}" placeholder="192.168.10.0/24 10.0.0.0/8">
+              <span class="hint">{{ hint }} {{ _("Un réseau s'écrit avec son adresse : 10.90.0.0/16 ou 10.90.90.0/24, pas 10.90.90.0/16.") }}</span></label>
+            <p class="hint" data-show-for="{{ key }}_MODE:any">{{ _("Toute adresse qui joint ce serveur est acceptée, comme l'option « any » d'un pare-feu. Ne rendez pas loco joignable depuis Internet ainsi.") }}</p>
+          </div>
+          {% endfor %}
         </div>
         <div class="feature-list cfg-list">
           <label class="feature-row {{ 'off' if conf.HTTP_ENABLED != '1' }}">

@@ -44,7 +44,10 @@ def load_config(path=CONFIG_PATH):
         if any(c in cfg[key] for c in ' ";{}'):
             sys.exit(f"{key} : chemin sans espace ni guillemet attendu (nginx) : {cfg[key]}")
     for key in ("allow", "admin_allow"):
-        cfg[key] = [str(ipaddress.ip_network(n, strict=False)) for n in cfg.get(key) or []]
+        items = [str(n) for n in cfg.get(key) or []]
+        if any(n.lower() in ("any", "all") for n in items):
+            items = ["0.0.0.0/0", "::/0"]                 # tous les réseaux
+        cfg[key] = [str(ipaddress.ip_network(n, strict=False)) for n in items]
     cfg.setdefault("https_port", 8443)
     cfg.setdefault("http_port", 8088)
     cfg.setdefault("app_port", 8089)

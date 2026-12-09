@@ -25,7 +25,7 @@ param(
     # Port HTTP d'amorçage des postes ; -NoHttp le désactive.
     [int]$HttpPort,
     [switch]$NoHttp,
-    # Réseaux autorisés pour les postes (défaut : réseaux privés) et pour l'interface (défaut : comme -Allow).
+    # Réseaux autorisés pour les postes (défaut : réseaux privés) et pour l'interface (défaut : comme -Allow) ; any : tous.
     [string[]]$Allow,
     [string[]]$AdminAllow,
     # Proxy HTTP d'entreprise pour sortir sur Internet, ex. http://proxy.exemple.lan:3128 ; -NoProxy le retire.
@@ -131,6 +131,10 @@ foreach ($size in 'wu_cache_size', 'apt_cache_size', 'rpm_cache_size', 'flatpak_
 foreach ($r in $cfg.resolvers) {
     $ip = $null
     if (-not [Net.IPAddress]::TryParse($r, [ref]$ip)) { Fail "résolveur invalide : $r." }
+}
+# « any » (ou « all ») : tous les réseaux, comme l'option « any » d'un pare-feu.
+foreach ($list in 'allow', 'admin_allow') {
+    if (@($cfg[$list]) | Where-Object { "$_" -match '^(any|all)$' }) { $cfg[$list] = @('0.0.0.0/0', '::/0') }
 }
 foreach ($list in 'allow', 'admin_allow') {
     foreach ($n in @($cfg[$list])) {
@@ -373,6 +377,7 @@ Say 'Pare-feu Windows'
 Get-NetFirewallRule -Group 'loco' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
 $nginxExe = Join-Path $Program 'nginx\nginx.exe'
 function Add-Rule([string]$Name, [int[]]$Ports, [string[]]$Networks) {
+    if ($Networks -contains '0.0.0.0/0' -and $Networks -contains '::/0') { $Networks = @('Any') }   # tous les réseaux
     New-NetFirewallRule -Group 'loco' -DisplayName "loco : $Name" -Direction Inbound -Action Allow `
         -Protocol TCP -LocalPort $Ports -RemoteAddress $Networks -Program $nginxExe -Profile Any | Out-Null
 }

@@ -46,6 +46,11 @@ y actualiza el software. La salida detallada de apt está en `/var/log/loco-inst
   repositorios locales, scripts). Por defecto: redes privadas (RFC 1918, ULA IPv6).
 - `--admin-allow`: redes que abren la interfaz y `/metrics`. Por defecto: como `--allow`.
   Recomendado: solo la red de administración.
+- `any` (en cualquiera de las dos opciones, el instalador de la ISO o *Administration › Configuration*, *Todas
+  las redes*): sin restricción de dirección, como la opción «any» de un cortafuegos. Nunca con loco accesible desde
+  Internet.
+- Una red se escribe con su propia dirección: `10.90.90.0/16` se rechaza con las dos correcciones (`10.90.0.0/16`
+  para toda la red, `10.90.90.0/24` solo para 10.90.90.x), en lugar de convertirse en silencio en 10.90.0.0/16.
 
 El filtrado lo aplican nginx (todos los puertos web) y el propio apt-cacher-ng (tcpwrappers). El propio servidor (127.0.0.1) siempre está autorizado. Sigue siendo aconsejable un cortafuegos de red por delante. Una dirección rechazada recibe una página que la indica y dice dónde un administrador añade su red (*Administration › Configuration*, «Qui peut joindre loco» en el appliance), en lugar de un «403 Forbidden» a secas; no se dice nada de las redes autorizadas.
 

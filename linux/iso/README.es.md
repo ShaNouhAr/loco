@@ -21,8 +21,10 @@ sha256sum --ignore-missing -c SHA256SUMS
 2. Elija el teclado, el disco (**borrado por completo**), el nombre, la tarjeta de red,
    DHCP o dirección fija, la zona horaria y las contraseñas de root y admin.
 3. Elija la subred del servidor, las redes privadas IPv4 para acceder desde
-   varias subredes privadas o redes personalizadas. En el modo personalizado,
-   el portal puede usar la lista de los equipos o una lista independiente.
+   varias subredes privadas, **todas las redes (any)** sin restricción o redes
+   personalizadas. En el modo personalizado, el portal puede usar la lista de los
+   equipos o una lista independiente, y `any` vale todas las redes en cualquiera
+   de las dos.
    A continuación, elija las funciones: HTTP de los clientes,
    Windows Update, RPM, Flatpak. SSH está desactivado por defecto; al activarlo,
    elija **Contraseña root** (sin clave necesaria) o **Solo clave pública**.

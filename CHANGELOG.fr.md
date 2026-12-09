@@ -2,6 +2,13 @@
 
 # Journal des versions
 
+## 2.221.0 — 2026-12-09
+
+- **Tous les réseaux (« any »).** Dans *Administration › Configuration › Qui peut joindre loco*, les champs *Postes du parc* et *Ordinateurs qui ouvrent ce portail* ont chacun un choix *Tous les réseaux* / *Réseaux choisis* : *Tous les réseaux* lève la restriction d'adresse, comme l'option « any » d'un pare-feu (écrit `0.0.0.0/0 ::/0` pour nginx, Squid, Samba et apt-cacher-ng). L'installateur de l'ISO propose *Tous les réseaux (any)* à côté du sous-réseau du serveur et des réseaux privés, et `any` est accepté dans les listes personnalisées, par `install.sh --allow / --admin-allow`, Docker (`LOCO_ALLOW`) et sur un serveur Windows. La page de refus le mentionne.
+- **Un réseau mal écrit n'est plus changé en silence.** `10.90.90.0/16` devenait 10.90.0.0/16 sans un mot : on croyait avoir ouvert 10.90.90.x quand un autre réseau l'était — ou pas celui dont on avait besoin. Il est désormais refusé avec les deux corrections : *écrivez 10.90.0.0/16 pour tout le réseau, ou 10.90.90.0/24 pour 10.90.90.x seulement* (page Configuration, `loco-config`, installateur de l'ISO).
+- **Inscription Android sans rien saisir.** L'onglet Android de la page Enrôlement montre un **QR code** : scanné avec l'appareil photo du téléphone, il télécharge l'application déjà réglée pour ce serveur (et le groupe choisi), qui s'inscrit toute seule une fois ouverte. Le lien est temporaire (30 minutes), ne demande aucun compte loco sur le téléphone et passe par les réseaux des postes — en HTTP simple quand il est actif, pour que le téléphone n'ait pas besoin de l'autorité de loco. Il remplace aussi l'application générique si elle est déjà installée. Le formulaire manuel de l'application y renvoie.
+- **Choisir sa clé d'inscription.** *Mon parc › Réglages › Clé d'inscription* accepte une clé que vous choisissez (12 à 64 caractères), plus simple à saisir sur un téléphone, à côté de *Tirer une nouvelle clé*. Les clés d'inscription refusées sont désormais limitées : après 20 en un quart d'heure, une adresse doit patienter.
+
 ## 2.220.1 — 2026-12-08
 
 - **Android : aussi par Tailscale.** Un téléphone réglé sur *Wi-Fi choisis seulement* ou *Hors données mobiles* se mettait en pause sur les données mobiles même avec Tailscale allumé : loco le perdait dès qu'il quittait la maison. Dès que l'application a vu Tailscale allumé, le panneau *Réseaux de confiance* propose *Aussi par Tailscale* (activée à ce moment-là, désactivable) : hors d'un réseau de confiance, l'agent reste actif tant que Tailscale porte le trafic de l'appareil, données mobiles comprises — loco est alors joint par le tailnet, chiffré. La fiche de l'appareil le dit (*actif sur 1 Wi-Fi approuvé, et partout quand Tailscale est allumé*).

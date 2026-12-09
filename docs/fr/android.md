@@ -4,8 +4,8 @@
 
 Gérer vos propres appareils Android (téléphone, tablette) depuis loco : voir et piloter l'écran,
 parcourir les fichiers, ouvrir un terminal, et laisser un assistant IA faire la même chose à travers le
-MCP. L'inscription se fait **sans QR code** : on installe une application, on saisit l'adresse du serveur
-et une clé. C'est une fonctionnalité **expérimentale**, coupée par défaut.
+MCP. L'inscription ne demande rien à saisir : on scanne le **QR code** de la page Enrôlement avec l'appareil
+photo du téléphone, on installe l'application qu'il télécharge, on l'ouvre. C'est une fonctionnalité **expérimentale**, coupée par défaut.
 
 ![Fiche d'un téléphone Android dans Mon parc](../media/android.webp)
 
@@ -43,6 +43,13 @@ qu'avec les personnes qui installent les appareils. Si l'empreinte reçue ne cor
 (mauvaise adresse, interception…), l'inscription automatique est **refusée** et l'application repasse à la
 saisie manuelle.
 
+**QR code** : à côté du bouton de téléchargement, l'onglet Android de la page Enrôlement montre un QR code.
+Scanné avec l'appareil photo du téléphone, il ouvre le téléchargement de cet APK préconfiguré (avec le groupe choisi
+sur la page), sans compte loco sur le téléphone : le lien est temporaire (30 minutes) et servi sur les réseaux des
+postes — en HTTP simple quand il est actif, pour que le téléphone n'ait pas à connaître encore l'autorité de loco. Le
+lien porte la clé d'inscription, comme l'APK : ne le diffusez pas. Installé par-dessus l'application générique (même
+signature), l'APK préconfiguré la remplace et s'inscrit à son ouverture.
+
 ## Connecter l'appareil à la main
 
 Pour l'APK générique, replié sous *APK générique et saisie manuelle*, ouvrir l'application et saisir
@@ -52,6 +59,11 @@ d'enrôlement et ne confirmer que si elle correspond. Une fois confirmée, l'app
 garde le contact tout seul.
 
 Si le certificat du serveur est reconnu publiquement, l'application se connecte sans empreinte à confirmer.
+
+**Choisir la clé d'inscription** : pour la saisir plus facilement sur un téléphone, *Mon parc › Réglages › Clé
+d'inscription* accepte une clé que vous choisissez (12 à 64 lettres sans accent, chiffres, tiret ou tiret bas), à côté
+de *Tirer une nouvelle clé*. Elle suffit à inscrire un appareil dans votre parc : après 20 clés refusées en un quart
+d'heure, une adresse doit patienter.
 
 ## Ce que vous pouvez faire
 

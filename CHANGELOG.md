@@ -2,6 +2,13 @@
 
 # Changelog
 
+## 2.221.0 — 2026-12-09
+
+- **All networks (“any”).** In *Administration › Configuration › Who can reach loco*, the *Fleet devices* and *Computers that open this portal* fields each get a choice *All networks* / *Chosen networks*: *All networks* lifts the address restriction, like a firewall's “any” option (written `0.0.0.0/0 ::/0` for nginx, Squid, Samba and apt-cacher-ng). The ISO installer offers *All networks (any)* next to the server subnet and private networks, and `any` is accepted in custom lists, in `install.sh --allow / --admin-allow`, Docker (`LOCO_ALLOW`) and on a Windows server. The refusal page mentions it.
+- **A badly written network is no longer changed silently.** `10.90.90.0/16` became 10.90.0.0/16 without a word, so you thought you had opened 10.90.90.x when another network was open — or the one you needed was not. It is now refused with both fixes: *write 10.90.0.0/16 for the whole network, or 10.90.90.0/24 for 10.90.90.x only* (Configuration page, `loco-config`, ISO installer).
+- **Android enrollment with nothing to type.** The Android tab of the Enrollment page shows a **QR code**: scanned with the phone's camera, it downloads the app already set up for this server (and the group chosen), which enrolls by itself once opened. The link is temporary (30 minutes), needs no loco account on the phone, and is served on the devices' networks — over plain HTTP when it is on, so the phone does not need loco's authority yet. It also replaces the generic app if it is already installed. The app's manual form points to it.
+- **Choose your enrollment key.** *My fleet › Settings › Enrollment key* accepts a key you choose (12 to 64 characters), easier to type on a phone, next to *Draw a new key*. Refused enrollment keys are now limited: after 20 in a quarter of an hour, an address has to wait.
+
 ## 2.220.1 — 2026-12-08
 
 - **Android: also through Tailscale.** A phone set to *Chosen Wi-Fi only* or *No mobile data* paused itself on mobile data even with Tailscale on, so loco lost it as soon as it left home. Once the app has seen Tailscale on, the *Trusted networks* panel offers *Also through Tailscale* (turned on at that moment, can be turned off): outside a trusted network the agent stays active as long as Tailscale carries the device's traffic, mobile data included — loco is then reached through the tailnet, encrypted. The device page says it (*active on 1 approved Wi-Fi, and anywhere when Tailscale is on*).

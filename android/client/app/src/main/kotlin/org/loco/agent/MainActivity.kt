@@ -591,6 +591,7 @@ class MainActivity : Activity() {
         })
         card.addView(ui.text(getString(R.string.enroll_title), 22f, 600), ui.spaced(22))
         card.addView(ui.text(getString(R.string.enroll_intro), 14f, 400, ui.text2), ui.spaced(6))
+        card.addView(ui.note(getString(R.string.enroll_qr_hint), Ui.Tone.NEUTRAL), ui.spaced(12))
 
         card.addView(ui.label(getString(R.string.field_server)), ui.spaced(22))
         serverField = ui.field("https://192.168.1.10:8443").apply {

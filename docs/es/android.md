@@ -4,8 +4,8 @@
 
 Gestione sus propios dispositivos Android (teléfono, tableta) desde loco: ver y controlar la pantalla,
 explorar los archivos, abrir un terminal, y dejar que un asistente de IA haga lo mismo a través del
-MCP. La inscripción se hace **sin código QR**: se instala una aplicación, se introduce la dirección del servidor
-y una clave. Es una función **experimental**, desactivada por defecto.
+MCP. La inscripción no exige escribir nada: se escanea el **código QR** de la página Inscripción con la cámara
+del teléfono, se instala la aplicación que descarga y se abre. Es una función **experimental**, desactivada por defecto.
 
 ![Ficha de un teléfono Android en Mi parque](../media/es/android.webp)
 
@@ -43,6 +43,13 @@ con las personas que instalan los dispositivos. Si la huella recibida no coincid
 (dirección equivocada, interceptación…), la inscripción automática se **rechaza** y la aplicación vuelve a la
 introducción manual.
 
+**Código QR**: junto al botón de descarga, la pestaña Android de la página Inscripción muestra un código QR.
+Escaneado con la cámara del teléfono, abre la descarga de este APK preconfigurado (con el grupo elegido en la
+página), sin cuenta de loco en el teléfono: el enlace es temporal (30 minutos) y se sirve en las redes de los
+equipos — por HTTP simple cuando está activo, para que el teléfono no tenga que conocer aún la autoridad de loco. El
+enlace lleva la clave de inscripción, como el APK: no lo difunda. Instalado encima de la aplicación genérica (misma
+firma), el APK preconfigurado la sustituye y se inscribe al abrirse.
+
 ## Conectar el dispositivo a mano
 
 Para el APK genérico, plegado bajo *APK genérico e introducción manual*, abra la aplicación e introduzca
@@ -52,6 +59,11 @@ de inscripción y confirme solo si coincide. Una vez confirmada, el dispositivo 
 mantiene el contacto solo.
 
 Si el certificado del servidor es de confianza pública, la aplicación se conecta sin huella que confirmar.
+
+**Elegir la clave de inscripción**: para escribirla más fácilmente en un teléfono, *Mi parque › Ajustes › Clave
+de inscripción* acepta una clave que usted elija (de 12 a 64 letras sin acento, dígitos, guion o guion bajo), junto a
+*Generar una clave nueva*. Basta para inscribir un dispositivo en su parque: tras 20 claves rechazadas en un cuarto de
+hora, una dirección debe esperar.
 
 ## Lo que puede hacer
 

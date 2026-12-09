@@ -12,8 +12,8 @@
 #   --portal-url URL         adresse du portail pour les navigateurs, https://nom (vide : celle des agents) ; le port suit --https-port
 #   --http-port N            port HTTP d'amorçage des postes (défaut : 8088)
 #   --no-http / --http       désactive / réactive le port HTTP (HTTPS seul : autorité déployée sur les postes)
-#   --allow "CIDR ..."       réseaux autorisés à utiliser les dépôts et caches (défaut : réseaux privés)
-#   --admin-allow "CIDR ..." réseaux autorisés à ouvrir l'interface (défaut : comme --allow)
+#   --allow "CIDR ..."       réseaux autorisés à utiliser les dépôts et caches (défaut : réseaux privés ; any : tous)
+#   --admin-allow "CIDR ..." réseaux autorisés à ouvrir l'interface (défaut : comme --allow ; any : tous)
 #   --proxy URL / --no-proxy proxy HTTP d'entreprise pour sortir sur Internet (apt-cacher-ng, téléchargements)
 #   --data DIR               dossier des données et des caches (défaut : /srv/loco)
 #   --wu-cache-size T        taille max du cache Windows Update, ex. 50g (défaut : moitié de l'espace libre, max 200g)
@@ -171,6 +171,18 @@ while [ $# -gt 0 ]; do
     esac
 done
 if [ -z "$ADMIN_ALLOW" ]; then ADMIN_ALLOW="$ALLOW"; fi
+# « any » (ou « all ») : tous les réseaux, écrit 0.0.0.0/0 ::/0 partout (nginx, Squid, Samba, loco.conf), comme l'option
+# « any » d'un pare-feu. Virgules et points-virgules acceptés comme séparateurs.
+expand_any() {
+    local out="" n parts=()
+    read -ra parts <<< "${1//[,;]/ }"
+    for n in "${parts[@]}"; do
+        case "${n,,}" in any|all) out="$out 0.0.0.0/0 ::/0" ;; *) out="$out $n" ;; esac
+    done
+    printf '%s\n' "${out# }"
+}
+ALLOW=$(expand_any "$ALLOW")
+ADMIN_ALLOW=$(expand_any "$ADMIN_ALLOW")
 
 # ---------------------------------------------------------------- vérifications
 num() { [[ "$2" =~ ^[0-9]+$ ]] || die "$1 doit être un nombre." "$1 must be a number." "$1 debe ser un número."; }

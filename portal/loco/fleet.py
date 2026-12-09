@@ -202,15 +202,37 @@ def group_key(group_id):
     return f"g{group_id}-{row['enroll_key']}"
 
 
+# Clé d'inscription choisie par l'administrateur (plus facile à saisir sur un téléphone) : mêmes caractères que les clés
+# tirées au sort, pour passer telle quelle dans les commandes, les adresses et le MSI. Les clés refusées sont comptées par
+# adresse : au-delà de KEY_FAILURES en LOGIN_WINDOW, l'adresse attend (429) — une clé courte ne se devine pas à la chaîne.
+CUSTOM_KEY_RE = re.compile(r"[A-Za-z0-9_-]{12,64}")
+KEY_FAILURES = 20
+KEY_FAILURE_TAG = "#inscription"
+
+
+def _key_blocked(ip):
+    since = time.time() - config.LOGIN_WINDOW
+    return db().execute("SELECT COUNT(*) FROM login_failures WHERE ip=? AND username=? AND at>=?",
+                        (ip, KEY_FAILURE_TAG, since)).fetchone()[0] >= KEY_FAILURES
+
+
 def key_group(key):
     """Groupe désigné par une clé d'inscription : None pour la clé du serveur, l'identifiant du groupe pour la clé
-    d'un groupe ; 403 pour toute autre clé (groupe supprimé ou clé renouvelée)."""
+    d'un groupe ; 403 pour toute autre clé (groupe supprimé ou clé renouvelée), 429 après trop de clés refusées."""
     key = str(key or "")
+    ip = _client_ip()
+    if _key_blocked(ip):
+        abort(Response("Trop de clés d'inscription refusées depuis cette adresse : réessayez dans quelques minutes.\n",
+                       status=429, mimetype="text/plain", headers={"Retry-After": "300"}))
     if hmac.compare_digest(key.encode(), enroll_key().encode()):
         return None
     m = GROUP_KEY_RE.fullmatch(key)
     row = db().execute("SELECT id, enroll_key FROM device_groups WHERE id=?", (int(m.group(1)),)).fetchone() if m else None
     if row is None or not row["enroll_key"] or not hmac.compare_digest(row["enroll_key"].encode(), m.group(2).encode()):
+        conn = db()
+        conn.execute("DELETE FROM login_failures WHERE at < ?", (time.time() - config.LOGIN_WINDOW,))
+        conn.execute("INSERT INTO login_failures (at, ip, username) VALUES (?,?,?)", (time.time(), ip, KEY_FAILURE_TAG))
+        conn.commit()
         abort(403)
     return row["id"]
 
@@ -2228,6 +2250,12 @@ def agent_enroll_apk():
     if not features.enabled("android"):
         abort(404)
     group = enrollment_group(request.args.get("groupe", ""))
+    return _stamped_apk(group["id"] if group else None)
+
+
+def _stamped_apk(group_id):
+    """L'APK de cette version, avec l'adresse, la clé d'inscription (du serveur ou du groupe) et l'empreinte de
+    l'autorité gravées dans son bloc de signature."""
     path, reason = agent_apk(fetch=True)
     if path is None:
         current_app.logger.warning("APK de l'agent %s indisponible : %s", config.VERSION, reason)
@@ -2235,7 +2263,7 @@ def agent_enroll_apk():
                         status=503, mimetype="text/plain", headers={"Retry-After": "30"})
     from .addresses import enroll_servers
     servers = enroll_servers()
-    cfg = json.dumps({"server": servers[0], "servers": servers, "key": group_key(group["id"]) if group else enroll_key(),
+    cfg = json.dumps({"server": servers[0], "servers": servers, "key": group_key(group_id) if group_id else enroll_key(),
                       "ca": _ca_fingerprint()}, separators=(",", ":")).encode()
     try:
         with open(path, "rb") as f:
@@ -2245,7 +2273,52 @@ def agent_enroll_apk():
         return Response(f"loco-agent.apk {config.VERSION} non preconfigurable : {e}.\n",
                         status=503, mimetype="text/plain", headers={"Retry-After": "30"})
     return Response(data, mimetype="application/vnd.android.package-archive",
-                    headers={"Content-Disposition": "attachment; filename=loco-agent.apk"})
+                    headers={"Content-Disposition": "attachment; filename=loco-agent.apk", "Cache-Control": "no-store"})
+
+
+# QR code de la page Enrôlement : un lien temporaire vers l'APK préconfiguré, que l'appareil photo du téléphone ouvre
+# sans compte ni saisie. Il porte la clé d'inscription (comme l'APK lui-même) : valable QR_TTL, gardé tant qu'il reste
+# QR_REUSE (une page rechargée montre le même), au plus QR_MAX à la fois. Servi sous /agent/ : ouvert aux réseaux des
+# postes, et en HTTP quand il est actif (le téléphone ne connaît pas encore l'autorité de loco).
+QR_SETTING = "android_qr_links"
+QR_TTL, QR_REUSE, QR_MAX = 30 * 60, 10 * 60, 20
+QR_TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{24,64}")
+
+
+def _qr_links():
+    try:
+        links = json.loads(setting(QR_SETTING) or "[]")
+    except (TypeError, ValueError):
+        links = []
+    now = time.time()
+    return [link for link in links if isinstance(link, dict) and isinstance(link.get("t"), str) and link.get("exp", 0) > now]
+
+
+def android_qr_link(group_id):
+    """{url, expires} du lien à mettre dans le QR code, pour la clé du serveur (group_id None) ou celle d'un groupe."""
+    links, now = _qr_links(), time.time()
+    link = next((x for x in links if x.get("g") == group_id and x["exp"] - now > QR_REUSE), None)
+    if link is None:
+        link = {"t": secrets.token_urlsafe(24), "exp": now + QR_TTL, "g": group_id}
+        links = (links + [link])[-QR_MAX:]
+        set_setting(QR_SETTING, json.dumps(links))
+    base = config.HTTP_URL or config.HTTPS_URL
+    return {"url": f"{base}/agent/android/{link['t']}.apk", "expires": link["exp"], "http": bool(config.HTTP_URL)}
+
+
+@app.route("/agent/android/<token>.apk")
+def agent_android_qr(token):
+    """APK préconfiguré par le lien temporaire d'un QR code (voir android_qr_link) : sans compte, l'appareil s'inscrit
+    ensuite tout seul. 404 pour un lien inconnu ou expiré."""
+    if not features.enabled("android") or not QR_TOKEN_RE.fullmatch(token):
+        abort(404)
+    link = next((x for x in _qr_links() if hmac.compare_digest(x["t"].encode(), token.encode())), None)
+    if link is None:
+        abort(404)
+    if link.get("g") and db().execute("SELECT 1 FROM device_groups WHERE id=?", (link["g"],)).fetchone() is None:
+        abort(404)
+    audit("parc.android.qr", f"APK préconfiguré téléchargé par le QR code depuis {_client_ip()}", username="")
+    return _stamped_apk(link.get("g"))
 
 
 def enrollment_groups():
@@ -3376,4 +3449,18 @@ def fleet_rotate_key():
     set_setting("enroll_key", secrets.token_urlsafe(18))
     audit("parc.cle", "nouvelle clé d'inscription")
     flash(_("Nouvelle clé d'inscription : les postes déjà inscrits ne sont pas concernés."), "ok")
+    return redirect(url_for("fleet_settings"))
+
+
+@app.route("/fleet/key/choose", methods=["POST"])
+@login_required
+def fleet_set_key():
+    """Clé d'inscription choisie (12 à 64 lettres, chiffres, - ou _), plus simple à saisir sur un appareil Android."""
+    key = request.form.get("key", "").strip()
+    if not CUSTOM_KEY_RE.fullmatch(key) or GROUP_KEY_RE.fullmatch(key):
+        flash(_("Clé refusée : 12 à 64 caractères, lettres sans accent, chiffres, tiret ou tiret bas (et pas la forme g<numéro>-… des clés de groupe)."), "error")
+        return redirect(url_for("fleet_settings"))
+    set_setting("enroll_key", key)
+    audit("parc.cle", "clé d'inscription choisie")
+    flash(_("Clé d'inscription enregistrée : les commandes de la page Enrôlement la reprennent ; les postes déjà inscrits ne sont pas concernés."), "ok")
     return redirect(url_for("fleet_settings"))

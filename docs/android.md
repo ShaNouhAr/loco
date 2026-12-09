@@ -4,8 +4,8 @@
 
 Manage your own Android devices (phone, tablet) from loco: see and drive the screen,
 browse the files, open a terminal, and let an AI assistant do the same through
-MCP. Enrollment works **without a QR code**: you install an app, enter the server's address
-and a key. It is an **experimental** feature, off by default.
+MCP. Enrollment needs nothing to type: scan the **QR code** of the Enrollment page with the phone's camera,
+install the app it downloads, open it. It is an **experimental** feature, off by default.
 
 ![An Android phone's page in My fleet](media/en/android.webp)
 
@@ -43,6 +43,13 @@ with the people who set up the devices. If the fingerprint received does not mat
 (wrong address, interception…), automatic enrollment is **refused** and the app falls back to
 manual entry.
 
+**QR code**: next to the download button, the Android tab of the Enrollment page shows a QR code. Scanned
+with the phone's camera, it opens the download of this preconfigured APK (with the group chosen on the page), with
+no loco account on the phone: the link is temporary (30 minutes) and served on the devices' networks — over plain
+HTTP when it is on, so the phone does not have to know loco's authority yet. The link carries the enrollment key,
+like the APK: do not share it. Installed over the generic app (same signature), the preconfigured one replaces it and
+enrolls when opened.
+
 ## Connecting the device by hand
 
 For the generic APK, folded under *Generic APK and manual entry*, open the app and enter
@@ -52,6 +59,10 @@ page and only confirm if it matches. Once confirmed, the device joins *My fleet*
 keeps in touch on its own.
 
 If the server's certificate is publicly trusted, the app connects with no fingerprint to confirm.
+
+**Choosing the enrollment key**: to type it more easily on a phone, *My fleet › Settings › Enrollment key*
+accepts a key you choose (12 to 64 unaccented letters, digits, hyphen or underscore) next to *Draw a new key*. It is
+enough to enroll a device into your fleet: after 20 refused keys in a quarter of an hour, an address has to wait.
 
 ## What you can do
 

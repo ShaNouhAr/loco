@@ -197,9 +197,14 @@ default_networks() { local_network || printf '%s\n' "$PRIVATE_IPV4"; }
 network_input() {
     initial=$2
     while :; do
-        initial=$(ask --title "$1" --inputbox "$(t "Saisissez des adresses IP ou des réseaux CIDR, séparés par des espaces, virgules ou points-virgules.\nExemple : 192.168.1.0/24, 10.10.20.45" "Enter IP addresses or CIDR networks, separated by spaces, commas or semicolons.\nExample: 192.168.1.0/24, 10.10.20.45" "Introduzca direcciones IP o redes CIDR, separadas por espacios, comas o puntos y coma.\nEjemplo: 192.168.1.0/24, 10.10.20.45")${3:+\n\n$3}" 13 76 "$initial") || return 1
+        initial=$(ask --title "$1" --inputbox "$(t "Saisissez des adresses IP ou des réseaux CIDR, séparés par des espaces, virgules ou points-virgules, ou any pour tous les réseaux.\nExemple : 192.168.1.0/24, 10.10.20.45" "Enter IP addresses or CIDR networks, separated by spaces, commas or semicolons, or any for all networks.\nExample: 192.168.1.0/24, 10.10.20.45" "Introduzca direcciones IP o redes CIDR, separadas por espacios, comas o puntos y coma, o any para todas las redes.\nEjemplo: 192.168.1.0/24, 10.10.20.45")${3:+\n\n$3}" 14 76 "$initial") || return 1
         if [ -n "$3" ] && [ -z "$(printf '%s' "$initial" | tr -d '[:space:]')" ]; then return 0; fi
-        normalized=$(appliance_networks "$(printf '%s' "$initial" | tr ',;' '  ')") && { printf '%s\n' "$normalized"; return 0; }
+        if bad=$(appliance_network_host_bits "$initial"); then
+            typed=${bad%%|*}; rest=${bad#*|}; whole=${rest%%|*}; narrow=${rest#*|}
+            msg "$(t Accès Access Acceso)" "$(t "$typed n'est pas l'adresse d'un réseau. Écrivez $whole pour tout le réseau, ou $narrow." "$typed is not the address of a network. Write $whole for the whole network, or $narrow." "$typed no es la dirección de una red. Escriba $whole para toda la red, o $narrow.")"
+            continue
+        fi
+        normalized=$(appliance_networks "$initial") && { printf '%s\n' "$normalized"; return 0; }
         msg "$(t Accès Access Acceso)" "$(t 'Adresse ou réseau invalide. Pour un sous-réseau, indiquez son préfixe (ex. /24).' 'Invalid address or network. For a subnet, include its prefix (e.g. /24).' 'Dirección o red no válida. Para una subred, indique su prefijo (p. ej., /24).')"
     done
 }
@@ -211,12 +216,14 @@ choose_networks() {
     if [ -n "$subnet" ]; then
         set -- local "$(t "Réseau du serveur ($subnet)" "Server subnet ($subnet)" "Subred del servidor ($subnet)")"
     fi
-    access=$(ask --title "$title" --no-tags --menu "$(t "Quels réseaux peuvent accéder à loco ?\nChoisissez Réseaux privés si votre navigateur est sur un autre réseau privé. Les règles peuvent être ajustées dans Administration > Configuration." "Which networks can access loco?\nChoose Private networks if your browser is on another private network. You can adjust the rules in Administration > Configuration." "¿Qué redes pueden acceder a loco?\nElija Redes privadas si su navegador está en otra red privada. Puede ajustar las reglas en Administración > Configuración.")" 16 76 3 \
+    access=$(ask --title "$title" --no-tags --menu "$(t "Quels réseaux peuvent accéder à loco ?\nChoisissez Réseaux privés si votre navigateur est sur un autre réseau privé. Les règles peuvent être ajustées dans Administration > Configuration." "Which networks can access loco?\nChoose Private networks if your browser is on another private network. You can adjust the rules in Administration > Configuration." "¿Qué redes pueden acceder a loco?\nElija Redes privadas si su navegador está en otra red privada. Puede ajustar las reglas en Administración > Configuración.")" 17 76 4 \
         "$@" private "$(t 'Réseaux privés IPv4 (10.x, 172.16–31.x, 192.168.x)' 'Private IPv4 networks (10.x, 172.16–31.x, 192.168.x)' 'Redes privadas IPv4 (10.x, 172.16–31.x, 192.168.x)')" \
+        any "$(t 'Tous les réseaux (any) : aucune restriction' 'All networks (any): no restriction' 'Todas las redes (any): sin restricción')" \
         custom "$(t 'Personnaliser les réseaux' 'Customize networks' 'Personalizar redes')") || return 1
     case "$access" in
         local) ALLOW=$subnet ADMIN_ALLOW="" ;;
         private) ALLOW=$PRIVATE_IPV4 ADMIN_ALLOW="" ;;
+        any) ALLOW="0.0.0.0/0 ::/0" ADMIN_ALLOW="" ;;
         custom)
             clients=$(network_input "$(t 'Postes clients' 'Client machines' 'Equipos cliente')" "${ALLOW:-$subnet}" "") || return 1
             admin=$(network_input "$(t 'Interface web' 'Web interface' 'Interfaz web')" "$ADMIN_ALLOW" \
@@ -356,6 +363,8 @@ EOF
 }
 
 summary() {
+    clients=$(appliance_networks_label "$ALLOW" "$(t 'tous les réseaux (any)' 'all networks (any)' 'todas las redes (any)')")
+    admins=$(appliance_networks_label "${ADMIN_ALLOW:-$ALLOW}" "$(t 'tous les réseaux (any)' 'all networks (any)' 'todas las redes (any)')")
     if [ "$NETWORK" = static ]; then net="$ADDRESS, $(t passerelle gateway) ${GATEWAY:-$(t aucune none)}, DNS $DNS"; else net="DHCP"; fi
     gib=$(disk_size "$DISK")
     feats=${FEATURES:-$(t aucune none)}
@@ -364,22 +373,22 @@ summary() {
 Nom         $HOSTNAME
 Réseau      $INTERFACE : $net
 Fuseau      $TIMEZONE, clavier $KEYMAP
-Postes      $ALLOW
-Interface   ${ADMIN_ALLOW:-$ALLOW}
+Postes      $clients
+Interface   $admins
 Fonctions   $feats
 SSH root    $ssh" "Disk        /dev/$DISK ($gib GiB, ERASED)
 Name        $HOSTNAME
 Network     $INTERFACE: $net
 Time zone   $TIMEZONE, keyboard $KEYMAP
-Machines    $ALLOW
-Interface   ${ADMIN_ALLOW:-$ALLOW}
+Machines    $clients
+Interface   $admins
 Features    $feats
 SSH root    $ssh" "Disco       /dev/$DISK ($gib GiB, BORRADO)
 Nombre      $HOSTNAME
 Red         $INTERFACE: $net
 Zona horar. $TIMEZONE, teclado $KEYMAP
-Equipos     $ALLOW
-Interfaz    ${ADMIN_ALLOW:-$ALLOW}
+Equipos     $clients
+Interfaz    $admins
 Funciones   $feats
 SSH root    $ssh")"
 }

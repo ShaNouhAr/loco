@@ -2996,3 +2996,14 @@ label.f > span.share-size-in { display: flex; align-items: center; gap: 12px; }
   .ip-note-form { grid-template-columns: minmax(0, 1fr); flex-basis: 100%; }
   .ts-fields { grid-template-columns: minmax(0, 1fr); }
 }
+/* Configuration › Qui peut joindre loco : « Tous les réseaux » ou réseaux choisis, puis le champ ou l'avertissement. */
+.net-allow { display: grid; gap: 8px; }
+.net-allow > .seg { justify-self: start; }
+.net-allow > label.f { margin: 0; }
+.net-allow > p.hint { margin: 0; }
+/* Enrôlement Android : QR code du téléchargement de l'APK préconfiguré, et son explication à côté. */
+.enroll-qr { display: flex; gap: 18px; align-items: flex-start; margin-top: 14px; padding: 14px; border: 1px solid var(--line); border-radius: var(--r); }
+.enroll-qr .stack-sm { min-width: 0; }
+@media (max-width: 560px) { .enroll-qr { flex-direction: column; } }
+.set-key-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+.set-key-form input { width: 280px; max-width: 100%; }

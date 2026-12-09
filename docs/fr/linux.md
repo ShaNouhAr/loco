@@ -46,6 +46,11 @@ et met à jour le logiciel. La sortie détaillée d'apt est dans `/var/log/loco-
   dépôts locaux, scripts). Par défaut : réseaux privés (RFC 1918, ULA IPv6).
 - `--admin-allow` : réseaux qui ouvrent l'interface et `/metrics`. Par défaut : comme `--allow`.
   Recommandé : le seul réseau d'administration.
+- `any` (dans l'une ou l'autre option, l'installateur de l'ISO ou *Administration › Configuration*, *Tous les
+  réseaux*) : aucune restriction d'adresse, comme l'option « any » d'un pare-feu. Jamais avec loco joignable depuis
+  Internet.
+- Un réseau s'écrit avec son adresse : `10.90.90.0/16` est refusé avec les deux corrections (`10.90.0.0/16` pour tout
+  le réseau, `10.90.90.0/24` pour 10.90.90.x seulement), au lieu d'être ramené en silence à 10.90.0.0/16.
 
 Le filtrage est appliqué par nginx (tous les ports web) et par apt-cacher-ng lui-même (tcpwrappers). Le serveur lui-même (127.0.0.1) est toujours autorisé. Un pare-feu réseau en amont reste conseillé. Une adresse refusée reçoit une page qui la donne et dit où un administrateur ajoute son réseau (*Administration › Configuration*, « Qui peut joindre loco » sur l'appliance), au lieu d'un « 403 Forbidden » brut ; rien n'est dit des réseaux autorisés.
 

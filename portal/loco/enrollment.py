@@ -50,12 +50,17 @@ def enrollment():
     apk, apk_state = fleet.agent_apk() if key and features.enabled("android") else (None, "")
     if key and features.enabled("android") and not apk:
         fleet.prefetch_apk()            # récupérer l'APK de cette version en arrière-plan : il est là au rechargement
+    android_qr = None
+    if key and features.enabled("android"):
+        from . import totp
+        android_qr = fleet.android_qr_link(group["id"] if group else None)
+        android_qr["svg"] = totp.qr_svg(android_qr["url"], scale=4)
     return render_template("enrollment.html", key=key, commands=fleet._commands(key) if key else {},
                            pve_link=_proxmox_link(), ha_link=_homeassistant_link(),
                            device_groups=device_groups, group=group, whole_fleet=scope.whole(), no_group=no_group,
                            ca_sha256=fleet._ca_fingerprint() if key else "", version=config.VERSION,
                            msi_sha256=msi_state if msi else "", msi_ready=bool(msi),
-                           apk_sha256=apk_state if apk else "", apk_ready=bool(apk),
+                           apk_sha256=apk_state if apk else "", apk_ready=bool(apk), android_qr=android_qr,
                            proxy_host=config.HOST, proxy_port=config.WU_PROXY_PORT, proxy_available=config.WU_PROXY,
                            packages={kind: {"name": name(config.VERSION), "full": name(config.VERSION, True),
                                             "repos": fleet.repos_available(kind)}

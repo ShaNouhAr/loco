@@ -223,7 +223,7 @@ ENDPOINTS = {
     "fleet_ip": "fleet.view", "fleet_ip_scan": "fleet.addresses", "fleet_ip_note": "fleet.addresses",
     "tailscale": "tailscale.view", "tailscale_refresh": "tailscale.view", "tailscale_settings": "tailscale.manage",
     "tailscale_unlink": "tailscale.manage",
-    "fleet_rotate_key": "fleet.settings", "fleet_group_rotate_key": "fleet.settings", "fleet_threshold": "fleet.settings",
+    "fleet_rotate_key": "fleet.settings", "fleet_set_key": "fleet.settings", "fleet_group_rotate_key": "fleet.settings", "fleet_threshold": "fleet.settings",
     "fleet_server_address": "fleet.settings", "fleet_settings": "fleet.settings",
     "remote_open": ("remote.terminal", "remote.desktop", "remote.files", "remote.adb", "remote.events"),
     "remote_session": ("remote.terminal", "remote.desktop", "remote.files", "remote.adb", "homeassistant.shell", "proxmox.shell", "network.shell"),

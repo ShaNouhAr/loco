@@ -30,6 +30,33 @@ class TestNetworkAnswers(unittest.TestCase):
         self.assertTrue(self.accepts('appliance_networks', '10.0.0.0/8 fd00::/8'))
 
 
+class TestAllNetworks(unittest.TestCase):
+    def run_lib(self, *args):
+        return subprocess.run(['sh', '-c', '. "$1"; shift; "$@"', 'iso-test', str(LIB), *args], capture_output=True, text=True)
+
+    def test_any_means_all_networks(self):
+        self.assertEqual(self.run_lib('appliance_networks', 'any').stdout.strip(), '0.0.0.0/0 ::/0')
+        self.assertEqual(self.run_lib('appliance_networks', '10.0.0.0/8, 192.168.1.5').stdout.strip(), '10.0.0.0/8 192.168.1.5/32')
+        self.assertEqual(self.run_lib('appliance_networks_label', '0.0.0.0/0 ::/0', 'tous').stdout.strip(), 'tous')
+
+    def test_a_network_with_another_address_is_spotted(self):
+        out = self.run_lib('appliance_network_host_bits', '192.168.1.0/24 10.90.90.0/16')
+        self.assertEqual((out.returncode, out.stdout.strip()), (0, '10.90.90.0/16|10.90.0.0/16|10.90.90.0/24'))
+        self.assertNotEqual(self.run_lib('appliance_network_host_bits', '10.0.0.0/8 192.168.1.5').returncode, 0)
+
+    def test_the_installer_offers_all_networks(self):
+        text = (ROOT / 'linux/iso/loco-installer').read_text(encoding='utf-8')
+        self.assertIn('any) ALLOW="0.0.0.0/0 ::/0"', text)
+        self.assertIn("Tous les réseaux (any)", text)
+
+    def test_install_sh_expands_any(self):
+        text = (ROOT / 'linux/install.sh').read_text(encoding='utf-8')
+        func = re.search(r"^expand_any\(\) \{.*?^\}", text, re.S | re.M).group(0)
+        out = subprocess.run(['bash', '-c', func + '\nset -u; expand_any "$1"; expand_any "$2"', 'x', 'Any', '10.0.0.0/8;fd00::/8'],
+                             capture_output=True, text=True).stdout.split("\n")
+        self.assertEqual(out[:2], ['0.0.0.0/0 ::/0', '10.0.0.0/8 fd00::/8'])
+
+
 class TestSSHAnswers(unittest.TestCase):
     def resolve(self, mode, key=''):
         return subprocess.run(['sh', '-c', '. "$1"; appliance_ssh_mode "$2" "$3"',
