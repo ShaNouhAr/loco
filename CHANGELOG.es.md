@@ -2,6 +2,12 @@
 
 # Registro de cambios
 
+## 2.222.1 — 2026-12-09
+
+- **Botón Atrás o Adelante: la página se pone al día enseguida.** Una página que el navegador volvía a mostrar desde su memoria (botones Atrás y Adelante, incluidos los del ratón) mostraba el estado del momento en que se dejó — un reinicio terminado seguía pareciendo «en curso» — hasta su siguiente consulta, un minuto como máximo. Ahora vuelve a pedir sus partes actualizables en cuanto reaparece y reabre su canal con el servidor.
+- **Anillo del parque (Vista general)**: los estados se separan con huecos reales (el fondo, ya no un anillo gris debajo), y el primer arco ya no deja un destello justo antes de las doce.
+- **Canal de las páginas**: una página que el servidor no consigue volver a leer cierra su canal en lugar de dejarlo mudo; la página consulta entonces su estado sola.
+
 ## 2.222.0 — 2026-12-09
 
 - **Páginas que siguen sin sacudidas.** Mi parque, la ficha de un equipo y las demás páginas en directo ya no rehacen toda la página en cada cambio: el servidor solo envía las partes que cambiaron, fusionadas en el sitio elemento a elemento — sin parpadeo, sin perder el desplazamiento, sin menú que se cierra, sin rueda que vuelve a empezar. En un equipo de prueba con 1800 paquetes, una actualización pasa de una página de 1 MB aproximadamente, analizada entera, a 16 KB.

@@ -2,6 +2,12 @@
 
 # Journal des versions
 
+## 2.222.1 — 2026-12-09
+
+- **Bouton Précédent ou Suivant : la page se remet à jour aussitôt.** Une page réaffichée par le navigateur depuis sa mémoire (boutons Précédent et Suivant, ceux de la souris compris) montrait l'état du moment où on l'avait quittée — un redémarrage terminé y paraissait encore « en cours » — jusqu'à son relevé suivant, une minute au plus. Elle redemande désormais ses parties actualisables dès qu'elle réapparaît, et rouvre son canal avec le serveur.
+- **Anneau du parc (Vue d'ensemble)** : les états sont séparés par de vrais vides (le fond, plus un anneau gris dessous), et le premier arc ne laisse plus d'éclat juste avant midi.
+- **Canal des pages** : une page que le serveur ne parvient pas à relire ferme son canal au lieu de le laisser muet ; elle relève alors seule son état.
+
 ## 2.222.0 — 2026-12-09
 
 - **Des pages qui suivent sans à-coups.** Mon parc, la fiche d'un poste et les autres pages en direct ne refont plus toute la page à chaque changement : le serveur n'envoie que les parties qui ont changé, fusionnées en place élément par élément — ni clignotement, ni défilement perdu, ni menu refermé, ni roue qui repart de zéro. Sur un poste de test à 1 800 paquets, une actualisation passe d'une page d'environ 1 Mo, entièrement analysée, à 16 Ko.

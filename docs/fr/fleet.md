@@ -92,7 +92,7 @@ distribués ; supprimer le groupe aussi.
   parc sans se recharger. Le serveur prévient une page ouverte dès que ce qu'elle montre change (canal WebSocket du
   relais, `/live/ws`, servi par nginx avec les règles d'accès du portail), puis n'envoie que les parties de la page qui
   ont changé, fusionnées en place : pas de clignotement, le défilement, les menus ouverts, les journaux dépliés et
-  l'onglet choisi restent. Sans ce canal (onglet caché, relais coupé), la page relève seule son état comme avant. La
+  l'onglet choisi restent. Sans ce canal (onglet caché, relais coupé), la page relève seule son état comme avant. Une page réaffichée par les boutons Précédent ou Suivant se remet à jour aussitôt. La
   partie où vous agissez (saisie, cases cochées, texte sélectionné, menu ouvert) attend que vous ayez fini, et
   seulement elle : une pastille *Actualisation en pause* le signale, avec *Mettre à jour* pour ne pas attendre.
   « Vu il y a 3 min » avance seul dans le navigateur, et le dernier contact de chaque poste arrive avec chaque relevé.

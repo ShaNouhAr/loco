@@ -2,6 +2,12 @@
 
 # Changelog
 
+## 2.222.1 — 2026-12-09
+
+- **Back or Forward button: the page catches up at once.** A page shown again by the browser from its memory (Back and Forward buttons, the mouse's included) showed the state from when it was left — a finished restart still looked "in progress" — until its next reading, up to a minute later. It now asks again for its refreshable parts as soon as it reappears, and reopens its channel with the server.
+- **Fleet ring (Overview)**: states are separated by real gaps (the background, no longer a grey ring underneath), and the first arc no longer leaves a sliver just before twelve o'clock.
+- **Page channel**: a page the server cannot read again closes its channel instead of leaving it silent; the page then checks its state on its own.
+
 ## 2.222.0 — 2026-12-09
 
 - **Pages that follow without jolts.** My fleet, a device's page and the other live pages no longer rebuild the whole page at each change: the server sends only the parts that changed, merged in place element by element — no blinking, no lost scroll position, no menu closing, no spinner starting over. On a test device with 1,800 packages, a refresh goes from a page of about 1 MB, parsed in full, to 16 KB.

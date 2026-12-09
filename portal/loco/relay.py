@@ -352,6 +352,8 @@ class Relay:
                 await link.peer.send(json.dumps(dict(payload, now=round(time.time(), 3))))
         except (Closed, ConnectionError, OSError, asyncio.TimeoutError):
             link.peer.closed = True
+        except Exception:                                       # relecture impossible : la page sonde seule, sans boucle
+            await link.peer.close(1011)
         finally:
             link.checking = False
 

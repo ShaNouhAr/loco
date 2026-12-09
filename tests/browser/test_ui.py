@@ -757,6 +757,32 @@ class TestFluidPages(BrowserTest):
         expect(self.page.locator("[data-refresh=run] .st.ok").first).to_be_visible(timeout=LONG)
         self.assertTrue(self.page.evaluate("window.notReloaded || null"), "le déroulé devait suivre sans recharger la page")
 
+    def test_a_page_shown_again_by_the_back_button_catches_up_at_once(self):
+        _agent, dev_id = self.linux("192.168.47.26")
+        with transaction() as conn:
+            conn.execute("UPDATE devices SET reboot_pending=? WHERE id=?", (stamp() + "|1700000000", dev_id))
+        self.page.goto(f"/fleet/{dev_id}")
+        expect(self.page.locator(".metrics")).to_contain_text("en cours")
+        self.page.wait_for_timeout(1500)                                                  # canal ouvert : relevé espacé
+        self.page.evaluate("window.notReloaded = true")
+        # Ce que fait le navigateur avec le bouton Précédent : la page part (canal fermé)… le poste redémarre entre-temps…
+        self.page.evaluate("window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))")
+        with transaction() as conn:
+            conn.execute("UPDATE devices SET reboot_pending='' WHERE id=?", (dev_id,))
+        # … puis elle est rendue telle qu'elle était, gardée en mémoire : elle se met à jour aussitôt.
+        self.page.evaluate("window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))")
+        expect(self.page.locator(".metrics")).not_to_contain_text("en cours", timeout=5000)
+        self.assertTrue(self.page.evaluate("window.notReloaded || null"))
+
+    def test_the_fleet_ring_has_clean_separations(self):
+        add_devices(9, prefix="ok")
+        add_devices(2, prefix="retard", updates=3)
+        self.page.goto("/")
+        ring = self.page.locator(".status-ring")
+        expect(ring.locator(".ring-arc")).to_have_count(2)
+        expect(ring.locator(".ring-track")).to_have_count(0)                               # séparations : le fond
+        self.assertEqual(ring.locator(".ring-arc").first.get_attribute("stroke-dasharray").split()[1], "100")
+
     def test_hovering_a_link_prefetches_its_page(self):
         add_devices(1, prefix="pc")
         self.page.goto("/fleet")

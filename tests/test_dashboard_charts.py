@@ -81,6 +81,24 @@ class TestDashboardCharts(FleetTest):
         self.assertIn('class="usage-list"', page)
         self.assertNotIn("<script", page.split("Windows Update, 14 derniers jours")[1].split("Services")[0])
 
+    def test_the_fleet_ring_has_clean_separations(self):
+        """Anneau du parc : chaque tiret est suivi d'un vide plus long que le cercle (jamais répété : un éclat du premier
+        arc réapparaissait juste avant midi), et rien sous les arcs (les séparations montrent le fond)."""
+        from flask import render_template_string
+        fleet = {"total": 13, "ring": [{"key": "green", "count": 9, "label": "à jour"}, {"key": "orange", "count": 2, "label": "x"},
+                                       {"key": "red", "count": 0, "label": "y"}, {"key": "grey", "count": 2, "label": "z"}]}
+        macro = '{% from "_charts.html" import status_ring %}{{ status_ring(fleet) }}'
+        from loco import app
+        with app.test_request_context("/"):
+            svg = render_template_string(macro, fleet=fleet)
+            single = render_template_string(macro, fleet={"total": 3, "ring": [{"key": "green", "count": 3, "label": "à jour"}]})
+            empty = render_template_string(macro, fleet={"total": 0, "ring": [{"key": "green", "count": 0, "label": "à jour"}]})
+        self.assertEqual(re.findall(r'stroke-dasharray="([^"]+)"', svg), ["67.43 100", "13.58 100", "13.58 100"])
+        self.assertEqual(re.findall(r'stroke-dashoffset="([^"]+)"', svg), ["0.00", "-69.23", "-84.62"])
+        self.assertNotIn("ring-track", svg)
+        self.assertEqual(re.findall(r'stroke-dasharray="([^"]+)"', single), ["100.00 0"])     # cercle plein
+        self.assertIn("ring-track", empty)                                                    # aucun poste : l'anneau vide
+
     def test_latest_additions_lead_to_their_page(self):
         deb = {"file": "acme.deb", "package": "acme-agent", "version": "1.2", "description": "", "arch": "amd64", "size": 1,
                "mtime": 1793600000, "repository": "debian/trixie", "url": "/x"}

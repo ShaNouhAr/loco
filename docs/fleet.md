@@ -92,7 +92,7 @@ handed out; deleting the group does too.
   open page as soon as what it shows changes (WebSocket channel of the relay, `/live/ws`, through nginx with the
   portal's access rules), then sends only the parts of the page that changed, merged in place: no blinking, the scroll
   position, open menus, expanded logs and the chosen tab stay. Without that channel (hidden tab, relay off), the page
-  reads its state on its own as before. The part where you are acting (typing, ticked boxes, selected text, open menu)
+  reads its state on its own as before. A page shown again by the Back or Forward button catches up at once. The part where you are acting (typing, ticked boxes, selected text, open menu)
   waits until you are done, and only that part: an *Updates paused* pill says so, with *Update* not to wait. "Seen
   3 min ago" moves on its own in the browser, and each device's last check-in comes with every reading. A transient
   error (loco restarting) is retried a moment later, never by reloading onto an error page.

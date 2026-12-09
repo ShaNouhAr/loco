@@ -1697,6 +1697,7 @@
     var plan = function () { setTimeout(function () { tick(); plan(); }, typeof every === "function" ? every() : every); };
     plan();
     document.addEventListener("visibilitychange", function () { if (!document.hidden) tick(); });   // retour sur l'onglet
+    window.addEventListener("pageshow", function (e) { if (e.persisted) tick(); });              // bouton Précédent / Suivant
     return tick;
   }
 
@@ -2408,6 +2409,7 @@
   if ($("[data-ago]")) tickAgo(document);
   setInterval(function () { if (!document.hidden && $("[data-ago]")) tickAgo(document); }, 20000);
   document.addEventListener("visibilitychange", function () { if (!document.hidden) tickAgo(document); });
+  window.addEventListener("pageshow", function (e) { if (e.persisted) tickAgo(document); });
   afterRefresh.push(tickAgo);
 
   /* ---------------------------------------------------------------- fusion fine du DOM */
@@ -2709,11 +2711,18 @@
         wait = Math.min(wait * 2, opened ? 60000 : 600000);
       };
     };
-    document.addEventListener("visibilitychange", function () {
-      if (!document.hidden) { connect(); return; }
-      if (socket) { socket.dropped = true; socket.close(); socket = null; pushed = false; }
-    });
+    var drop = function () { if (socket) { socket.dropped = true; socket.close(); socket = null; pushed = false; } };
+    document.addEventListener("visibilitychange", function () { if (document.hidden) drop(); else connect(); });
+    window.addEventListener("pagehide", drop);
     connect();
+    // Page rendue par le bouton Précédent ou Suivant (gardée en mémoire par le navigateur) : son contenu date de son
+    // départ, et un redémarrage ou une mise à jour finis entre-temps y paraîtraient encore en cours. Elle se met à jour
+    // tout de suite, zones redemandées et canal rouvert, sans attendre son prochain relevé.
+    window.addEventListener("pageshow", function (e) {
+      if (!e.persisted) return;
+      if (zonesNow().length) request(null);
+      connect();
+    });
 
     // Onglets lourds (paquets, logiciels) : envoyés par le serveur à leur ouverture seulement, et relus à leur retour s'ils
     // ont changé entre-temps.

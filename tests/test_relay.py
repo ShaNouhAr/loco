@@ -536,6 +536,12 @@ class TestPageChannel(RelayTest):
             with self.assertRaises(ConnectionError):
                 self.hear(raw, rest, timeout=5)
 
+    def test_a_page_that_cannot_be_read_closes_its_channel_instead_of_looping(self):
+        with mock.patch.object(relay.Relay, "_page_signature", side_effect=RuntimeError("panne")):
+            raw, _status, rest = self.page("/fleet")
+            with self.assertRaises(ConnectionError):
+                self.hear(raw, rest, timeout=relay.PAGE_MIN + 5)
+
     def test_the_device_page_knows_whether_the_agent_holds_its_channel(self):
         with mock.patch.object(relay, "_relay", self.relay):
             self.assertFalse(relay.connected(self.dev_id))

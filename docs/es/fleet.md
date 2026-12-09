@@ -93,7 +93,7 @@ distribuidos; eliminar el grupo también.
   WebSocket del relé, `/live/ws`, servido por nginx con las reglas de acceso del portal) y solo envía las partes de la
   página que cambiaron, fusionadas en el sitio: sin parpadeo, el desplazamiento, los menús abiertos, los registros
   desplegados y la pestaña elegida se mantienen. Sin ese canal (pestaña oculta, relé apagado), la página consulta su
-  estado sola, como antes. La parte en la que usted actúa (escritura, casillas marcadas, texto seleccionado, menú
+  estado sola, como antes. Una página que vuelven a mostrar los botones Atrás o Adelante se pone al día enseguida. La parte en la que usted actúa (escritura, casillas marcadas, texto seleccionado, menú
   abierto) espera a que termine, y solo ella: una píldora *Actualización en pausa* lo indica, con *Actualizar* para no
   esperar. «Visto hace 3 min» avanza solo en el navegador, y el último contacto de cada equipo llega con cada consulta.
   Un error pasajero (loco reiniciándose) se reintenta un poco más tarde, nunca recargando sobre una página de error.
