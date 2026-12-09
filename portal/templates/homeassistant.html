@@ -38,11 +38,11 @@
     {{ cmd('hass-hostkey', 'for f in /etc/ssh/ssh_host_*_key.pub /data/ssh_host_*_key.pub; do [ -f "$f" ] && ssh-keygen -lf "$f"; done') }}
   </div>
   <div class="panel-f row-between">
-    <form method="post" action="{{ url_for('homeassistant_confirm') }}">
+    <form method="post" data-ajax action="{{ url_for('homeassistant_confirm') }}">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="cancel" value="1">
       <button class="linkbtn">{{ _("Annuler") }}</button>
     </form>
-    <form method="post" action="{{ url_for('homeassistant_confirm') }}">
+    <form method="post" data-ajax action="{{ url_for('homeassistant_confirm') }}">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="nonce" value="{{ pending.nonce }}">
       <button class="btn primary"><span class="spin"></span>{{ _("L'empreinte est la bonne : confirmer") }}</button>
     </form>
@@ -52,6 +52,7 @@
 
 {% if views %}
 <div class="stack" data-poll="{{ url_for('homeassistant') }}" data-poll-kind="reload" data-poll-every="5000" data-signature="{{ signature }}">
+<div class="stack" data-refresh="instances">
   {% for v in views %}
   {% set h = v.row %}
   {% set info = v.info %}
@@ -71,6 +72,7 @@
     </span>
   </a>
   {% endfor %}
+</div>
 </div>
 {% elif not pending %}
 <div class="panel"><div class="empty empty-rich">

@@ -2,6 +2,17 @@
 
 # Changelog
 
+## 2.222.0 — 2026-12-09
+
+- **Pages that follow without jolts.** My fleet, a device's page and the other live pages no longer rebuild the whole page at each change: the server sends only the parts that changed, merged in place element by element — no blinking, no lost scroll position, no menu closing, no spinner starting over. On a test device with 1,800 packages, a refresh goes from a page of about 1 MB, parsed in full, to 16 KB.
+- **The server tells, the page no longer waits.** An open page receives changes as soon as they happen (WebSocket channel of the relay, `/live/ws`) instead of checking every 10 to 15 seconds: a finished action or a device coming back shows within one or two seconds. Without that channel (relay off, hidden tab), the page checks on its own as before.
+- **Actions without reloading.** Cancelling an action, starting an update, renaming a device, changing a setting of the device, of a deployment, of the file shares, of Wazuh or of the backups: it is sent in the background, the page updates in place, the message shows as a notification and the page stays where it was (before: full reload and back to the top). Same for the devices ticked in My fleet.
+- **No more silent freezes.** The part of the page where you are acting (typing, ticked boxes, selected text, open menu) waits until you are done, and only that part: the rest keeps following. An *Updates paused* pill says so, with *Update* not to wait. The Monitoring tab, a selection of devices or the file manager no longer freeze the device's page.
+- **"Seen 3 min ago" moves on its own.** Relative times are computed in the browser and each device's last check-in comes with every reading: My fleet and the device's page are no longer rebuilt every minute for a check-in time.
+- **Six more pages refreshed in place**: script runs, deployments, network devices, the Home Assistant list, the Android catalog and repositories no longer reload in full; the file shares page, which followed nothing, now refreshes too.
+- **Smoother navigation.** Cross-fade from one page to the next (top bar standing still), page preloaded when hovering a link (never a download or an action), heavy tabs of a device's page (*Packages*, *Installed software*) sent when opened: the page of that test device opens with 80 KB instead of about 1 MB.
+- **Android: actions delivered at once.** The app comes back as soon as the server says an action is waiting (before: at its next check-in, about a minute later). The device's page says when: *delivered within a second* while the device holds its persistent channel, otherwise *at the next check-in, around 14:32*.
+
 ## 2.221.0 — 2026-12-09
 
 - **All networks (“any”).** In *Administration › Configuration › Who can reach loco*, the *Fleet devices* and *Computers that open this portal* fields each get a choice *All networks* / *Chosen networks*: *All networks* lifts the address restriction, like a firewall's “any” option (written `0.0.0.0/0 ::/0` for nginx, Squid, Samba and apt-cacher-ng). The ISO installer offers *All networks (any)* next to the server subnet and private networks, and `any` is accepted in custom lists, in `install.sh --allow / --admin-allow`, Docker (`LOCO_ALLOW`) and on a Windows server. The refusal page mentions it.

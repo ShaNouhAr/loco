@@ -1103,6 +1103,8 @@ class TestLinuxInventory(FleetTest):
         self.assertEqual(data["system"]["virtualization"], "kvm")
         self.assertNotIn("packages", json.loads(device(a.uid)["inventory"]))     # inventaire du parc : sans les paquets
         page = self.admin.c.get(f"/fleet/{device(a.uid)['id']}").get_data(as_text=True)
+        self.assertIn("Chargement des paquets…", page)                             # liste envoyée à l'ouverture de l'onglet
+        page = self.admin.c.get(f"/fleet/{device(a.uid)['id']}", headers={"X-Loco-Zones": "lazy-paquets"}).get_data(as_text=True)
         self.assertIn('data-tab="paquets"', page)
         self.assertIn('data-tab="flatpak"', page)
         self.assertIn("libc6", page)

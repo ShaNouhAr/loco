@@ -24,6 +24,7 @@ class RemoteClient(private val context: Context, private val store: Store, priva
         private set
     private var watching = false     // une session d'écran est ouverte : l'appareil l'affiche (notification)
     private var lastActivity = 0L
+    private var lastCheckin = 0L
     private var failures = 0
     private val stats = Rfb.Stats("échanges")
     // Canal persistant quand loco l'offre (RelaySocket), sinon allers-retours HTTPS comme avant. Canal absent ou rompu :
@@ -143,6 +144,12 @@ class RemoteClient(private val context: Context, private val store: Store, priva
         val body = payload.toString()
         val resp = JSONObject(send(body))
         if (sessions.isNotEmpty()) stats.add(body.length, System.currentTimeMillis() - started)
+        // Action en attente pour cet appareil (le serveur le dit, comme aux agents Linux et Windows) : contact principal
+        // tout de suite, au lieu d'attendre la minuterie (jusqu'à deux minutes).
+        if (resp.optBoolean("checkin") && started - lastCheckin > 4000) {
+            lastCheckin = started
+            LocoService.checkNow(context)
+        }
         val descriptors = resp.optJSONArray("sessions") ?: JSONArray()
         val seen = HashMap<String, JSONObject>()
         for (i in 0 until descriptors.length()) {

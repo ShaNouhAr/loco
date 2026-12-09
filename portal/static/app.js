@@ -195,18 +195,20 @@
       loginState(personal ? "personal" : same ? "same" : "apply");
     }
 
-    var saveTimer = null;
+    var saveTimer = null, saving = Promise.resolve();
     function sendNow() {
       saveTimer = null;
       var c = current(), fd = new FormData();
       fd.append("csrf", ap ? ap.dataset.csrf : "");
       fd.append("theme", c.theme); fd.append("accent", c.accent);
       fd.append("alpha", c.alpha); fd.append("bg", c.bg);
-      return fetch("/account/appearance", { method: "POST", body: fd, credentials: "same-origin" }).catch(function () {});
+      saving = fetch("/account/appearance", { method: "POST", body: fd, credentials: "same-origin" }).catch(function () {});
+      return saving;
     }
-    // Enregistrement en attente (dé-rebondi) envoyé tout de suite : avant un rechargement de la page.
+    // Enregistrement en attente (dé-rebondi) envoyé tout de suite, ou celui déjà parti attendu : avant un rechargement
+    // de la page, qui sinon pourrait arriver au serveur avant lui et montrer l'apparence d'avant.
     function flushSave() {
-      if (!saveTimer) return Promise.resolve();
+      if (!saveTimer) return saving;
       clearTimeout(saveTimer);
       return sendNow();
     }
@@ -435,6 +437,16 @@
   }
   window.lrToast = toast;
   $$("[data-flash]").forEach(function (el) { toast(el.dataset.flash, el.dataset.kind); });
+  // Messages d'une action envoyée en arrière-plan qui a mené à une autre page : montrés à l'arrivée sur celle-ci.
+  var CARRY_KEY = "loco-toasts";
+  try {
+    (JSON.parse(sessionStorage.getItem(CARRY_KEY) || "[]") || []).forEach(function (m) { toast(m[1], m[0]); });
+    sessionStorage.removeItem(CARRY_KEY);
+  } catch (e) { /* mémoire indisponible */ }
+  function carryToasts(messages) {
+    if (!messages || !messages.length) return;
+    try { sessionStorage.setItem(CARRY_KEY, JSON.stringify(messages)); } catch (e) { /* idem : messages perdus */ }
+  }
 
   /* ---------------------------------------------------------------- copie */
 
@@ -624,15 +636,20 @@
   // cochées ou champs modifiés (et pas encore envoyés), volet ouvert qu'on ne saurait pas rouvrir après coup.
   function userBusy(root) {
     root = root || document;
-    if ($("dialog[open]") || $(".nav-group[open]")) return true;
+    // Menu de navigation ouvert : il ne compte que pour un rechargement complet (une zone actualisée ne le referme pas).
+    if ($("dialog[open]") || (root === document && $(".nav-group[open]"))) return true;
     if ($("details.menu[open], details.row-menu[open]", root) || (root.matches && root.matches("details.menu[open]"))) return true;
+    // Saisie en cours : champ de texte, liste ou zone éditable qui a le focus (une case cochée ou un bouton, non).
     var active = document.activeElement;
-    if (active && root.contains(active) && (/^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName) || active.isContentEditable)) return true;
+    var typing = active && (/^(TEXTAREA|SELECT)$/.test(active.tagName) || active.isContentEditable ||
+      (active.tagName === "INPUT" && !/^(checkbox|radio|button|submit|reset|image|file|range|color|hidden)$/.test(active.type)));
+    if (typing && root.contains(active)) return true;
     var sel = window.getSelection && window.getSelection();
     if (sel && String(sel).trim() && sel.anchorNode && root.contains(sel.anchorNode)) return true;
     if ($$("details[open][data-user-toggled]", root).some(function (d) { return !detailsKey(d); })) return true;
     return $$("input, textarea, select", root).some(function (f) {
       if (f.type === "hidden" || f.disabled || !f.offsetParent || f.closest("dialog:not([open])")) return false;
+      if (f.matches("[data-select], [data-select-all]")) return false;     // postes cochés de Mon parc : la page les garde
       if (f.type === "checkbox" || f.type === "radio") return f.checked !== f.defaultChecked;
       if (f.tagName === "SELECT") return $$("option", f).some(function (o) { return o.selected !== o.defaultSelected; });
       return f.type !== "file" && f.value !== f.defaultValue;
@@ -657,15 +674,22 @@
   }
   restoreOpen(document);
   // Rechargement automatique, seulement si personne n'est en train d'agir sur la page. Faux s'il est remis à plus tard :
-  // l'appelant réessaie à son relevé suivant.
+  // l'appelant réessaie à son relevé suivant. Ce qui retient la page (hold : direct de la supervision, sélection,
+  // gestionnaire de fichiers…) ne retient que ce rechargement complet : l'actualisation en place de ses zones continue.
   function guardedReload() {
     if (document.body.dataset.noReload || userBusy(document)) return false;
+    hardReload();
+    return true;
+  }
+  // Rechargement voulu (la personne vient d'agir) : volets ouverts retrouvés, défilement rendu par le navigateur.
+  function hardReload() {
     rememberOpen();
     window.location.reload();
-    return true;
   }
   // Demande d'actualisation (une action vient de finir…) : en place quand la page le sait (voir plus bas), sinon rechargement.
   var requestRefresh = guardedReload;
+  // Actualisation en place, sans attendre, après une action de la personne (null : la page ne sait que se recharger).
+  var refreshInPlace = null;
 
   /* ------------------------------------------------ sélection de postes + mise à jour groupée (Mon parc) */
   var selBar = $("[data-select-bar]");
@@ -683,7 +707,7 @@
       try { sessionStorage.setItem(SEL_KEY, JSON.stringify(selKept)); } catch (e) { /* idem */ }
       var n = selKept.length, away = n - shown;
       selBar.hidden = n === 0;
-      hold("selection", n > 0);                    // ne pas rafraîchir pendant une sélection
+      hold("selection", n > 0);                    // pas de rechargement complet pendant une sélection (en place : cases gardées)
       var c = $("[data-select-count]"); if (c) c.textContent = n;
       var noun = $("[data-select-noun]"); if (noun) noun.textContent = n === 1 ? noun.dataset.one : noun.dataset.many;
       var far = $("[data-select-elsewhere]"); if (far) far.textContent = away ? t("dont %(n)s hors de cette page", { n: away }) : "";
@@ -707,9 +731,18 @@
         ids.forEach(function (id) { data.append("ids", id); });
         if (selSubmit.hasAttribute("data-reboot")) data.set("reboot", "1");      // « Mettre à jour puis redémarrer si nécessaire »
         selSubmit.disabled = true; selSubmit.classList.add("loading");
-        fetch(selSubmit.dataset.action, { method: "POST", body: data })
+        // En arrière-plan : la liste se met à jour en place (défilement gardé), les messages s'affichent en notifications.
+        fetch(selSubmit.dataset.action, { method: "POST", body: data, credentials: "same-origin", headers: { "X-Loco-Toasts": "1" } })
           .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
-          .then(function () { try { sessionStorage.removeItem(SEL_KEY); } catch (e) { /* idem */ } hold("selection", false); window.location.reload(); })
+          .then(function (d) {
+            selKept = [];
+            selBoxes().forEach(function (b) { b.checked = false; });
+            selSync();
+            selSubmit.disabled = false; selSubmit.classList.remove("loading");
+            if (!refreshInPlace) { carryToasts(d && d.messages); window.location.reload(); return; }
+            ((d && d.messages) || []).forEach(function (m) { toast(m[1], m[0]); });
+            refreshInPlace();
+          })
           .catch(function () { selSubmit.disabled = false; selSubmit.classList.remove("loading"); toast(t("Action impossible."), "error"); });
       });
     }); });
@@ -908,6 +941,40 @@
 
   /* ---------------------------------------------------------------- formulaires */
 
+  // L'adresse visée est-elle la page affichée (au # près) ?
+  function samePage(target) {
+    var u;
+    try { u = new URL(target, location.href); } catch (e) { return false; }
+    return u.origin === location.origin && u.pathname === location.pathname && u.search === location.search;
+  }
+  // Action réussie. Retour sur cette même page : elle se met à jour sans se recharger (défilement, onglet et volets
+  // gardés) et ses messages s'affichent en notifications — en place si l'action venait d'une partie actualisable de la
+  // page (zone [data-refresh]), sinon par un rechargement qui garde la position (l'action a pu changer ce qu'aucune zone
+  // ne couvre : réglages, listes fixes). Une autre page : on y va, ses messages s'affichent en arrivant.
+  function landed(target, messages, inZone) {
+    if (samePage(target)) {
+      var hash = new URL(target, location.href).hash;
+      if (hash && hash !== location.hash) history.replaceState(null, "", hash);
+      if (refreshInPlace && inZone) {
+        tabFromHash();
+        refreshInPlace();
+        (messages || []).forEach(function (m) { toast(m[1], m[0]); });
+        return;
+      }
+      carryToasts(messages);
+      hardReload();
+      return;
+    }
+    carryToasts(messages);
+    window.location.href = target;
+  }
+  // Messages d'une page HTML reçue au bout d'une redirection (route qui ne répond pas en JSON) : base.html les y a écrits.
+  function flashesIn(html) {
+    var out = [], re = /<span hidden data-flash="([^"]*)" data-kind="([^"]*)"><\/span>/g, m, box = document.createElement("textarea");
+    while ((m = re.exec(html))) { box.innerHTML = m[1]; out.push([m[2], box.value]); }
+    return out;
+  }
+
   function send(form, btn) {
     // Un envoi à la fois par formulaire : un second clic (ou Entrée) pendant l'envoi ne relance rien.
     if (form.dataset.sending) return;
@@ -916,10 +983,13 @@
     var hasFile = $$('input[type="file"]', form).some(function (i) { return i.files && i.files.length; });
     if (btn) btn.classList.add("loading");
     var xhr = new XMLHttpRequest();
-    // A field named "action" shadows the form's action property.
-    xhr.open("POST", form.getAttribute("action") || window.location.href);
+    // A field named "action" shadows the form's action property. Le bouton envoyé peut viser une autre adresse
+    // (formaction) et porter sa propre valeur (name/value), comme lors d'un envoi classique.
+    var action = new URL((btn && btn.getAttribute("formaction")) || form.getAttribute("action") || window.location.href, location.href).href;
+    xhr.open("POST", action);
     xhr.setRequestHeader("X-Requested-With", "fetch");
-    xhr.responseType = "json";
+    xhr.setRequestHeader("X-Loco-Toasts", "1");      // messages de l'action rendus dans la réponse (voir carry_messages)
+    xhr.responseType = "text";
     if (prog && hasFile) {
       prog.classList.add("on");
       xhr.upload.onprogress = function (ev) {
@@ -930,28 +1000,53 @@
         $("[data-size]", prog).textContent = bytes(ev.loaded) + " / " + bytes(ev.total);
       };
     }
-    var fail = function (msg) { delete form.dataset.sending; delete form.dataset.confirmed; if (btn) btn.classList.remove("loading"); toast(msg, "error"); };
+    var settle = function () { delete form.dataset.sending; delete form.dataset.confirmed; if (btn) btn.classList.remove("loading"); };
+    var fail = function (msg) { settle(); toast(msg, "error"); };
     xhr.onload = function () {
-      var r = xhr.response;
-      if (xhr.status < 400 && r && r.redirect) { window.location.href = r.redirect; return; }
-      fail(xhr.status === 400 ? t("Session expirée : rechargez la page.") : t("Erreur %(status)s.", { status: xhr.status }));
+      var text = xhr.responseText || "", r = null;
+      try { r = JSON.parse(text); } catch (e) { r = null; }
+      // Où l'action ramène : {redirect} (formulaires de loco), sinon la page atteinte en suivant une redirection.
+      var followed = xhr.responseURL && xhr.responseURL.split("#")[0] !== action.split("#")[0] ? xhr.responseURL : "";
+      var target = xhr.status < 400 && ((r && r.redirect) || followed);
+      if (!target) {
+        fail(xhr.status === 400 ? t("Session expirée : rechargez la page.") : t("Erreur %(status)s.", { status: xhr.status }));
+        return;
+      }
+      var messages = r ? r.messages || [] : flashesIn(text), inZone = !!form.closest("[data-refresh]");
+      settle();
+      if (samePage(target)) {
+        // Les champs d'une zone reviennent à l'état du serveur (comme après un rechargement) ; un mot de passe ne reste pas.
+        if (inZone || $('input[type="password"]', form)) form.reset();
+        // Fenêtre d'où part l'envoi (autour du formulaire, ou dans le formulaire autour du bouton) : refermée.
+        var dlg = (btn && btn.closest("dialog")) || form.closest("dialog");
+        if (dlg && dlg.open) dlg.close();
+      }
+      landed(target, messages, inZone);
     };
     xhr.onerror = function () { fail(t("Le serveur ne répond pas.")); };
-    xhr.send(new FormData(form));
+    var data;
+    try { data = btn && btn.form === form ? new FormData(form, btn) : new FormData(form); }
+    catch (e) { data = new FormData(form); if (btn && btn.name) data.append(btn.name, btn.value); }   // navigateur sans submitter
+    xhr.send(data);
   }
 
   document.addEventListener("submit", function (e) {
     var form = e.target;
     var btn = e.submitter || $("button:not([type=button])", form);
-    if (form.dataset.confirm && !form.dataset.confirmed) {
+    // Confirmation demandée par le formulaire, ou par le bouton qui l'envoie (action d'un menu de ligne).
+    var asker = btn && btn.dataset && btn.dataset.confirm ? btn : form.dataset.confirm ? form : null;
+    if (asker && !form.dataset.confirmed) {
       e.preventDefault();
-      confirmDialog(form.dataset.confirm, form.dataset.confirmText, form.dataset.confirmOk).then(function (ok) {
+      confirmDialog(asker.dataset.confirm, asker.dataset.confirmText, asker.dataset.confirmOk).then(function (ok) {
         if (!ok) return;
         form.dataset.confirmed = "1";
-        if (form.hasAttribute("data-ajax")) send(form, btn); else form.submit();
+        if (form.hasAttribute("data-ajax")) send(form, btn);
+        else if (btn && btn.form === form && form.requestSubmit) form.requestSubmit(btn);   // même bouton : formaction, valeur
+        else form.submit();
       });
       return;
     }
+    if (!form.hasAttribute("data-ajax")) delete form.dataset.confirmed;     // confirmation valable pour cet envoi seulement
     if (form.hasAttribute("data-ajax")) { e.preventDefault(); send(form, btn); }
     else if (form.hasAttribute("data-clean")) { e.preventDefault(); go(form); }
     else if (btn) btn.classList.add("loading");
@@ -1073,54 +1168,61 @@
 
   /* ---------------------------------------------------------------- filtre */
 
-  $$("[data-filter]").forEach(function (input) {
-    input.addEventListener("input", function () {
-      var q = input.value.trim().toLowerCase();
-      var shown = 0;
-      $$(input.dataset.filter).forEach(function (row) {
-        var hit = !q || (row.dataset.search || row.textContent).toLowerCase().indexOf(q) >= 0;
-        row.classList.toggle("hidden", !hit);
-        var note = row.nextElementSibling;
-        if (note && note.classList.contains("note-row")) note.classList.toggle("hidden", !hit);
-        if (hit) shown++;
-      });
-      if (input.dataset.empty) $(input.dataset.empty).classList.toggle("hidden", shown > 0);
+  // Écoute déléguée : le champ et ses lignes peuvent arriver après le chargement (onglet chargé à son ouverture) ou être
+  // remplacés par l'actualisation en place ; le filtre tapé est réappliqué aux lignes actualisées.
+  var filterRows = function (input) {
+    var q = input.value.trim().toLowerCase();
+    var shown = 0;
+    $$(input.dataset.filter).forEach(function (row) {
+      var hit = !q || (row.dataset.search || row.textContent).toLowerCase().indexOf(q) >= 0;
+      row.classList.toggle("hidden", !hit);
+      var note = row.nextElementSibling;
+      if (note && note.classList.contains("note-row")) note.classList.toggle("hidden", !hit);
+      if (hit) shown++;
     });
-    if (input.value) input.dispatchEvent(new Event("input"));     // filtre déjà rempli (lien depuis la vue d'ensemble)
-  });
+    var empty = input.dataset.empty && $(input.dataset.empty);
+    if (empty) empty.classList.toggle("hidden", shown > 0);
+  };
+  document.addEventListener("input", function (e) { if (e.target.matches && e.target.matches("[data-filter]")) filterRows(e.target); });
+  var refilter = function () { $$("[data-filter]").forEach(function (input) { if (input.value) filterRows(input); }); };
+  // Filtre déjà rempli (lien depuis la vue d'ensemble) : appliqué au chargement, comme une saisie.
+  $$("[data-filter]").forEach(function (input) { if (input.value) input.dispatchEvent(new Event("input", { bubbles: true })); });
 
   /* ------------------------------------------------- paquets : recherche + pastilles */
 
-  $$("[data-pkgs]").forEach(function (box) {
-    var rows = $$(box.dataset.pkgs + " tbody tr");
-    var search = $("input[type=search]", box);
-    var chips = $$("[data-chip]", box);
-    var empty = box.dataset.empty ? $(box.dataset.empty) : null;
-    var mode = "all";
-    var apply = function () {
-      var q = (search ? search.value : "").trim().toLowerCase();
-      var shown = 0;
-      rows.forEach(function (row) {
-        var okText = !q || (row.dataset.search || row.textContent).toLowerCase().indexOf(q) >= 0;
-        var okChip = mode === "all" || !!row.dataset[mode];   // pastille « x » : lignes data-x
-        var hit = okText && okChip;
-        row.classList.toggle("hidden", !hit);
-        if (hit) shown++;
-      });
-      if (empty) empty.classList.toggle("hidden", shown > 0);
-    };
-    if (search) search.addEventListener("input", apply);
-    chips.forEach(function (chip) {
-      chip.addEventListener("click", function () {
-        mode = chip.dataset.chip;
-        chips.forEach(function (c) {
-          c.classList.toggle("on", c === chip);
-          c.setAttribute("aria-pressed", String(c === chip));
-        });
-        apply();
-      });
+  var filterPkgs = function (box) {
+    var search = $("input[type=search]", box), chip = $("[data-chip].on", box), empty = box.dataset.empty ? $(box.dataset.empty) : null;
+    var q = (search ? search.value : "").trim().toLowerCase(), mode = chip ? chip.dataset.chip : "all", shown = 0;
+    $$(box.dataset.pkgs + " tbody tr").forEach(function (row) {
+      var okText = !q || (row.dataset.search || row.textContent).toLowerCase().indexOf(q) >= 0;
+      var okChip = mode === "all" || !!row.dataset[mode];   // pastille « x » : lignes data-x
+      var hit = okText && okChip;
+      row.classList.toggle("hidden", !hit);
+      if (hit) shown++;
     });
+    if (empty) empty.classList.toggle("hidden", shown > 0);
+  };
+  document.addEventListener("input", function (e) {
+    var box = e.target.matches && e.target.matches("input[type=search]") && e.target.closest("[data-pkgs]");
+    if (box) filterPkgs(box);
   });
+  document.addEventListener("click", function (e) {
+    var chip = e.target.closest && e.target.closest("[data-pkgs] [data-chip]");
+    if (!chip) return;
+    var box = chip.closest("[data-pkgs]");
+    $$("[data-chip]", box).forEach(function (c) {
+      c.classList.toggle("on", c === chip);
+      c.setAttribute("aria-pressed", String(c === chip));
+    });
+    filterPkgs(box);
+  });
+  var refilterPkgs = function () {
+    $$("[data-pkgs]").forEach(function (box) {
+      var search = $("input[type=search]", box), chip = $("[data-chip].on", box);
+      if ((search && search.value) || (chip && chip.dataset.chip !== "all")) filterPkgs(box);
+    });
+  };
+  afterRefresh.push(refilter, refilterPkgs);
 
   /* ---------------------------------------------------------------- sélection des logiciels */
 
@@ -1582,6 +1684,7 @@
     return fetch(url, options).then(function (r) { clearTimeout(timer); return r; }, function (e) { clearTimeout(timer); throw e; });
   }
 
+  // every : en millisecondes, ou fonction qui le donne à chaque relevé (rythme qui change en cours de route).
   function poll(url, every, fn) {
     var busy = false;
     var tick = function () {
@@ -1591,7 +1694,8 @@
         .then(function (r) { if (r.status === 401) { window.location.reload(); throw new Error("401"); } if (!r.ok) throw new Error(r.status); return r.json(); })
         .then(fn).catch(function () {}).then(function () { busy = false; });
     };
-    setInterval(tick, every);
+    var plan = function () { setTimeout(function () { tick(); plan(); }, typeof every === "function" ? every() : every); };
+    plan();
     document.addEventListener("visibilitychange", function () { if (!document.hidden) tick(); });   // retour sur l'onglet
     return tick;
   }
@@ -2281,80 +2385,346 @@
     $("[data-hass-log-reload]", box).addEventListener("click", read);
   });
 
-  var live = $("[data-poll]");
-  if (live) {
-    var kind = live.dataset.pollKind;
+  /* ---------------------------------------------------------------- heures relatives qui avancent seules */
+  // « vu il y a 3 min » (data-ago : l'instant, en secondes) recalculé dans le navigateur avec l'heure du serveur (data-now
+  // de la page, puis celle de chaque actualisation) : il avance sans refaire la page. Même règle que fleet.ago_text ; au-delà
+  // d'un jour, la date écrite par le serveur reste. data-ago-dev : le poste, dont le relevé apporte le dernier contact.
+  var clockSkew = (function () { var n = Number(document.body.dataset.now); return n ? n - Date.now() / 1000 : 0; })();
+  function agoText(at) {
+    var minutes = Math.floor((Date.now() / 1000 + clockSkew - at) / 60);
+    if (minutes < 1) return t("à l'instant");
+    if (minutes < 60) return t("il y a %(n)s min", { n: minutes });
+    if (minutes < 24 * 60) return t("il y a %(n)s h", { n: Math.floor(minutes / 60) });
+    return null;
+  }
+  function tickAgo(root) {
+    $$("[data-ago]", root).forEach(function (el) {
+      var text = agoText(Number(el.dataset.ago));
+      if (text === null) return;
+      text = (el.dataset.agoPattern || "%(seen)s").replace("%(seen)s", text);
+      if (el.textContent !== text) el.textContent = text;
+    });
+  }
+  if ($("[data-ago]")) tickAgo(document);
+  setInterval(function () { if (!document.hidden && $("[data-ago]")) tickAgo(document); }, 20000);
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) tickAgo(document); });
+  afterRefresh.push(tickAgo);
+
+  /* ---------------------------------------------------------------- fusion fine du DOM */
+  // Une zone prend sa nouvelle version sans être recréée : les éléments qui n'ont pas changé restent tels quels (focus,
+  // défilement, animations en cours, écouteurs), seules les différences sont appliquées. Les lignes sont reconnues par une
+  // clé (id, data-key, lien du poste, case à cocher…) plutôt que par leur rang : une ligne qui arrive en haut ne fait pas
+  // passer l'état d'une ligne (case cochée, volet ouvert) à sa voisine. [data-morph-keep] : laissé tel quel.
+  var KEY_ATTRS = ["data-key", "data-cmd", "data-refresh", "data-tab", "data-panel", "data-update-row", "data-pkg", "data-slug"];
+  function morphKey(el) {
+    if (el.nodeType !== 1) return "";
+    if (el.id) return "#" + el.id;
+    for (var i = 0; i < KEY_ATTRS.length; i++) {
+      var k = el.getAttribute(KEY_ATTRS[i]);
+      if (k) return el.tagName + "|" + KEY_ATTRS[i] + "=" + k;
+    }
+    if (el.tagName === "TR") {
+      // Ligne sans clé propre : celle de son lien de poste, de sa case à cocher, ou d'un élément à clé qu'elle contient.
+      var a = el.querySelector("a.host, a.strong-link");
+      if (a) return "TR@" + a.getAttribute("href");
+      var box = el.querySelector("input[type=checkbox][name][value]");
+      if (box) return "TR=" + box.name + "=" + box.value;
+      var inner = el.querySelector("[data-key], [data-cmd], [data-pkg]");
+      if (inner) return "TR~" + (inner.getAttribute("data-key") || inner.getAttribute("data-cmd") || inner.getAttribute("data-pkg"));
+    } else if (el.tagName === "INPUT" && (el.type === "checkbox" || el.type === "radio") && el.name) {
+      return "IN=" + el.name + "=" + el.value;
+    }
+    return "";
+  }
+  // Ce que la page tient elle-même et qu'une nouvelle version venue du serveur ne défait pas : onglet affiché, pastille
+  // choisie, volet ouvert ou fermé par la personne, fenêtre ouverte, jauges posées par le script, envoi en cours.
+  var KEEP_CLASSES = ["loading", "upd-now", "upd-done"];
+  function syncAttrs(from, to) {
+    var keep = { "data-user-toggled": 1 }, i, name;
+    if (from.tagName === "DIALOG" || (from.tagName === "DETAILS" && (from.hasAttribute("data-user-toggled") ||
+        from.classList.contains("menu") || from.classList.contains("row-menu")))) keep.open = 1;
+    if (from.hasAttribute("data-tab")) keep["aria-selected"] = 1;
+    if (from.hasAttribute("data-chip")) keep["aria-pressed"] = 1;
+    if (from.hasAttribute("data-width") || from.hasAttribute("data-bind")) keep.style = 1;
+    if (from.hasAttribute("data-cmd-bar")) keep.width = 1;
+    for (i = from.attributes.length - 1; i >= 0; i--) {
+      name = from.attributes[i].name;
+      if (name !== "class" && !keep[name] && !to.hasAttribute(name)) from.removeAttribute(name);
+    }
+    for (i = 0; i < to.attributes.length; i++) {
+      name = to.attributes[i].name;
+      if (name === "class" || keep[name]) continue;
+      if (from.getAttribute(name) !== to.attributes[i].value) from.setAttribute(name, to.attributes[i].value);
+    }
+    var list = (to.getAttribute("class") || "").split(/\s+/).filter(Boolean), sticky = KEEP_CLASSES;
+    if (from.classList.contains("tab-panel") || from.hasAttribute("data-chip")) {
+      list = list.filter(function (c) { return c !== "on"; });
+      sticky = sticky.concat("on");
+    }
+    sticky.forEach(function (c) { if (from.classList.contains(c) && list.indexOf(c) < 0) list.push(c); });
+    var cls = list.join(" ");
+    if ((from.getAttribute("class") || "") !== cls) { if (cls) from.setAttribute("class", cls); else from.removeAttribute("class"); }
+  }
+  function sameNode(a, b) {
+    return a.nodeType === b.nodeType && (a.nodeType !== 1 || (a.tagName === b.tagName && (a.tagName !== "INPUT" || a.type === b.type)));
+  }
+  function morphChildren(from, to) {
+    var keyOf = new Map(), byKey = new Map(), wanted = new Set(), c, k;
+    for (c = from.firstChild; c; c = c.nextSibling) {
+      k = morphKey(c);
+      keyOf.set(c, k);
+      if (k && !byKey.has(k)) byKey.set(k, c);
+    }
+    for (c = to.firstChild; c; c = c.nextSibling) { k = morphKey(c); if (k) wanted.add(k); }
+    var kept = function (n) { return n.nodeType === 1 && n.hasAttribute("data-morph-keep"); };
+    var cur = from.firstChild;
+    for (var next = to.firstChild; next; next = next.nextSibling) {
+      // Élément à clé qui n'existe plus : retiré tout de suite, pour que les suivants se retrouvent à leur rang.
+      while (cur && keyOf.get(cur) && !wanted.has(keyOf.get(cur)) && !kept(cur)) { var dead = cur; cur = cur.nextSibling; from.removeChild(dead); }
+      var key = morphKey(next), match = null;
+      if (key) {
+        match = byKey.get(key) || null;
+        if (match) byKey.delete(key);
+      } else if (cur && !keyOf.get(cur) && sameNode(cur, next)) {
+        match = cur;
+      }
+      if (match) {
+        if (match === cur) cur = cur.nextSibling; else from.insertBefore(match, cur);
+        morphNode(match, next);
+      } else {
+        from.insertBefore(document.importNode(next, true), cur);
+      }
+    }
+    while (cur) { var gone = cur; cur = cur.nextSibling; if (!kept(gone)) from.removeChild(gone); }
+  }
+  function morphNode(from, to) {
+    if (from.nodeType !== 1) { if (from.nodeValue !== to.nodeValue) from.nodeValue = to.nodeValue; return; }
+    if (from.hasAttribute("data-morph-keep")) return;
+    syncAttrs(from, to);
+    morphChildren(from, to);
+  }
+
+  /* ---------------------------------------------------------------- actualisation en direct */
+  // Une page [data-poll] relève sa signature, ou la reçoit du serveur dès qu'elle change (canal /live/ws) ; quand elle
+  // change, seules ses zones [data-refresh] sont redemandées (le serveur n'envoie qu'elles, en JSON) et fusionnées en place :
+  // ni page blanche, ni retour en haut, ni menu refermé. Une zone où la personne agit (saisie, cases cochées, texte
+  // sélectionné, menu ouvert) attend qu'elle ait fini, signalée par la pastille « Actualisation en pause » ; les autres
+  // suivent. Une page sans zone, ou dont les zones ont changé (une apparaît ou disparaît), se recharge quand rien ne la
+  // retient. Une erreur passagère (portail qui redémarre, réseau) ne recharge jamais la page sur une page d'erreur.
+  (function (live) {
+    if (!live) return;
+    var kind = live.dataset.pollKind || (live.dataset.signature !== undefined ? "reload" : "");
     if (kind === "apps" && !$('tr[data-status="downloading"]')) return;
-    // Parc : actualisation quand un poste ou une action change. Suspendue tant que le gestionnaire de fichiers est ouvert,
-    // qu'une sélection est en cours, ou que la personne agit sur la page (voir userBusy) : nouvel essai au relevé suivant.
-    // Actualisation en place : la page est redemandée en arrière-plan et seules ses zones marquées [data-refresh]
-    // sont remplacées — ni page blanche, ni retour en haut, ni perte d'un menu ouvert. Une page sans zone marquée, ou
-    // dont la structure a changé (une zone apparaît ou disparaît), se recharge, quand personne n'y fait rien. Une
-    // erreur passagère (portail qui redémarre, réseau) ne recharge jamais la page sur une page d'erreur.
-    var refreshing = false;
-    var soft = function () {
-      var zones = $$("[data-refresh]");
-      if (!zones.length) return guardedReload();
-      if (refreshing || document.body.dataset.noReload) return false;
-      if ($("dialog[open]") || zones.some(function (z) { return userBusy(z); })) return false;
-      refreshing = true;
-      timedFetch(live.dataset.refreshUrl || live.dataset.poll, { credentials: "same-origin", headers: { "X-Requested-With": "refresh" } }, 30000)
+    var url = live.dataset.refreshUrl || live.dataset.poll;
+    var zonesNow = function () { return $$("[data-refresh]"); };
+    var zoneNamed = function (name) { return $('[data-refresh="' + name + '"]'); };
+    var lazy = function (z) { return z.dataset.refresh.indexOf("lazy-") === 0; };
+    var shown = function (z) { var p = z.closest("[data-panel]"); return !p || p.classList.contains("on"); };
+    var busy = function (z) { return userBusy(z); };
+
+    // Pastille « Actualisation en pause » : des zones (ou un rechargement) attendent ; elles suivent dès que la personne a
+    // fini, ou tout de suite par « Mettre à jour ».
+    var deferred = {}, reloadWanted = false, pill = null, retry = null;
+    var paused = function () {
+      var waiting = reloadWanted || Object.keys(deferred).length > 0;
+      if (waiting && !pill) {
+        pill = document.createElement("div");
+        pill.className = "live-paused";
+        pill.setAttribute("role", "status");
+        pill.title = t("La page a changé : la partie où vous agissez (saisie, sélection, menu ouvert, cases cochées) attend que vous ayez fini.");
+        var dot = document.createElement("span"), text = document.createElement("span"), go = document.createElement("button");
+        dot.className = "st warn"; dot.setAttribute("aria-hidden", "true");
+        text.textContent = t("Actualisation en pause");
+        go.type = "button"; go.className = "linkbtn"; go.textContent = t("Mettre à jour");
+        go.addEventListener("click", function () {
+          if (reloadWanted) { hardReload(); return; }
+          var names = Object.keys(deferred);
+          deferred = {};
+          paused();
+          request(names, true);
+        });
+        pill.appendChild(dot); pill.appendChild(text); pill.appendChild(go);
+        document.body.appendChild(pill);
+      } else if (!waiting && pill) {
+        pill.remove();
+        pill = null;
+      }
+      if (waiting && !retry) {
+        retry = setInterval(function () {
+          if (reloadWanted) { guardedReload(); return; }
+          var free = Object.keys(deferred).filter(function (n) { var z = zoneNamed(n); return !z || !busy(z); });
+          if (!free.length) return;
+          free.forEach(function (n) { delete deferred[n]; });
+          paused();
+          request(free);
+        }, 1500);
+      } else if (!waiting && retry) {
+        clearInterval(retry);
+        retry = null;
+      }
+    };
+    var reloadLater = function (forced) {
+      if (forced) { hardReload(); return; }
+      if (!guardedReload()) { reloadWanted = true; paused(); }
+    };
+
+    // Lignes nouvelles ou modifiées : éclairées un instant. Ce qui fait l'état d'une ligne : son texte et ses voyants, sans ce
+    // qui bouge à chaque contact ([data-quiet] : heure du dernier contact, jauges).
+    var rowKey = function (row) { var a = $("a.host, a.strong-link", row); return a ? a.getAttribute("href") : ""; };
+    var shape = function (row) {
+      var copy = row.cloneNode(true);
+      $$("[data-quiet]", copy).forEach(function (q) { q.parentNode.removeChild(q); });
+      return copy.textContent.replace(/\s+/g, " ") + "|" + $$(".st", copy).map(function (s) { return s.getAttribute("class"); }).join(",");
+    };
+    var put = function (name, html, forced) {
+      var z = zoneNamed(name);
+      if (!z) return;
+      if (!forced && busy(z)) { deferred[name] = 1; return; }
+      delete deferred[name];
+      var tpl = document.createElement("template");
+      tpl.innerHTML = html;
+      var next = tpl.content.firstElementChild;
+      if (!next) return;
+      var before = {};
+      $$("tr", z).forEach(function (row) { var k = rowKey(row); if (k) before[k] = shape(row); });
+      if (next.tagName !== z.tagName) {
+        var fresh = document.importNode(next, true);
+        z.parentNode.replaceChild(fresh, z);
+        z = fresh;
+      } else {
+        syncAttrs(z, next);
+        morphChildren(z, next);
+      }
+      afterRefresh.forEach(function (fn) { fn(z); });
+      var lit = $$("tr", z).filter(function (row) { var k = rowKey(row); return k && before[k] !== shape(row); });
+      if (lit.length) {
+        lit.forEach(function (row) { row.classList.remove("changed"); });
+        void z.offsetWidth;                          // l'animation repart même sur une ligne déjà éclairée
+        lit.forEach(function (row) { row.classList.add("changed"); });
+      }
+    };
+
+    // Zones redemandées : toutes (only = null), sauf les onglets lourds fermés, relus à leur ouverture ; ou celles nommées.
+    // forced : la personne vient d'agir, ou le demande — rien n'attend.
+    var inflight = false, queued = null, latest = null, again = null, backoff = 5000;
+    var request = function (only, forced) {
+      if (!zonesNow().length) { reloadLater(forced); return; }
+      if (inflight) {
+        queued = queued || { all: false, names: {}, forced: false };
+        if (only) only.forEach(function (n) { queued.names[n] = 1; }); else queued.all = true;
+        queued.forced = queued.forced || !!forced;
+        return;
+      }
+      var list = only ? only.map(zoneNamed).filter(Boolean) : zonesNow().filter(function (z) {
+        if (!lazy(z) || shown(z)) return true;
+        if (!z.hasAttribute("data-lazy")) z.dataset.stale = "1";
+        return false;
+      });
+      if (!list.length) return;
+      var names = list.map(function (z) { return z.dataset.refresh; }).filter(function (n, i, all) { return all.indexOf(n) === i; });
+      inflight = true;
+      timedFetch(url, { credentials: "same-origin", headers: { "X-Requested-With": "refresh", "X-Loco-Zones": names.join(",") } }, 30000)
         .then(function (r) {
           if (r.redirected) throw new Error("reload");             // session finie : la page de connexion
           if (!r.ok) throw new Error("later");
-          return r.text();
+          return r.json().catch(function () { throw new Error("reload"); });   // portail d'une autre version
         })
-        .then(function (html) {
-          var doc = new DOMParser().parseFromString(html, "text/html");
-          var next = $("[data-poll]", doc), fresh = {};
-          $$("[data-refresh]", doc).forEach(function (z) { fresh[z.dataset.refresh] = z; });
-          if (!next || Object.keys(fresh).length !== zones.length || zones.some(function (z) { return !fresh[z.dataset.refresh]; })) throw new Error("reload");
-          // La personne a pu agir pendant la requête : rien n'est remplacé, nouvel essai au relevé suivant.
-          if ($("dialog[open]") || zones.some(function (z) { return userBusy(z); })) return;
-          var key = function (row) { var a = $("a.host, a.strong-link", row); return a ? a.getAttribute("href") : ""; };
-          // Ce qui fait l'état d'une ligne : son texte et ses voyants, sans ce qui bouge à chaque contact ([data-quiet] :
-          // heure du dernier contact, jauges) — sinon tout poste allumé s'éclairerait toutes les deux minutes.
-          var shape = function (row) {
-            var copy = row.cloneNode(true);
-            $$("[data-quiet]", copy).forEach(function (q) { q.parentNode.removeChild(q); });
-            return copy.textContent.replace(/\s+/g, " ") + "|" + $$(".st", copy).map(function (s) { return s.className; }).join(",");
-          };
-          zones.forEach(function (z) {
-            var f = fresh[z.dataset.refresh];
-            if (z.innerHTML === f.innerHTML && z.className === f.className) return;
-            var before = {}, opened = {}, scrolls = {};
-            $$("tr", z).forEach(function (row) { var k = key(row); if (k) before[k] = shape(row); });
-            // Volets ouverts ou fermés par la personne, et défilement de leurs journaux : retrouvés après le remplacement.
-            $$("details[data-user-toggled]", z).forEach(function (d) {
-              var k = detailsKey(d);
-              if (!k) return;
-              opened[k] = d.open;
-              var log = $("pre", d);
-              if (log && log.scrollTop) scrolls[k] = log.scrollTop;
-            });
-            z.className = f.className;
-            while (z.firstChild) z.removeChild(z.firstChild);
-            Array.prototype.slice.call(f.childNodes).forEach(function (n) { z.appendChild(document.importNode(n, true)); });
-            restoreOpen(z, opened);
-            $$("details", z).forEach(function (d) { var k = detailsKey(d), log = $("pre", d); if (k && log && scrolls[k]) log.scrollTop = scrolls[k]; });
-            afterRefresh.forEach(function (fn) { fn(z); });
-            // Lignes nouvelles ou modifiées : éclairées un instant.
-            $$("tr", z).forEach(function (row) { var k = key(row); if (k && before[k] !== shape(row)) row.classList.add("changed"); });
-          });
-          live.dataset.signature = next.dataset.signature;
+        .then(function (d) {
+          if (d.now) clockSkew = d.now - Date.now() / 1000;
+          var here = zonesNow().map(function (z) { return z.dataset.refresh; }).join(",");
+          if (!d.names || d.names.join(",") !== here) throw new Error("reload");   // une zone apparaît ou disparaît
+          names.forEach(function (n) { if (typeof d.zones[n] === "string") put(n, d.zones[n], forced); });
+          if (!only && d.signature) live.dataset.signature = d.signature;
+          reloadWanted = false;
+          backoff = 5000;
+          paused();
         })
-        .catch(function (e) { if (e && e.message === "reload") guardedReload(); })   // sinon : nouvel essai au relevé suivant
-        .then(function () { refreshing = false; });
-      return true;
+        .catch(function (e) {
+          if (e && e.message === "reload") { reloadLater(forced); return; }
+          // Erreur passagère (portail qui redémarre, réseau) : nouvel essai bientôt, de plus en plus espacé, tant que la
+          // page n'a pas rattrapé le dernier état annoncé par le serveur (il ne le redira pas s'il ne change plus).
+          clearTimeout(again);
+          again = setTimeout(function () { if (latest && latest !== live.dataset.signature) request(null); }, backoff);
+          backoff = Math.min(backoff * 2, 30000);
+        })
+        .then(function () {
+          inflight = false;
+          if (queued) { var q = queued; queued = null; request(q.all ? null : Object.keys(q.names), q.forced); }
+        });
     };
-    if ($("[data-refresh]")) requestRefresh = soft;
-    var reload = function (d) { if (document.body.dataset.noReload) return; if (d.signature && d.signature !== live.dataset.signature) soft(); };
-    var handler = { status: function (d) { bind(d); reload(d); }, wu: function (d) { bind(d); renderWuLog(d); }, apps: renderApps, job: renderJob,
-                    reload: reload }[kind];
-    var tick = poll(live.dataset.poll, Number(live.dataset.pollEvery) || 10000, handler);
+    if (zonesNow().length) {
+      requestRefresh = function () { request(null); return true; };
+      refreshInPlace = function () { request(null, true); };
+    }
+
+    // Signature relevée ou poussée : zones redemandées si elle a changé ; dernier contact des postes (« vu il y a ») tenu à
+    // jour au passage, sans rien redemander.
+    var check = function (d) {
+      if (!d) return;
+      if (d.now) clockSkew = d.now - Date.now() / 1000;
+      if (d.seen) {
+        $$("[data-ago-dev]").forEach(function (el) { var at = d.seen[el.dataset.agoDev]; if (at) el.dataset.ago = at; });
+        tickAgo(document);
+      }
+      if (d.signature) latest = d.signature;
+      if (d.signature && d.signature !== live.dataset.signature) request(null);
+    };
+    var handler = { status: function (d) { bind(d); check(d); }, wu: function (d) { bind(d); renderWuLog(d); }, apps: renderApps, job: renderJob,
+                    reload: check }[kind];
+    if (!handler) return;
+    // Le serveur prévient (canal ouvert et vivant) : le relevé n'est plus qu'un filet de sécurité, espacé.
+    var every = Number(live.dataset.pollEvery) || 10000, pushed = false;
+    var tick = poll(live.dataset.poll, function () { return pushed && kind === "reload" ? Math.max(every, 60000) : every; }, handler);
     if (kind === "apps" || kind === "job") tick();
     if (kind === "job") { var log = $("#job-log"); log.scrollTop = log.scrollHeight; }
-  }
+
+    // Canal poussé : la page dit quelle adresse elle relève, le serveur écrit {"signature", "seen"} dès que ça change. Canal
+    // refusé (relais coupé, nginx d'avant 2.222) ou coupé (portail qui redémarre) : la page relève seule, à son rythme
+    // normal, et retente de plus en plus loin. Onglet caché : canal fermé (le serveur ne relit plus la page pour rien, et
+    // la fiche d'un poste ne garde pas son agent en éveil) ; rouvert à son retour, qui rapporte l'état du moment.
+    var wait = 2000, socket = null, later = null;
+    var connect = function () {
+      clearTimeout(later);
+      if (socket || document.hidden || !window.WebSocket || (kind !== "reload" && kind !== "status")) return;
+      var ws, beat = null, opened = false;
+      try { ws = new WebSocket(location.origin.replace(/^http/, "ws") + "/live/ws"); } catch (e) { return; }
+      socket = ws;
+      ws.onopen = function () {
+        opened = true;
+        ws.send(JSON.stringify({ watch: live.dataset.poll }));
+        beat = setInterval(function () { if (ws.readyState === 1) ws.send("{}"); }, 25000);
+      };
+      ws.onmessage = function (e) {
+        var d;
+        try { d = JSON.parse(e.data); } catch (err) { return; }
+        pushed = true;
+        wait = 2000;
+        check(d);
+      };
+      ws.onclose = function () {
+        clearInterval(beat);
+        if (socket === ws) { socket = null; pushed = false; }
+        if (ws.dropped) return;
+        later = setTimeout(connect, wait);
+        wait = Math.min(wait * 2, opened ? 60000 : 600000);
+      };
+    };
+    document.addEventListener("visibilitychange", function () {
+      if (!document.hidden) { connect(); return; }
+      if (socket) { socket.dropped = true; socket.close(); socket = null; pushed = false; }
+    });
+    connect();
+
+    // Onglets lourds (paquets, logiciels) : envoyés par le serveur à leur ouverture seulement, et relus à leur retour s'ils
+    // ont changé entre-temps.
+    var openLazy = function () {
+      var names = zonesNow().filter(function (z) { return lazy(z) && shown(z) && (z.hasAttribute("data-lazy") || z.dataset.stale); })
+                            .map(function (z) { return z.dataset.refresh; });
+      if (names.length) request(names, true);
+    };
+    document.addEventListener("click", function (e) { if (e.target.closest && e.target.closest(".tabs [data-tab]")) setTimeout(openLazy, 0); });
+    openLazy();
+  })($("[data-poll]"));
 
   /* PWA : enregistre le service worker (installable + cache de la coque + repli hors-ligne). */
   if ("serviceWorker" in navigator) {

@@ -2,6 +2,17 @@
 
 # Journal des versions
 
+## 2.222.0 — 2026-12-09
+
+- **Des pages qui suivent sans à-coups.** Mon parc, la fiche d'un poste et les autres pages en direct ne refont plus toute la page à chaque changement : le serveur n'envoie que les parties qui ont changé, fusionnées en place élément par élément — ni clignotement, ni défilement perdu, ni menu refermé, ni roue qui repart de zéro. Sur un poste de test à 1 800 paquets, une actualisation passe d'une page d'environ 1 Mo, entièrement analysée, à 16 Ko.
+- **Le serveur prévient, la page n'attend plus.** Une page ouverte reçoit les changements dès qu'ils arrivent (canal WebSocket du relais, `/live/ws`) au lieu de relever toutes les 10 à 15 secondes : une action terminée, un poste qui revient s'affichent en une à deux secondes. Sans ce canal (relais coupé, onglet caché), la page relève seule comme avant.
+- **Actions sans rechargement.** Annuler une action, lancer une mise à jour, renommer un poste, changer un réglage de la fiche, d'un déploiement, des partages, de Wazuh ou des sauvegardes : l'envoi part en arrière-plan, la page se met à jour en place, le message s'affiche en notification et la page reste où elle était (avant : rechargement complet et retour en haut). Même chose pour les postes cochés de Mon parc.
+- **Plus de gel silencieux.** La partie de la page où vous agissez (saisie, cases cochées, texte sélectionné, menu ouvert) attend que vous ayez fini, et seulement elle : le reste continue de suivre. Une pastille *Actualisation en pause* le signale, avec *Mettre à jour* pour ne pas attendre. L'onglet Supervision, une sélection de postes ou le gestionnaire de fichiers ne figent plus la fiche.
+- **« Vu il y a 3 min » avance seul.** Les heures relatives se calculent dans le navigateur et le dernier contact de chaque poste arrive avec chaque relevé : Mon parc et la fiche ne sont plus refaits à chaque minute pour une heure de contact.
+- **Six pages de plus actualisées en place** : déroulé d'un script, déploiement, équipements réseau, liste Home Assistant, catalogue et dépôts Android ne se rechargent plus entièrement ; la page des partages de fichiers, qui ne suivait rien, s'actualise désormais aussi.
+- **Navigation plus douce.** Fondu enchaîné d'une page à l'autre (barre du haut immobile), page préchargée au survol d'un lien (jamais un téléchargement ni une action), onglets lourds de la fiche (*Paquets*, *Logiciels installés*) envoyés à leur ouverture : la fiche de ce poste de test s'ouvre avec 80 Ko au lieu d'environ 1 Mo.
+- **Android : actions transmises tout de suite.** L'application revient dès que le serveur lui signale une action en attente (avant : au contact suivant, environ une minute). La fiche annonce le délai : *transmise dans la seconde* quand l'appareil tient son canal persistant, sinon *au prochain contact, vers 14:32*.
+
 ## 2.221.0 — 2026-12-09
 
 - **Tous les réseaux (« any »).** Dans *Administration › Configuration › Qui peut joindre loco*, les champs *Postes du parc* et *Ordinateurs qui ouvrent ce portail* ont chacun un choix *Tous les réseaux* / *Réseaux choisis* : *Tous les réseaux* lève la restriction d'adresse, comme l'option « any » d'un pare-feu (écrit `0.0.0.0/0 ::/0` pour nginx, Squid, Samba et apt-cacher-ng). L'installateur de l'ISO propose *Tous les réseaux (any)* à côté du sous-réseau du serveur et des réseaux privés, et `any` est accepté dans les listes personnalisées, par `install.sh --allow / --admin-allow`, Docker (`LOCO_ALLOW`) et sur un serveur Windows. La page de refus le mentionne.

@@ -44,11 +44,11 @@
     {{ cmd('nd-hostkey', 'ssh-keygen -lF ' ~ (d.host if d.port == 22 else '[' ~ d.host ~ ']:' ~ d.port), '$') }}
   </div>
   <div class="panel-f row-between">
-    <form method="post" action="{{ url_for('network_confirm', dev_id=d.id) }}">
+    <form method="post" data-ajax action="{{ url_for('network_confirm', dev_id=d.id) }}">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="cancel" value="1">
       <button class="linkbtn">{{ _("Annuler") }}</button>
     </form>
-    <form method="post" action="{{ url_for('network_confirm', dev_id=d.id) }}">
+    <form method="post" data-ajax action="{{ url_for('network_confirm', dev_id=d.id) }}">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="nonce" value="{{ pending.nonce }}">
       <button class="btn primary"><span class="spin"></span>{{ _("C'est bien lui : confirmer") }}</button>
     </form>
@@ -83,7 +83,7 @@
         {% if v.linked and can('network.backup') %}
         {% if 'backup' in v.busy %}<button type="button" class="btn loading" disabled><span class="spin"></span>{{ _("Sauvegarde en cours") }}</button>
         {% else %}
-        <form method="post" action="{{ url_for('network_backup', dev_id=d.id) }}">
+        <form method="post" data-ajax action="{{ url_for('network_backup', dev_id=d.id) }}">
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <button class="btn"><span class="spin"></span>{{ _("Sauvegarder la configuration") }}</button>
         </form>
@@ -96,14 +96,14 @@
         {% if v.linked and can('network.restart') %}
         {% if 'reboot' in v.busy %}<button type="button" class="btn loading" disabled><span class="spin"></span>{{ _("Redémarrage en cours") }}</button>
         {% elif not v.busy %}
-        <form method="post" action="{{ url_for('network_reboot', dev_id=d.id) }}" data-confirm="{{ _('Redémarrer %(name)s ?', name=d.name) }}" data-confirm-text="{{ _('Le trafic qui traverse l’équipement est coupé le temps du redémarrage (souvent plusieurs minutes). Les modifications de configuration non enregistrées sont perdues : loco n’enregistre rien à votre place. loco suit son retour.') }}" data-confirm-ok="{{ _('Redémarrer') }}">
+        <form method="post" data-ajax action="{{ url_for('network_reboot', dev_id=d.id) }}" data-confirm="{{ _('Redémarrer %(name)s ?', name=d.name) }}" data-confirm-text="{{ _('Le trafic qui traverse l’équipement est coupé le temps du redémarrage (souvent plusieurs minutes). Les modifications de configuration non enregistrées sont perdues : loco n’enregistre rien à votre place. loco suit son retour.') }}" data-confirm-ok="{{ _('Redémarrer') }}">
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <button class="btn"><span class="spin"></span>{{ _("Redémarrer") }}</button>
         </form>
         {% endif %}
         {% endif %}
         {% if v.linked %}
-        <form method="post" action="{{ url_for('network_refresh', dev_id=d.id) }}">
+        <form method="post" data-ajax action="{{ url_for('network_refresh', dev_id=d.id) }}">
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <button class="btn" title="{{ _('Relever de nouveau l’état de l’équipement') }}"><span class="spin"></span>{{ _("Actualiser") }}</button>
         </form>
@@ -113,12 +113,12 @@
           <summary class="btn" aria-label="{{ _('Plus d’actions') }}">{{ _("Plus") }}</summary>
           <div class="menu-list menu-left" role="menu">
             <a class="menu-item" role="menuitem" href="#reglages">{{ _("Réglages et mot de passe") }}</a>
-            <form method="post" action="{{ url_for('network_link', dev_id=d.id) }}">
+            <form method="post" data-ajax action="{{ url_for('network_link', dev_id=d.id) }}">
               <input type="hidden" name="csrf" value="{{ csrf }}">
               <button class="menu-item" role="menuitem">{{ _("Relever de nouveau la clé d'hôte…") if not f.api else _("Relever de nouveau le certificat et la clé…") }}</button>
             </form>
             <hr>
-            <form method="post" action="{{ url_for('network_delete', dev_id=d.id) }}" data-confirm="{{ _('Retirer %(name)s de loco ?', name=d.name) }}" data-confirm-text="{{ _('loco oublie son compte et son mot de passe, et supprime ses sauvegardes de configuration. Rien ne change sur l’équipement.') }}" data-confirm-ok="{{ _('Retirer') }}">
+            <form method="post" data-ajax action="{{ url_for('network_delete', dev_id=d.id) }}" data-confirm="{{ _('Retirer %(name)s de loco ?', name=d.name) }}" data-confirm-text="{{ _('loco oublie son compte et son mot de passe, et supprime ses sauvegardes de configuration. Rien ne change sur l’équipement.') }}" data-confirm-ok="{{ _('Retirer') }}">
               <input type="hidden" name="csrf" value="{{ csrf }}">
               <button class="menu-item danger" role="menuitem">{{ _("Retirer l'équipement") }}</button>
             </form>
@@ -235,7 +235,7 @@
 {% if manage %}
 <section class="panel" id="reglages">
   <div class="panel-h"><h2>{{ _("Réglages") }}</h2><div class="aside">{{ f.label }}</div></div>
-  <form method="post" action="{{ url_for('network_settings', dev_id=d.id) }}" autocomplete="off">
+  <form method="post" data-ajax action="{{ url_for('network_settings', dev_id=d.id) }}" autocomplete="off">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <div class="panel-b stack-sm">
       <div class="rollout-fields">
@@ -268,7 +268,7 @@
 
 {% if v.linked and can('network.firmware') and v.offers and f.firmware %}
 <dialog id="nd-firmware">
-  <form method="post" action="{{ url_for('network_firmware', dev_id=d.id) }}">
+  <form method="post" data-ajax action="{{ url_for('network_firmware', dev_id=d.id) }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <div class="dlg-h">
       <div><h2>{{ _("Installer un firmware sur %(name)s ?", name=d.name) }}</h2>

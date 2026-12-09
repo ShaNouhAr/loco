@@ -38,12 +38,12 @@
           {% if allowed %}
           <div class="row-actions">
             {% if p.row.next_run %}
-            <form method="post" action="{{ url_for('backup_plan_toggle', plan_id=p.row.id) }}">
+            <form method="post" data-ajax action="{{ url_for('backup_plan_toggle', plan_id=p.row.id) }}">
               <input type="hidden" name="csrf" value="{{ csrf }}">
               <button class="btn sm">{{ _("Pause") if p.row.enabled else _("Reprendre") }}</button>
             </form>
             {% endif %}
-            <form method="post" action="{{ url_for('backup_plan_delete', plan_id=p.row.id) }}" data-confirm="{{ _('Supprimer cette planification ?') }}" data-confirm-text="{{ _('Elle ne lancera plus rien. Les sauvegardes déjà faites restent où elles sont.') }}" data-confirm-ok="{{ _('Supprimer') }}">
+            <form method="post" data-ajax action="{{ url_for('backup_plan_delete', plan_id=p.row.id) }}" data-confirm="{{ _('Supprimer cette planification ?') }}" data-confirm-text="{{ _('Elle ne lancera plus rien. Les sauvegardes déjà faites restent où elles sont.') }}" data-confirm-ok="{{ _('Supprimer') }}">
               <input type="hidden" name="csrf" value="{{ csrf }}">
               <button class="btn icon sm ghost danger" title="{{ _('Supprimer') }}" aria-label="{{ _('Supprimer la planification') }}">{{ trash_icon }}</button>
             </form>
@@ -149,11 +149,11 @@
         {{ cmd('pve-fp-' ~ p.id, 'openssl x509 -noout -fingerprint -sha256 -in /etc/pve/local/pveproxy-ssl.pem 2>/dev/null || openssl x509 -noout -fingerprint -sha256 -in /etc/pve/local/pve-ssl.pem', '#') }}
       </div>
       <div class="panel-f row-between">
-        <form method="post" action="{{ url_for('proxmox_confirm', host_id=p.id) }}">
+        <form method="post" data-ajax action="{{ url_for('proxmox_confirm', host_id=p.id) }}">
           <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="cancel" value="1">
           <button class="linkbtn">{{ _("Annuler") }}</button>
         </form>
-        <form method="post" action="{{ url_for('proxmox_confirm', host_id=p.id) }}">
+        <form method="post" data-ajax action="{{ url_for('proxmox_confirm', host_id=p.id) }}">
           <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="fingerprint" value="{{ v.offered.fingerprint }}">
           <button class="btn primary"><span class="spin"></span>{{ _("L'empreinte est la bonne : confirmer") }}</button>
         </form>
@@ -183,7 +183,7 @@
         </div>
 
         {% if data and v.guests %}
-        <form method="post" action="{{ url_for('proxmox_backup', host_id=p.id) }}" data-pick>
+        <form method="post" data-ajax action="{{ url_for('proxmox_backup', host_id=p.id) }}" data-pick>
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <div class="table-wrap">
             <table class="table-cards pve-guests">
@@ -262,7 +262,7 @@
                 <td data-label="{{ _('État') }}">{{ job_state(j) }}</td>
                 <td class="muted" data-label="{{ _('Quand') }}">{{ (j.finished_at or j.started_at or j.created_at)|date_fr }}{% if j.created_by %} <span class="sub">{{ _("par %(who)s", who=j.created_by) }}</span>{% endif %}</td>
                 <td class="right card-action">{% if pve_backup and j.state in ('queued', 'running') %}
-                  <form method="post" action="{{ url_for('proxmox_cancel', task_id=j.id) }}" data-confirm="{{ _('Annuler la sauvegarde de %(name)s ?', name=j.guest or j.vmid) }}" data-confirm-text="{{ _('La tâche est arrêtée sur Proxmox. Un fichier inachevé peut rester sur le stockage (à supprimer dans Proxmox), et la machine rester verrouillée — et éteinte en mode « Arrêt » : vérifiez-la ensuite (pct unlock ou qm unlock).') }}" data-confirm-ok="{{ _('Annuler la sauvegarde') }}">
+                  <form method="post" data-ajax action="{{ url_for('proxmox_cancel', task_id=j.id) }}" data-confirm="{{ _('Annuler la sauvegarde de %(name)s ?', name=j.guest or j.vmid) }}" data-confirm-text="{{ _('La tâche est arrêtée sur Proxmox. Un fichier inachevé peut rester sur le stockage (à supprimer dans Proxmox), et la machine rester verrouillée — et éteinte en mode « Arrêt » : vérifiez-la ensuite (pct unlock ou qm unlock).') }}" data-confirm-ok="{{ _('Annuler la sauvegarde') }}">
                     <input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm">{{ _("Annuler") }}</button>
                   </form>{% endif %}</td>
               </tr>
@@ -274,7 +274,7 @@
       </div>
 
       <div class="panel-f pve-actions">
-        <form method="post" action="{{ url_for('proxmox_refresh', host_id=p.id) }}">
+        <form method="post" data-ajax action="{{ url_for('proxmox_refresh', host_id=p.id) }}">
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <button class="btn sm" title="{{ _('Relever de nouveau les machines et les sauvegardes') }}"><span class="spin"></span>{{ _("Actualiser") }}</button>
         </form>
@@ -284,12 +284,12 @@
         <details class="menu">
           <summary class="btn sm" aria-label="{{ _('Plus d’actions') }}">{{ _("Plus") }}</summary>
           <div class="menu-list menu-left" role="menu">
-            <form method="post" action="{{ url_for('proxmox_certificate', host_id=p.id) }}">
+            <form method="post" data-ajax action="{{ url_for('proxmox_certificate', host_id=p.id) }}">
               <input type="hidden" name="csrf" value="{{ csrf }}">
               <button class="menu-item" role="menuitem">{{ _("Relever de nouveau le certificat…") }}</button>
             </form>
             <hr>
-            <form method="post" action="{{ url_for('proxmox_delete', host_id=p.id) }}" data-confirm="{{ _('Retirer %(name)s de loco ?', name=p.name) }}" data-confirm-text="{{ _('loco oublie ce serveur, ses planifications et l’historique de ses sauvegardes. Les sauvegardes restent dans Proxmox ; pensez à y supprimer le jeton de loco.') }}" data-confirm-ok="{{ _('Retirer') }}">
+            <form method="post" data-ajax action="{{ url_for('proxmox_delete', host_id=p.id) }}" data-confirm="{{ _('Retirer %(name)s de loco ?', name=p.name) }}" data-confirm-text="{{ _('loco oublie ce serveur, ses planifications et l’historique de ses sauvegardes. Les sauvegardes restent dans Proxmox ; pensez à y supprimer le jeton de loco.') }}" data-confirm-ok="{{ _('Retirer') }}">
               <input type="hidden" name="csrf" value="{{ csrf }}">
               <button class="menu-item danger" role="menuitem">{{ _("Retirer de loco") }}</button>
             </form>
@@ -301,7 +301,7 @@
 
     {% if pve_manage %}
     <dialog id="pve-nas-{{ p.id }}" class="wide-dialog">
-      <form method="post" action="{{ url_for('proxmox_storage_add', host_id=p.id) }}">
+      <form method="post" data-ajax action="{{ url_for('proxmox_storage_add', host_id=p.id) }}">
         <div class="dlg-h"><h2>{{ _("Déclarer un NAS dans %(name)s", name=p.name) }}</h2><button type="button" class="dlg-x" data-close aria-label="{{ _('Fermer') }}" title="{{ _('Fermer (Échap)') }}">{{ x_icon }}</button></div>
         <div class="dlg-b dlg-stack">
           <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -377,13 +377,13 @@
           </dl>
           {% if ha_backup %}
           <div class="row hass-copy-actions">
-            <form method="post" action="{{ url_for('backups_homeassistant_copy', host_id=r.id) }}" class="row">
+            <form method="post" data-ajax action="{{ url_for('backups_homeassistant_copy', host_id=r.id) }}" class="row">
               <input type="hidden" name="csrf" value="{{ csrf }}">
               <button class="btn primary"{% if h.copying or not dest_ready or not r.host_key %} disabled{% endif %}><span class="spin"></span>{{ _("Copier maintenant") }}</button>
               <label class="check"><input type="checkbox" name="fresh" value="1"> {{ _("créer d'abord une sauvegarde complète") }}</label>
             </form>
             <button type="button" class="btn" data-open="#hass-plan-{{ r.id }}"{% if not dest_ready %} disabled{% endif %}>{{ sched_icon('calendar') }}<span>{{ _("Planifier…") }}</span></button>
-            <form method="post" action="{{ url_for('backups_homeassistant_keep', host_id=r.id) }}" class="row hass-keep">
+            <form method="post" data-ajax action="{{ url_for('backups_homeassistant_keep', host_id=r.id) }}" class="row hass-keep">
               <input type="hidden" name="csrf" value="{{ csrf }}">
               <label class="f inline"><span>{{ _("Copies gardées") }}</span><input type="number" name="keep" min="1" max="{{ keep_max }}" value="{{ st.keep }}" class="field-xs" required></label>
               <button class="btn sm">{{ _("Enregistrer") }}</button>
@@ -415,7 +415,7 @@
     </section>
     {% if ha_backup %}
     <dialog id="hass-plan-{{ r.id }}" class="wide-dialog">
-      <form method="post" action="{{ url_for('backup_plan_save') }}">
+      <form method="post" data-ajax action="{{ url_for('backup_plan_save') }}">
         <div class="dlg-h"><h2>{{ _("Planifier la copie de %(name)s", name=r.name) }}</h2><button type="button" class="dlg-x" data-close aria-label="{{ _('Fermer') }}" title="{{ _('Fermer (Échap)') }}">{{ x_icon }}</button></div>
         <div class="dlg-b dlg-stack">
           <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kind" value="homeassistant"><input type="hidden" name="host_id" value="{{ r.id }}">
@@ -495,7 +495,7 @@
               <input type="hidden" name="archive" value="{{ b.name }}">
               <button class="btn sm">{{ _("Restaurer") }}</button>
             </form>
-            <form method="post" action="{{ url_for('system_backup_delete', name=b.name) }}" data-confirm="{{ _('Supprimer « %(name)s » ?', name=b.name) }}" data-confirm-text="{{ _('Cette sauvegarde sera définitivement supprimée du serveur.') }}" data-confirm-ok="{{ _('Supprimer') }}">
+            <form method="post" data-ajax action="{{ url_for('system_backup_delete', name=b.name) }}" data-confirm="{{ _('Supprimer « %(name)s » ?', name=b.name) }}" data-confirm-text="{{ _('Cette sauvegarde sera définitivement supprimée du serveur.') }}" data-confirm-ok="{{ _('Supprimer') }}">
               <input type="hidden" name="csrf" value="{{ csrf }}">
               <button class="btn icon sm ghost danger" title="{{ _('Supprimer') }}" aria-label="{{ _('Supprimer %(name)s', name=b.name) }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg></button>
             </form>
@@ -510,7 +510,7 @@
       {% endif %}
       {% if can_backup and server_updates %}
       <div class="panel-b backup-settings">
-        <form method="post" action="{{ url_for('system_backup_retention') }}" class="backup-setting">
+        <form method="post" data-ajax action="{{ url_for('system_backup_retention') }}" class="backup-setting">
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <div class="backup-setting-text"><span class="set-label">{{ _("Sauvegardes conservées") }}</span><span class="muted small">{{ _("les plus anciennes au-delà sont supprimées") }}</span></div>
           <div class="row">

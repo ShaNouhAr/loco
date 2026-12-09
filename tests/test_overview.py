@@ -280,4 +280,4 @@ class TestLiveRefresh(OverviewTest):
             self.assertNotEqual(self.signature(viewer.c.get("/").get_data(as_text=True)), self.poll()["signature"])
 
     def test_page_polls_with_the_live_reload(self):
-        self.assertIn("status: function (d) { bind(d); reload(d); }", (ROOT / "portal/static/app.js").read_text())
+        self.assertIn("status: function (d) { bind(d); check(d); }", (ROOT / "portal/static/app.js").read_text())

@@ -28,7 +28,7 @@
   {% endif %}
 
   {% if manage %}
-  <form method="post" action="{{ url_for('wazuh_settings') }}" class="panel" id="reglages" autocomplete="off">
+  <form method="post" data-ajax action="{{ url_for('wazuh_settings') }}" class="panel" id="reglages" autocomplete="off">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <div class="panel-h"><h2>{{ _("Réglages") }}</h2><div class="aside">{{ _("valables pour les prochaines installations") }}</div></div>
     <div class="panel-b stack-sm">
@@ -71,11 +71,11 @@
       {{ cmd('wazuh-hostkey', 'for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done', '#') }}
     </div>
     <div class="panel-f row-between">
-      <form method="post" action="{{ url_for('wazuh_access_confirm') }}">
+      <form method="post" data-ajax action="{{ url_for('wazuh_access_confirm') }}">
         <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="cancel" value="1">
         <button class="linkbtn">{{ _("Annuler") }}</button>
       </form>
-      <form method="post" action="{{ url_for('wazuh_access_confirm') }}">
+      <form method="post" data-ajax action="{{ url_for('wazuh_access_confirm') }}">
         <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="nonce" value="{{ p.nonce }}">
         <button class="btn primary"><span class="spin"></span>{{ _("L'empreinte est la bonne : confirmer") }}</button>
       </form>
@@ -92,23 +92,23 @@
       </details>
     </div>
     <div class="panel-f row-between">
-      <form method="post" action="{{ url_for('wazuh_access_delete') }}" data-confirm="{{ _('Retirer l\'accès de loco au manager ?') }}" data-confirm-text="{{ _('Les prochains retraits laisseront l\'entrée des postes sur le manager. Retirez aussi la clé de loco des clés autorisées, sur le manager.') }}" data-confirm-ok="{{ _('Retirer') }}">
+      <form method="post" data-ajax action="{{ url_for('wazuh_access_delete') }}" data-confirm="{{ _('Retirer l\'accès de loco au manager ?') }}" data-confirm-text="{{ _('Les prochains retraits laisseront l\'entrée des postes sur le manager. Retirez aussi la clé de loco des clés autorisées, sur le manager.') }}" data-confirm-ok="{{ _('Retirer') }}">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <button class="linkbtn danger">{{ _("Retirer l'accès") }}</button>
       </form>
       <div class="row">
-        <form method="post" action="{{ url_for('wazuh_access') }}">
+        <form method="post" data-ajax action="{{ url_for('wazuh_access') }}">
           <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ssh_user" value="{{ cfg.ssh_user }}"><input type="hidden" name="ssh_port" value="{{ cfg.ssh_port }}">
           <button class="linkbtn">{{ _("Relever de nouveau la clé d'hôte") }}</button>
         </form>
-        <form method="post" action="{{ url_for('wazuh_access_test') }}">
+        <form method="post" data-ajax action="{{ url_for('wazuh_access_test') }}">
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <button class="btn"><span class="spin"></span>{{ _("Essayer l'accès") }}</button>
         </form>
       </div>
     </div>
     {% else %}
-    <form method="post" action="{{ url_for('wazuh_access') }}" autocomplete="off">
+    <form method="post" data-ajax action="{{ url_for('wazuh_access') }}" autocomplete="off">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <div class="panel-b stack-sm">
         <p class="muted">{{ _("Quand vous retirez l'agent Wazuh d'un poste, loco peut aussi effacer son entrée sur le manager. Il lui faut pour cela un accès SSH au manager, limité à cette seule opération. Sans lui, l'entrée reste sur le manager.") }}</p>
@@ -130,7 +130,7 @@
   </section>
   {% endif %}
 
-  <form method="post" action="{{ url_for('wazuh_install') }}" class="panel" data-pick-form>
+  <form method="post" data-ajax action="{{ url_for('wazuh_install') }}" class="panel" data-pick-form>
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <div class="panel-h"><h2>{{ _("Postes") }}{% if rows %} <span class="h-count" data-refresh="count">{{ rows|length }}</span>{% endif %}</h2><div class="aside">{{ _("Windows, Debian, Ubuntu et famille Red Hat") }}</div></div>
     {% if rows %}

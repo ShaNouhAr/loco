@@ -19,6 +19,7 @@
 </div>
 
 <div class="stack"{% if signature %} data-poll="{{ url_for('android_sources') }}" data-poll-kind="reload" data-poll-every="{{ 4000 if busy else 60000 }}" data-signature="{{ signature }}"{% endif %}>
+<div class="stack" data-refresh="sources">
   {% if check %}
   <section class="panel">
     <div class="panel-h"><h2>{{ _("Confirmer la clé de %(name)s", name=check.name) }}</h2></div>
@@ -93,5 +94,6 @@
     </section>
   </div>
   {% endif %}
+</div>
 </div>
 {% endblock %}

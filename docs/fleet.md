@@ -87,10 +87,20 @@ handed out; deleting the group does too.
 - **Custom name**: a device's page (*More → Custom name…* menu) lets you give it a more
   meaningful name, shown instead of its hostname in My fleet and in the search; the hostname stays visible.
   *Name devices* right (Administrator and Operator).
-- **Pages followed live**: My fleet, a device's page and the Wazuh page refresh in place when a device
-  or an action changes, without reloading; nothing is replaced while you are acting (dialog or menu open, typing,
-  ticked boxes, selected text), and an expanded log stays expanded. A transient error (loco restarting) is ignored
-  until the next reading.
+- **Pages followed live**: My fleet, a device's page, script runs, deployments, network devices, Home Assistant,
+  Proxmox, Wazuh, backups, file shares and the Android catalog follow the fleet without reloading. The server tells an
+  open page as soon as what it shows changes (WebSocket channel of the relay, `/live/ws`, through nginx with the
+  portal's access rules), then sends only the parts of the page that changed, merged in place: no blinking, the scroll
+  position, open menus, expanded logs and the chosen tab stay. Without that channel (hidden tab, relay off), the page
+  reads its state on its own as before. The part where you are acting (typing, ticked boxes, selected text, open menu)
+  waits until you are done, and only that part: an *Updates paused* pill says so, with *Update* not to wait. "Seen
+  3 min ago" moves on its own in the browser, and each device's last check-in comes with every reading. A transient
+  error (loco restarting) is retried a moment later, never by reloading onto an error page.
+- **Actions without reloading**: the forms of these pages (cancel an action, update, rename, settings of the device…)
+  are sent in the background: the page updates in place, the message shows as a notification, and the page stays where
+  it was. The heavy tabs of a device's page (*Packages*, *Installed software*) are sent when opened. Hovering a link of
+  the portal preloads its page (never a download or an action), and moving from one page to the next cross-fades
+  instead of going blank (browsers that support it).
 - **Updates one by one, live**: on a device's page, the *Updates* tab lets you tick
   some system updates (APT/RPM packages, Flatpak applications, or Windows updates) and start
   *Update the selection*; *Update* still does everything. While it runs, the page follows the progress

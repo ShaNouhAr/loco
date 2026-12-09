@@ -20,7 +20,7 @@
   <meta name="apple-mobile-web-app-title" content="loco">
   <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/icon-192.png') }}">
 </head>
-<body class="{% block body_class %}{% endblock %}">
+<body class="{% block body_class %}{% endblock %}" data-now="{{ now_epoch }}">
 <div class="bg-layer" aria-hidden="true"></div>
 {% block body %}
 {% set ep = request.endpoint or '' %}
@@ -216,8 +216,10 @@
 </dialog>
 {% endblock %}
 
-{% block toasts %}{# messages en notifications ; les écrans de connexion les affichent dans leur carte #}
-{% with messages = get_flashed_messages(with_categories=true) %}
+{% block toasts %}{# messages en notifications ; les écrans de connexion les affichent dans leur carte. Une actualisation
+   en place (X-Requested-With: refresh) ou un préchargement au survol ne les lisent pas : ils attendent la prochaine vraie
+   page, au lieu d'être perdus. #}
+{% with messages = get_flashed_messages(with_categories=true) if request.headers.get('X-Requested-With') != 'refresh' and 'prefetch' not in request.headers.get('Sec-Purpose', '') else [] %}
   {% for cat, msg in messages %}<span hidden data-flash="{{ msg }}" data-kind="{{ cat }}"></span>{% endfor %}
 {% endwith %}
 {% endblock %}

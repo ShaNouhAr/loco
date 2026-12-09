@@ -87,10 +87,21 @@ distribuidos; eliminar el grupo también.
 - **Nombre personalizado**: la ficha de un equipo (menú *Más → Nombre personalizado…*) permite darle un nombre más
   claro, mostrado en lugar de su nombre de host en Mi parque y en la búsqueda; el nombre de host sigue visible.
   Permiso *Nombrar los dispositivos* (Administrador y Operador).
-- **Páginas seguidas en directo**: Mi parque, la ficha de un equipo y la página Wazuh se actualizan en el sitio cuando un equipo
-  o una acción cambia, sin recargar; no se sustituye nada mientras usted actúa (ventana o menú abiertos, escritura,
-  casillas marcadas, texto seleccionado), y un registro desplegado sigue desplegado. Un error pasajero (loco reiniciándose) se ignora
-  hasta la siguiente lectura.
+- **Páginas seguidas en directo**: Mi parque, la ficha de un equipo, la ejecución de un script, los despliegues, los
+  equipos de red, Home Assistant, Proxmox, Wazuh, las copias de seguridad, los recursos compartidos y el catálogo
+  Android siguen el parque sin recargarse. El servidor avisa a una página abierta en cuanto cambia lo que muestra (canal
+  WebSocket del relé, `/live/ws`, servido por nginx con las reglas de acceso del portal) y solo envía las partes de la
+  página que cambiaron, fusionadas en el sitio: sin parpadeo, el desplazamiento, los menús abiertos, los registros
+  desplegados y la pestaña elegida se mantienen. Sin ese canal (pestaña oculta, relé apagado), la página consulta su
+  estado sola, como antes. La parte en la que usted actúa (escritura, casillas marcadas, texto seleccionado, menú
+  abierto) espera a que termine, y solo ella: una píldora *Actualización en pausa* lo indica, con *Actualizar* para no
+  esperar. «Visto hace 3 min» avanza solo en el navegador, y el último contacto de cada equipo llega con cada consulta.
+  Un error pasajero (loco reiniciándose) se reintenta un poco más tarde, nunca recargando sobre una página de error.
+- **Acciones sin recargar**: los formularios de estas páginas (cancelar una acción, actualizar, renombrar, ajustes del
+  equipo…) se envían en segundo plano: la página se actualiza en el sitio, el mensaje aparece como notificación y la
+  página se queda donde estaba. Las pestañas pesadas de la ficha (*Paquetes*, *Software instalado*) se envían al
+  abrirlas. Pasar el ratón sobre un enlace del portal precarga su página (nunca una descarga ni una acción), y el paso
+  de una página a otra se hace con un fundido encadenado en lugar de una pantalla en blanco (navegadores que lo admiten).
 - **Actualizaciones una a una, en directo**: en la ficha de un equipo, la pestaña *Actualizaciones* permite marcar
   algunas actualizaciones del sistema (paquetes APT/RPM, aplicaciones Flatpak o actualizaciones de Windows) y lanzar
   *Actualizar la selección*; *Actualizar* sigue haciéndolo todo. Durante la ejecución, la ficha sigue el avance

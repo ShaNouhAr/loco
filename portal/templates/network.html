@@ -14,6 +14,7 @@
 </div>
 
 <div class="stack" data-poll="{{ url_for('network') }}" data-poll-kind="reload" data-poll-every="8000" data-signature="{{ signature }}">
+<div class="stack" data-refresh="net">
 {% if not ssh %}
 <div class="note err"><p>{{ _("Le client SSH (commande ssh) n'est pas installé sur ce serveur : loco ne peut pas se relier aux switchs. Installez le paquet openssh-client, puis rechargez cette page.") }}</p></div>
 {% endif %}
@@ -26,7 +27,7 @@
       <thead><tr><th>{{ _("Équipement") }}</th><th>{{ _("Adresse") }}</th><th>{{ _("État") }}</th><th class="hide-sm">{{ _("Ressources") }}</th></tr></thead>
       <tbody>
       {% for nd in rows %}
-        <tr>
+        <tr data-key="equipement-{{ nd.id }}">
           <td><span class="nowrap"><span class="st {{ 'ok' if nd.online else 'err' }} device-availability" role="img" aria-label="{{ nd.family }}"></span>
             <span class="device-icon ha-fleet-icon" aria-hidden="true">{{ nav_icon('shield' if nd.kind == 'firewall' else 'network') }}</span><a href="{{ url_for('network_device', dev_id=nd.id) }}" class="host nowrap">{{ nd.name }}</a></span>
             <span class="sub">{{ nd.family }}{% if nd.model %} · {{ nd.model }}{% endif %}{% if nd.version %} · {{ nd.version }}{% endif %}</span></td>
@@ -57,14 +58,14 @@
       <thead><tr><th>{{ _("Firmware") }}</th><th>{{ _("Modèles") }}</th><th>{{ _("Fichier") }}</th><th>{{ _("Plus récent sur") }}</th><th></th></tr></thead>
       <tbody>
       {% for fw in firmware %}
-        <tr>
+        <tr data-key="firmware-{{ fw.id }}">
           <td><strong>{{ families[fw.family].label if fw.family in families else fw.family }}</strong> <span class="mono">{{ fw.version }}</span>
             <span class="sub">{{ _("déposé le %(d)s par %(who)s", d=fw.uploaded_at|date_fr, who=fw.uploaded_by) }}</span></td>
           <td data-label="{{ _('Modèles') }}">{% if fw.models %}<span class="mono">{{ fw.models }}</span>{% else %}<span class="muted">{{ _("tous") }}</span>{% endif %}</td>
           <td data-label="{{ _('Fichier') }}"><span class="mono">{{ fw.filename }}</span><span class="sub">{{ fw.size|human }} · <span class="mono" title="SHA-256 {{ fw.sha256 }}">SHA-256 {{ fw.sha256[:16] }}…</span></span></td>
           <td data-label="{{ _('Plus récent sur') }}">{% if used.get(fw.id) %}{{ ngettext('%(num)s équipement', '%(num)s équipements', used[fw.id]) }}{% else %}<span class="muted">{{ _("aucun") }}</span>{% endif %}</td>
           <td class="right">{% if can('network.firmware') %}
-            <form method="post" action="{{ url_for('network_firmware_delete', fw_id=fw.id) }}" data-confirm="{{ _('Retirer ce firmware de la bibliothèque ?') }}" data-confirm-text="{{ _('Le fichier est supprimé de loco ; les équipements qui l’ont déjà gardent leur version.') }}" data-confirm-ok="{{ _('Retirer') }}">
+            <form method="post" data-ajax action="{{ url_for('network_firmware_delete', fw_id=fw.id) }}" data-confirm="{{ _('Retirer ce firmware de la bibliothèque ?') }}" data-confirm-text="{{ _('Le fichier est supprimé de loco ; les équipements qui l’ont déjà gardent leur version.') }}" data-confirm-ok="{{ _('Retirer') }}">
               <input type="hidden" name="csrf" value="{{ csrf }}">
               <button class="btn sm icon danger" aria-label="{{ _('Retirer') }}" title="{{ _('Retirer') }}">{{ ui_icon('trash') }}</button>
             </form>{% endif %}</td>
@@ -78,10 +79,11 @@
   {% endif %}
 </section>
 </div>
+</div>
 
 {% if manage %}
 <dialog id="net-add">
-  <form method="post" action="{{ url_for('network_add') }}" autocomplete="off">
+  <form method="post" data-ajax action="{{ url_for('network_add') }}" autocomplete="off">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <div class="dlg-h">
       <div><h2>{{ _("Ajouter un équipement") }}</h2><p>{{ _("loco s'y connecte en SSH (et par l'API HTTPS pour Stormshield) avec ce compte.") }}</p></div>

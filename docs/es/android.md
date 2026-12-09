@@ -124,6 +124,11 @@ La aplicación mantiene el contacto con la pantalla apagada y el dispositivo blo
 - **Siempre accesible** (pantalla de la aplicación) la mantiene despierta también con batería, a costa de un consumo
   mayor.
 
+Una acción pedida desde loco (actualización, instalación, inventario…) llega enseguida a un dispositivo despierto: la
+aplicación vuelve en cuanto el servidor le indica una acción pendiente (aplicación 2.222 o posterior), en lugar de
+esperar a su siguiente contacto. La ficha del dispositivo dice cuándo saldrá: *transmitida en un segundo* cuando el
+dispositivo mantiene su canal persistente, si no *en el próximo contacto, hacia las 14:32*.
+
 Hace falta que la **optimización de la batería** esté desactivada para loco; si no, Android corta también su red en reposo:
 la aplicación la pide por sí misma (una vez por versión) y mantiene la línea *Funcionamiento en segundo plano* mientras
 no lo esté. En un dispositivo emparejado por adb, loco la desactiva él mismo en cuanto vuelve (ajuste restablecido,

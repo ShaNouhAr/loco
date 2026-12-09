@@ -124,6 +124,11 @@ L'application garde le contact écran éteint et appareil verrouillé (applicati
 - **Toujours joignable** (écran de l'application) la garde éveillée aussi sur batterie, au prix d'une consommation plus
   forte.
 
+Une action demandée depuis loco (mise à jour, installation, inventaire…) parvient tout de suite à un appareil éveillé :
+l'application revient dès que le serveur lui signale une action en attente (application 2.222 ou plus), au lieu
+d'attendre son contact suivant. La fiche de l'appareil dit quand elle partira : *transmise dans la seconde* quand
+l'appareil tient son canal persistant, sinon *au prochain contact, vers 14:32*.
+
 Il faut que l'**optimisation de la batterie** soit levée pour loco, sinon Android coupe aussi son réseau en veille :
 l'application la demande d'elle-même (une fois par version) et garde la ligne *Fonctionnement en arrière-plan* tant
 qu'elle ne l'est pas. Sur un appareil appairé en adb, loco la lève lui-même dès qu'elle revient (réglage remis à zéro,

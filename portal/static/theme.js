@@ -12,6 +12,12 @@
     var nav = performance.getEntriesByType("navigation")[0];
     if (nav && nav.type === "reload") root.classList.add("no-enter");
   } catch (e) { /* mesure indisponible : animation d'entrée conservée */ }
+  // Fondu enchaîné d'une page à l'autre (style.css, @view-transition) : une transition interrompue (nouvelle navigation
+  // aussitôt, page déjà affichée) n'est pas une erreur de la page. Écouté ici, avant le premier affichage.
+  window.addEventListener("unhandledrejection", function (e) {
+    var r = e.reason;
+    if (r && (r.name === "InvalidStateError" || r.name === "AbortError") && /transition/i.test(r.message || "")) e.preventDefault();
+  });
   var n = parseInt(root.getAttribute("data-alpha"), 10);
   if (n >= 0 && n < 100) root.style.setProperty("--surface-alpha", (n / 100).toFixed(2));
   // Couleur de l'entreprise (accent « brand ») et texte lisible dessus, choisis par l'administration de l'instance.

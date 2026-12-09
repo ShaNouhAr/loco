@@ -63,7 +63,7 @@ class Front(socketserver.BaseRequestHandler):
                 return
             head += chunk
         path = head.split(b" ", 2)[1] if head.count(b" ") >= 2 else b""
-        persistent = path == b"/agent/relay" or re.match(rb"^/fleet/session/[0-9a-f]+/ws$", path)
+        persistent = path in (b"/agent/relay", b"/live/ws") or re.match(rb"^/fleet/session/[0-9a-f]+/ws$", path)
         with socket.create_connection(("127.0.0.1", sessions_relay.port if persistent else server.server_port)) as backend:
             backend.sendall(head)
             pair = {self.request: backend, backend: self.request}
@@ -530,7 +530,7 @@ class TestRefreshInPlace(BrowserTest):
         dialog.locator("label", has_text="Par vagues").click()                           # les choix du formulaire remplacé vivent
         expect(dialog.locator("[name=wave_size]")).to_be_visible()
 
-    def test_nothing_is_replaced_under_an_open_menu(self):
+    def test_nothing_is_replaced_under_an_open_menu_but_the_rest_follows(self):
         add_devices(2, prefix="pc")
         add_devices(1, prefix="eteint", last_seen=stamp(3))
         self.page.goto("/fleet")
@@ -538,9 +538,12 @@ class TestRefreshInPlace(BrowserTest):
                                       document.querySelector('[data-refresh=actions]').appendChild(d); }""")
         with transaction() as conn:
             conn.execute("UPDATE devices SET last_seen=? WHERE hostname='eteint-000'", (stamp(),))
-        self.page.wait_for_timeout(20000)                                                # un relevé au moins (toutes les 15 s)
+        # La liste suit (le serveur prévient), la zone du menu ouvert attend, et la page le dit.
+        expect(self.page.locator("tr", has_text="eteint-000").locator(".device-availability")).to_have_class(re.compile(r"\bok\b"), timeout=LONG)
         expect(self.page.locator("#essai")).to_have_count(1)
-        expect(self.page.locator("tr", has_text="eteint-000").locator(".device-availability")).to_have_class(re.compile(r"\berr\b"))
+        expect(self.page.locator(".live-paused")).to_contain_text("Actualisation en pause")
+        self.page.evaluate("document.getElementById('essai').remove()")                   # menu refermé : la zone rattrape
+        expect(self.page.locator(".live-paused")).to_have_count(0, timeout=LONG)
 
     def test_a_first_machine_reloads_the_page(self):
         # La liste n'existe pas encore : la structure diffère, la page se recharge comme avant.
@@ -628,6 +631,142 @@ class TestLiveRefresh(BrowserTest):
         row = self.page.locator("#fleet-table tbody tr", has_text="eteint-000")
         expect(row.locator(".device-availability")).to_have_class(re.compile(r"\bok\b"), timeout=LONG)   # puis elle reprend
         self.assertTrue(self.page.evaluate("window.notReloaded || null"))
+
+
+class TestFluidPages(BrowserTest):
+    """2.222.0 : actions sans rechargement, zones fusionnées en place, changements poussés par le serveur, heures relatives
+    qui avancent seules, onglets lourds chargés à leur ouverture."""
+
+    def linux(self, ip, inventory=None):
+        agent = Agent(dict(LINUX, hostname="srv-" + ip.rsplit(".", 1)[1]), ip)
+        agent.enroll()
+        agent.checkin({"updates": []} if inventory is None else inventory)
+        return agent, device(agent.uid)["id"]
+
+    def queue(self, dev_id, action="scan"):
+        with transaction() as conn:
+            return conn.execute("INSERT INTO device_commands (device_id, action, created_at, created_by) VALUES (?,?,?,?)",
+                                (dev_id, action, stamp(), "admin")).lastrowid
+
+    def test_an_action_updates_the_page_in_place_and_keeps_the_scroll(self):
+        _agent, dev_id = self.linux("192.168.47.20")
+        self.queue(dev_id)
+        self.page.goto(f"/fleet/{dev_id}")
+        self.page.evaluate("""() => { const s = document.createElement('div'); s.style.height = '1600px';
+                                      document.querySelector('main').prepend(s); window.notReloaded = true; }""")
+        cancel = self.page.locator(".pending-cancel button")
+        cancel.scroll_into_view_if_needed()
+        before = self.page.evaluate("scrollY")
+        self.assertGreater(before, 1000)
+        cancel.click()
+        expect(self.page.locator(".pending-item")).to_have_count(0, timeout=LONG)
+        expect(self.page.locator(".toast")).to_have_count(1)                              # le message de l'action, en notification
+        self.assertTrue(self.page.evaluate("window.notReloaded || null"), "l'action devait mettre la fiche à jour sans la recharger")
+        self.assertLess(abs(self.page.evaluate("scrollY") - before), 50)
+
+    def test_an_action_from_outside_a_zone_reloads_but_keeps_the_position_and_the_message(self):
+        _agent, dev_id = self.linux("192.168.47.21")
+        self.page.goto(f"/fleet/{dev_id}")
+        self.page.click("summary[aria-label='Autres actions']")
+        self.page.locator("button.menu-item", has_text="Nom personnalisé").click()
+        dialog = self.page.locator("dialog#rename")
+        dialog.locator("[name=label]").fill("Serveur de la compta")
+        dialog.locator("button.primary").click()
+        expect(self.page.locator(".device-head")).to_contain_text("Serveur de la compta", timeout=LONG)
+        expect(self.page.locator(".toast")).to_have_count(1)
+
+    def test_ticked_devices_stay_ticked_while_the_list_follows(self):
+        add_devices(2, prefix="pc")
+        add_devices(1, prefix="eteint", last_seen=stamp(3))
+        self.page.goto("/fleet")
+        self.page.evaluate("window.notReloaded = true")
+        self.page.locator("tr", has_text="pc-000").locator("[data-select]").check()
+        with transaction() as conn:
+            conn.execute("UPDATE devices SET last_seen=? WHERE hostname='eteint-000'", (stamp(),))
+        row = self.page.locator("tr", has_text="eteint-000")
+        expect(row.locator(".device-availability")).to_have_class(re.compile(r"\bok\b"), timeout=LONG)
+        expect(self.page.locator("tr", has_text="pc-000").locator("[data-select]")).to_be_checked()
+        expect(self.page.locator("[data-select-bar]")).to_be_visible()
+        self.assertTrue(self.page.evaluate("window.notReloaded || null"))
+        expect(self.page.locator(".live-paused")).to_have_count(0)                        # rien n'attend : la sélection est gardée
+
+    def test_the_supervision_tab_no_longer_freezes_the_page(self):
+        agent, dev_id = self.linux("192.168.47.22")
+        self.page.goto(f"/fleet/{dev_id}#supervision")
+        expect(self.page.locator("[data-panel=supervision]")).to_be_visible()
+        self.page.evaluate("window.notReloaded = true")
+        cmd = self.queue(dev_id)
+        agent.checkin()
+        agent.result(cmd, "success", "fait")
+        expect(self.page.locator("[data-tab=historique] .h-count")).to_have_text("1", timeout=LONG)
+        expect(self.page.locator("[data-tab=supervision]")).to_have_attribute("aria-selected", "true")
+        expect(self.page.locator("[data-panel=supervision]")).to_be_visible()
+        self.assertTrue(self.page.evaluate("window.notReloaded || null"))
+
+    def test_changes_are_pushed_within_seconds(self):
+        add_devices(1, prefix="pc")
+        add_devices(1, prefix="eteint", last_seen=stamp(3))
+        self.page.goto("/fleet")
+        self.page.wait_for_timeout(2500)                                                  # canal ouvert, premier état reçu
+        started = time.monotonic()
+        with transaction() as conn:
+            conn.execute("UPDATE devices SET last_seen=? WHERE hostname='eteint-000'", (stamp(),))
+        expect(self.page.locator("tr", has_text="eteint-000").locator(".device-availability")).to_have_class(re.compile(r"\bok\b"), timeout=8000)
+        self.assertLess(time.monotonic() - started, 8)                                   # le relevé seul en prendrait jusqu'à 60
+
+    def test_seen_moves_with_each_contact_without_refreshing_the_list(self):
+        agent, _dev_id = self.linux("192.168.47.23")
+        with transaction() as conn:
+            conn.execute("UPDATE devices SET last_seen=? WHERE uid=?",
+                         ((datetime.datetime.now() - datetime.timedelta(minutes=4)).strftime("%Y-%m-%d %H:%M:%S"), agent.uid))
+        self.page.goto("/fleet")
+        seen = self.page.locator("tr", has_text="srv-23").locator("[data-ago]")
+        expect(seen).to_have_text("vu il y a 4 min")
+        agent.checkin()
+        expect(seen).to_have_text("vu à l'instant", timeout=8000)
+        expect(self.page.locator("#fleet-table tbody tr.changed")).to_have_count(0)      # rien d'autre n'a bougé
+
+    def test_heavy_tabs_arrive_when_opened_and_their_filters_work(self):
+        packages = [{"name": f"paquet-{i:03d}", "version": "1.0", "arch": "amd64", "manual": i % 2 == 0, "size": 1000} for i in range(40)]
+        _agent, dev_id = self.linux("192.168.47.24", {"updates": [], "packages": packages})
+        self.page.goto(f"/fleet/{dev_id}")
+        expect(self.page.locator("#packages")).to_have_count(0)
+        self.page.click("[data-tab=paquets]")
+        expect(self.page.locator("#packages tbody tr")).to_have_count(40, timeout=LONG)
+        self.page.locator("[data-panel=paquets] input[type=search]").fill("paquet-01")
+        expect(self.page.locator("#packages tbody tr:not(.hidden)")).to_have_count(10)
+        self.page.locator("[data-panel=paquets] input[type=search]").fill("")
+        self.page.click("[data-chip=manual]")
+        expect(self.page.locator("#packages tbody tr:not(.hidden)")).to_have_count(20)
+        self.page.goto(f"/fleet/{dev_id}#paquets")                                       # onglet désigné par l'adresse
+        expect(self.page.locator("#packages tbody tr")).to_have_count(40, timeout=LONG)
+
+    def test_a_script_run_follows_without_reloading(self):
+        agent, dev_id = self.linux("192.168.47.25")
+        admin = fixture.Browser()
+        admin.login("admin", fixture.ADMIN_PW)
+        r = admin.post("/fleet/scripts/save", {"name": "Essai", "platform": "linux", "description": "", "content": "echo ok"},
+                       page="/fleet/scripts")
+        sid = int(r.headers["Location"].rstrip("/").split("/")[-1])
+        r = admin.post(f"/fleet/scripts/{sid}/run", {"version": "1", "device": str(dev_id)}, page="/fleet/scripts")
+        run_path = "/" + r.headers["Location"].split("/", 3)[3] if r.headers["Location"].startswith("http") else r.headers["Location"]
+        self.page.goto(run_path)
+        self.page.evaluate("window.notReloaded = true")
+        command = agent.checkin().get_json()["commands"][0]
+        agent.result(command["id"], "success", "ok")
+        expect(self.page.locator("[data-refresh=run] .st.ok").first).to_be_visible(timeout=LONG)
+        self.assertTrue(self.page.evaluate("window.notReloaded || null"), "le déroulé devait suivre sans recharger la page")
+
+    def test_hovering_a_link_prefetches_its_page(self):
+        add_devices(1, prefix="pc")
+        self.page.goto("/fleet")
+        link = self.page.locator("#fleet-table a.host").first
+        link.hover()
+        self.page.wait_for_timeout(1200)
+        link.click()
+        self.page.wait_for_url(re.compile(r"/fleet/\d+$"))
+        kind = self.page.evaluate("performance.getEntriesByType('navigation')[0].deliveryType")
+        self.assertEqual(kind, "navigational-prefetch")
 
 
 class TestCatalog(BrowserTest):

@@ -134,7 +134,7 @@
     {{ nav_icon('folder') }}
     <strong>{{ _("Samba n'est pas installé sur ce serveur") }}</strong>
     <span>{{ _("loco installe le serveur Samba depuis les dépôts du système (smbd et ses outils, sans NetBIOS ni imprimantes), puis le règle lui-même : comptes seulement, aucun accès invité, SMB 2 ou plus récent, réseaux des postes de loco seulement.") }}</span>
-    {% if manage %}<form method="post" action="{{ url_for('shares_install') }}">
+    {% if manage %}<form method="post" data-ajax action="{{ url_for('shares_install') }}">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <button class="btn primary"><span class="spin"></span>{{ _("Installer Samba") }}</button>
     </form>{% endif %}
@@ -143,7 +143,7 @@
 {% elif st.installed and not st.managed %}
 <div class="note warn">
   <p>{{ _("Samba est déjà installé et réglé sur ce serveur, en dehors de loco : loco ne touche pas à sa configuration.") }}</p>
-  {% if manage %}<form method="post" action="{{ url_for('shares_takeover') }}" data-confirm="{{ _('Laisser loco gérer Samba ?') }}" data-confirm-text="{{ _('La configuration actuelle (/etc/samba/smb.conf) est remplacée par celle de loco ; une copie est gardée dans /etc/samba/smb.conf.avant-loco. Les partages qu’elle décrivait ne sont plus servis.') }}" data-confirm-ok="{{ _('Laisser loco gérer Samba') }}">
+  {% if manage %}<form method="post" data-ajax action="{{ url_for('shares_takeover') }}" data-confirm="{{ _('Laisser loco gérer Samba ?') }}" data-confirm-text="{{ _('La configuration actuelle (/etc/samba/smb.conf) est remplacée par celle de loco ; une copie est gardée dans /etc/samba/smb.conf.avant-loco. Les partages qu’elle décrivait ne sont plus servis.') }}" data-confirm-ok="{{ _('Laisser loco gérer Samba') }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <button class="btn"><span class="spin"></span>{{ _("Laisser loco gérer Samba") }}</button>
   </form>{% endif %}
@@ -199,7 +199,7 @@
         <div class="share-card-t"><strong><span class="ti">{{ nav_icon('folder') }}</span>{{ s.name }}</strong><span class="sub">{{ s.comment or s.path }}</span></div>
         {% if manage %}<div class="row-actions">
           <button type="button" class="btn icon sm ghost" data-open="#share-edit-{{ s.id }}" title="{{ _('Modifier') }}" aria-label="{{ _('Modifier le partage %(name)s', name=s.name) }}">{{ ui_icon('edit') }}</button>
-          <form method="post" action="{{ url_for('shares_delete', share_id=s.id) }}" data-confirm="{{ _('Retirer le partage %(name)s ?', name=s.name) }}" data-confirm-text="{{ _('Il n’est plus servi sur le réseau. Ses fichiers restent sur le serveur, dans %(path)s.', path=s.path) }}" data-confirm-ok="{{ _('Retirer') }}">
+          <form method="post" data-ajax action="{{ url_for('shares_delete', share_id=s.id) }}" data-confirm="{{ _('Retirer le partage %(name)s ?', name=s.name) }}" data-confirm-text="{{ _('Il n’est plus servi sur le réseau. Ses fichiers restent sur le serveur, dans %(path)s.', path=s.path) }}" data-confirm-ok="{{ _('Retirer') }}">
             <input type="hidden" name="csrf" value="{{ csrf }}">
             <button class="btn icon sm ghost danger" title="{{ _('Retirer le partage') }}" aria-label="{{ _('Retirer le partage %(name)s', name=s.name) }}">{{ ui_icon('trash') }}</button>
           </form>
@@ -245,7 +245,7 @@
         <thead><tr><th>{{ _("Utilisateur") }}</th><th>{{ _("Partages") }}</th><th>{{ _("Mot de passe") }}</th><th></th></tr></thead>
         <tbody>
         {% for a in users %}
-          <tr{% if a.off %} class="is-off"{% endif %}>
+          <tr data-key="utilisateur-{{ a.login }}"{% if a.off %} class="is-off"{% endif %}>
             <td><span class="share-user">{{ avatar(a.login, big=True) }}<span><strong class="mono">{{ a.login }}</strong>
               {% if a.linked %}<span class="pill">{{ _("compte loco") }}</span>{% else %}<span class="pill">{{ _("Samba seul") }}</span>{% endif %}
               {% if a.off %}<span class="pill warn">{{ _("désactivé") }}</span>{% elif a.connected %}<span class="pill ok">{{ _("connecté") }}</span>{% endif %}
@@ -255,11 +255,11 @@
             <td data-label="{{ _('Mot de passe') }}">{% if a.in_samba %}{{ _("défini le %(v)s", v=a.password_at|date_fr) }}{% else %}<span class="warn-text">{{ _("pas encore posé dans Samba") }}</span>{% endif %}</td>
             <td class="right card-action">{% if manage %}<div class="row-actions">
               <button type="button" class="btn icon sm ghost" data-open="#share-user-{{ a.id }}" title="{{ _('Modifier, mot de passe et droits') }}" aria-label="{{ _('Modifier %(login)s : mot de passe et droits', login=a.login) }}">{{ ui_icon('edit') }}</button>
-              <form method="post" action="{{ url_for('shares_user_toggle', account_id=a.id) }}">
+              <form method="post" data-ajax action="{{ url_for('shares_user_toggle', account_id=a.id) }}">
                 <input type="hidden" name="csrf" value="{{ csrf }}">
                 <button class="btn icon sm ghost" title="{{ _('Réactiver') if a.disabled else _('Désactiver') }}" aria-label="{{ _('Réactiver %(login)s', login=a.login) if a.disabled else _('Désactiver %(login)s', login=a.login) }}">{{ ui_icon('power') }}</button>
               </form>
-              <form method="post" action="{{ url_for('shares_user_delete', account_id=a.id) }}" data-confirm="{{ _('Retirer l’utilisateur Samba %(login)s ?', login=a.login) }}" data-confirm-text="{{ _('Il ne peut plus se connecter à aucun partage ; les fichiers qu’il y a déposés restent en place.') }}{% if a.linked %} {{ _('Son compte loco n’est pas touché.') }}{% endif %}" data-confirm-ok="{{ _('Retirer') }}">
+              <form method="post" data-ajax action="{{ url_for('shares_user_delete', account_id=a.id) }}" data-confirm="{{ _('Retirer l’utilisateur Samba %(login)s ?', login=a.login) }}" data-confirm-text="{{ _('Il ne peut plus se connecter à aucun partage ; les fichiers qu’il y a déposés restent en place.') }}{% if a.linked %} {{ _('Son compte loco n’est pas touché.') }}{% endif %}" data-confirm-ok="{{ _('Retirer') }}">
                 <input type="hidden" name="csrf" value="{{ csrf }}">
                 <button class="btn icon sm ghost danger" title="{{ _('Retirer de Samba') }}" aria-label="{{ _('Retirer %(login)s de Samba', login=a.login) }}">{{ ui_icon('trash') }}</button>
               </form>
@@ -304,7 +304,7 @@
   </section>
   {% if manage %}{% for c in connections if c.pid %}
   <dialog id="share-cut-{{ c.pid }}">
-    <form method="post" action="{{ url_for('shares_session_cut') }}">
+    <form method="post" data-ajax action="{{ url_for('shares_session_cut') }}">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="pid" value="{{ c.pid }}"><input type="hidden" name="uid" value="{{ c.uid }}">
       <div class="dlg-h">
@@ -329,7 +329,7 @@
 
 {% if manage and ready %}
 <dialog id="share-add" class="wide-dialog">
-  <form method="post" action="{{ url_for('shares_add') }}" autocomplete="off" data-share-form>
+  <form method="post" data-ajax action="{{ url_for('shares_add') }}" autocomplete="off" data-share-form>
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <div class="dlg-h">
       <div><h2>{{ _("Ajouter un partage") }}</h2><p>{{ _("Un dossier créé par loco sur la partition choisie, servi sur le réseau.") }}</p></div>
@@ -371,7 +371,7 @@
 
 {% for s in shares %}{% set p = partitions|selectattr('mount', 'equalto', s.mount)|first %}
 <dialog id="share-edit-{{ s.id }}" class="wide-dialog">
-  <form method="post" action="{{ url_for('shares_edit', share_id=s.id) }}" autocomplete="off" data-share-form>
+  <form method="post" data-ajax action="{{ url_for('shares_edit', share_id=s.id) }}" autocomplete="off" data-share-form>
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <div class="dlg-h">
       <div><h2>{{ _("Modifier %(name)s", name=s.name) }}</h2><p class="mono">{{ s.path }}</p></div>
@@ -400,7 +400,7 @@
 {% endfor %}
 
 <dialog id="share-user-add" class="wide-dialog">
-  <form method="post" action="{{ url_for('shares_user_add') }}" autocomplete="off" data-password-form data-username="" data-min="{{ min_password }}" data-share-user>
+  <form method="post" data-ajax action="{{ url_for('shares_user_add') }}" autocomplete="off" data-password-form data-username="" data-min="{{ min_password }}" data-share-user>
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <div class="dlg-h">
       <div><h2>{{ _("Ajouter un utilisateur Samba") }}</h2><p>{{ _("Il se connecte aux partages avec cet identifiant et ce mot de passe.") }}</p></div>
@@ -434,7 +434,7 @@
 
 {% for a in users %}
 <dialog id="share-user-{{ a.id }}" class="wide-dialog">
-  <form method="post" action="{{ url_for('shares_user_edit', account_id=a.id) }}" autocomplete="off" data-password-form data-username="" data-min="{{ min_password }}">
+  <form method="post" data-ajax action="{{ url_for('shares_user_edit', account_id=a.id) }}" autocomplete="off" data-password-form data-username="" data-min="{{ min_password }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <div class="dlg-h">
       <div><h2>{{ _("Modifier %(name)s", name=a.login) }}</h2><p>{{ _("Compte loco") if a.linked else _("Utilisateur Samba seul, sans accès à loco") }}</p></div>

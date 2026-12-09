@@ -44,7 +44,7 @@
           {% if can('homeassistant.backup') %}
           {% if v.saving %}<button type="button" class="btn loading" disabled><span class="spin"></span>{{ _("Sauvegarde en cours") }}</button>
           {% else %}
-          <form method="post" action="{{ url_for('homeassistant_backup', host_id=h.id) }}">
+          <form method="post" data-ajax action="{{ url_for('homeassistant_backup', host_id=h.id) }}">
             <input type="hidden" name="csrf" value="{{ csrf }}">
             <button class="btn" title="{{ _('Sauvegarde complète, gardée dans Home Assistant') }}"><span class="spin"></span>{{ _("Sauvegarder") }}</button>
           </form>
@@ -56,11 +56,11 @@
           <details class="menu">
             <summary class="btn">{{ _("Redémarrer") }}</summary>
             <div class="menu-list menu-left" role="menu">
-              <form method="post" action="{{ url_for('homeassistant_restart', host_id=h.id) }}" data-confirm="{{ _('Redémarrer Home Assistant sur %(name)s ?', name=h.name) }}" data-confirm-text="{{ _('Home Assistant s’arrête puis repart : automatisations et tableaux de bord sont indisponibles une à deux minutes. Les modules complémentaires continuent de tourner.') }}" data-confirm-ok="{{ _('Redémarrer') }}">
+              <form method="post" data-ajax action="{{ url_for('homeassistant_restart', host_id=h.id) }}" data-confirm="{{ _('Redémarrer Home Assistant sur %(name)s ?', name=h.name) }}" data-confirm-text="{{ _('Home Assistant s’arrête puis repart : automatisations et tableaux de bord sont indisponibles une à deux minutes. Les modules complémentaires continuent de tourner.') }}" data-confirm-ok="{{ _('Redémarrer') }}">
                 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="what" value="core">
                 <button class="menu-item" role="menuitem">Home Assistant</button>
               </form>
-              <form method="post" action="{{ url_for('homeassistant_restart', host_id=h.id) }}" data-confirm="{{ _('Redémarrer le système de %(name)s ?', name=h.name) }}" data-confirm-text="{{ _('Toute la machine redémarre : Home Assistant et ses modules sont indisponibles quelques minutes. loco suit son retour.') }}" data-confirm-ok="{{ _('Redémarrer') }}">
+              <form method="post" data-ajax action="{{ url_for('homeassistant_restart', host_id=h.id) }}" data-confirm="{{ _('Redémarrer le système de %(name)s ?', name=h.name) }}" data-confirm-text="{{ _('Toute la machine redémarre : Home Assistant et ses modules sont indisponibles quelques minutes. loco suit son retour.') }}" data-confirm-ok="{{ _('Redémarrer') }}">
                 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="what" value="host">
                 <button class="menu-item" role="menuitem">{{ _("Le système (toute la machine)") }}</button>
               </form>
@@ -68,7 +68,7 @@
           </details>
           {% endif %}
           {% endif %}
-          <form method="post" action="{{ url_for('homeassistant_refresh', host_id=h.id) }}">
+          <form method="post" data-ajax action="{{ url_for('homeassistant_refresh', host_id=h.id) }}">
             <input type="hidden" name="csrf" value="{{ csrf }}">
             <button class="btn" title="{{ _('Relever de nouveau l’état de Home Assistant') }}"><span class="spin"></span>{{ _("Actualiser") }}</button>
           </form>
@@ -76,12 +76,12 @@
           <details class="menu">
             <summary class="btn" aria-label="{{ _('Plus d’actions') }}">{{ _("Plus") }}</summary>
             <div class="menu-list menu-left" role="menu">
-              <form method="post" action="{{ url_for('homeassistant_hostkey', host_id=h.id) }}">
+              <form method="post" data-ajax action="{{ url_for('homeassistant_hostkey', host_id=h.id) }}">
                 <input type="hidden" name="csrf" value="{{ csrf }}">
                 <button class="menu-item" role="menuitem">{{ _("Relever de nouveau la clé d'hôte…") }}</button>
               </form>
               <hr>
-              <form method="post" action="{{ url_for('homeassistant_delete', host_id=h.id) }}" data-confirm="{{ _('Retirer %(name)s de loco ?', name=h.name) }}" data-confirm-text="{{ _('loco oublie cette instance et l’historique de ses tâches. Rien n’est changé dans Home Assistant : pensez à y retirer la clé de loco des clés autorisées du module SSH.') }}" data-confirm-ok="{{ _('Retirer') }}">
+              <form method="post" data-ajax action="{{ url_for('homeassistant_delete', host_id=h.id) }}" data-confirm="{{ _('Retirer %(name)s de loco ?', name=h.name) }}" data-confirm-text="{{ _('loco oublie cette instance et l’historique de ses tâches. Rien n’est changé dans Home Assistant : pensez à y retirer la clé de loco des clés autorisées du module SSH.') }}" data-confirm-ok="{{ _('Retirer') }}">
                 <input type="hidden" name="csrf" value="{{ csrf }}">
                 <button class="menu-item danger" role="menuitem">{{ _("Retirer de loco") }}</button>
               </form>
@@ -272,7 +272,7 @@
 
 {% if can('homeassistant.update') %}
 <dialog id="hass-update">
-  <form method="post" action="{{ url_for('homeassistant_update') }}">
+  <form method="post" data-ajax action="{{ url_for('homeassistant_update') }}">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="host_id" value=""><input type="hidden" name="target" value="">
     <div class="dlg-h">
       <div><h2>{{ _("Lancer la mise à jour ?") }}</h2><p data-fill-text="what"></p></div>

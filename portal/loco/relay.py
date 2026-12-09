@@ -10,8 +10,13 @@ Ce que la connexion persistante apporte, c'est que le serveur prévient. Dès qu
 navigateur reçoit directement la réponse qu'il aurait obtenue en interrogeant. Plus aucun relevé à vide.
 
 Le relais tourne dans un fil du processus qui sert le portail (voir portal/app.py) et n'écoute que sur 127.0.0.1 : nginx
-lui transmet /agent/relay (réseaux des postes) et /fleet/session/<id>/ws (réseaux de l'interface). RFC 6455 écrite ici,
-sans extension ni dépendance.
+lui transmet /agent/relay (réseaux des postes), /fleet/session/<id>/ws et /live/ws (réseaux de l'interface). RFC 6455
+écrite ici, sans extension ni dépendance.
+
+/live/ws : une page ouverte (Mon parc, fiche d'un poste, exécution d'un script…) dit quelle adresse elle relève ; le
+relais relit sa signature dans ce processus, avec le cookie de la personne, dès que la base change (au plus toutes les
+PAGE_MIN s) et au moins toutes les PAGE_MAX s, et ne lui écrit que lorsqu'elle change. La page s'actualise alors aussitôt,
+au lieu d'attendre son relevé suivant ; sans ce canal, elle continue de relever seule.
 """
 import asyncio
 import base64
@@ -32,6 +37,13 @@ from . import app, config
 
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 AGENT_PATH = "/agent/relay"
+PAGE_PATH = "/live/ws"              # page du portail ouverte : prévenue dès que sa signature change (voir _page)
+# Adresses qu'une page peut faire suivre : les pages du portail elles-mêmes, jamais un point d'entrée des agents, de
+# l'API, de la connexion ou de la langue (un GET qui change quelque chose, rejoué avec le cookie de la personne).
+WATCHED = re.compile(r"^/(?!agent/|static/|live/|api/v1/|mcp|logout|login|lang|set-language|oauth|account/|fleet/session/)"
+                     r"[A-Za-z0-9/_.%~-]{0,300}(\?[A-Za-z0-9=&_.%~+,:-]{0,300})?$")
+PAGE_MIN, PAGE_MAX = 1.5, 15.0      # signature d'une page relue au plus souvent après un changement de la base, et au moins
+                                    # à ce rythme (présence des postes, états liés à l'heure : sans écriture en base)
 BROWSER_PATH = re.compile(r"^/fleet/session/([0-9a-f]{32})/ws$")
 BEARER = re.compile(r"^Bearer ([0-9a-f]{8,64})\.")
 MAX_MESSAGE = 8 * 1024 * 1024       # un échange d'agent porte au plus quelques paquets de 256 Kio en base64
@@ -143,11 +155,18 @@ class Link:
         self.form = None                # navigateur : dernier acquittement et dernière taille, pour pousser une réponse
         self.busy = asyncio.Lock()      # un échange à la fois par connexion, dans l'ordre
         self.dirty = self.pushing = False
+        self.path = None                # page : adresse dont la signature est suivie
+        self.sent = None                # page : dernière signature envoyée
+        self.checked = 0.0              # page : instant du dernier relevé
+        self.stale = True               # page : la base a changé depuis le dernier relevé
+        self.checking = False
 
 
 class Relay:
     def __init__(self):
         self.agents, self.browsers = {}, {}             # poste → connexions ; session → connexions
+        self.pages, self.page_version = set(), None     # pages du portail suivies ; version de la base déjà vue
+        self.page_calls = ThreadPoolExecutor(max_workers=2, thread_name_prefix="loco-relay-pages")
         self.queued, self.live = frozenset(), frozenset()
         self.calls = ThreadPoolExecutor(max_workers=4, thread_name_prefix="loco-relay")
         self.watch = ThreadPoolExecutor(max_workers=1, thread_name_prefix="loco-relay-veille")
@@ -205,6 +224,7 @@ class Relay:
             snapshot["queued"] = frozenset(row[0] for row in conn.execute(
                 "SELECT DISTINCT device_id FROM device_commands WHERE state='queued' AND (run_after='' OR run_after<=?)", (stamp,)))
             snapshot["live"] = frozenset(row[0] for row in conn.execute("SELECT id FROM devices WHERE live_until>?", (now,)))
+            snapshot["version"] = version
             return snapshot
         except (sqlite3.Error, OSError):
             self.local.stamp = None
@@ -229,6 +249,35 @@ class Relay:
 
     async def _call(self, *args):
         return await self.loop.run_in_executor(self.calls, self._exchange, *args)
+
+    def _page_signature(self, path, headers):
+        """Signature d'une page, comme la page la relève elle-même (GET avec X-Requested-With: fetch, cookie de la
+        personne) : (statut, {"signature", "seen"} ou None). Droits et parc restent ceux du portail. « seen » : dernier
+        contact des postes affichés (Mon parc, fiche), pour que « vu il y a » suive sans refaire la page."""
+        target, _sep, query = path.partition("?")
+        builder = EnvironBuilder(path=target, query_string=query, method="GET",
+                                 base_url="http://%s/" % headers.get("host", "localhost"),
+                                 headers=[(name, headers[name]) for name in FORWARDED if name in headers]
+                                 + [("X-Requested-With", "fetch")],
+                                 environ_base={"REMOTE_ADDR": "127.0.0.1"}, multithread=True)
+        try:
+            environ = builder.get_environ()
+        finally:
+            builder.close()
+        chunks, status, response_headers = run_wsgi_app(app.wsgi_app, environ, buffered=True)
+        code = int(status.split(" ", 1)[0])
+        if code != 200 or "json" not in dict(response_headers).get("Content-Type", ""):
+            return code, None
+        try:
+            data = json.loads(b"".join(chunks))
+        except ValueError:
+            return code, None
+        if not isinstance(data, dict) or not isinstance(data.get("signature"), str):
+            return code, None
+        payload = {"signature": data["signature"]}
+        if isinstance(data.get("seen"), dict):
+            payload["seen"] = data["seen"]
+        return code, payload
 
     # ------------------------------------------------------------ qui prévenir
 
@@ -277,13 +326,46 @@ class Relay:
         finally:
             link.pushing = False
 
+    def _pages_due(self, changed):
+        """Pages à relever : la base a changé (au plus toutes les PAGE_MIN s), ou PAGE_MAX s ont passé."""
+        now = time.monotonic()
+        for link in list(self.pages):
+            if changed:
+                link.stale = True
+            if link.checking or link.path is None or link.peer.closed:
+                continue
+            if (link.stale and now - link.checked >= PAGE_MIN) or now - link.checked >= PAGE_MAX:
+                link.checking, link.stale = True, False
+                self.loop.create_task(self._page_check(link))
+
+    async def _page_check(self, link):
+        try:
+            status, payload = await self.loop.run_in_executor(self.page_calls, self._page_signature, link.path, link.headers)
+            link.checked = time.monotonic()
+            if status != 200 or payload is None:
+                await link.peer.close()                         # session finie, page sans signature : la page sonde seule
+                return
+            message = json.dumps(payload, sort_keys=True)
+            if message != link.sent:
+                link.sent = message
+                # L'heure du serveur part avec chaque message : une page préchargée un moment plus tôt recale ses « il y a ».
+                await link.peer.send(json.dumps(dict(payload, now=round(time.time(), 3))))
+        except (Closed, ConnectionError, OSError, asyncio.TimeoutError):
+            link.peer.closed = True
+        finally:
+            link.checking = False
+
     async def _ticker(self):
         said = time.monotonic()
         while True:
-            await asyncio.sleep(TICK if self.agents or self.browsers else 0.5)
+            await asyncio.sleep(TICK if self.agents or self.browsers or self.pages else 0.5)
             snapshot = await self.loop.run_in_executor(self.watch, self._tick)
             if snapshot is not None:
                 self.distribute(snapshot)
+            if self.pages:
+                version = snapshot.get("version") if snapshot else self.page_version
+                self._pages_due(version != self.page_version)
+                self.page_version = version
             if time.monotonic() - said > PRESENCE:
                 # Le portail ferme une session dont le navigateur ne donne plus signe de vie depuis une minute. Un onglet
                 # en arrière-plan ne parle presque plus (minuteries ralenties par le navigateur) alors que sa connexion
@@ -341,6 +423,25 @@ class Relay:
             if status in (401, 403, 404):
                 raise Closed
 
+    async def _page(self, link):
+        """Page du portail : {"watch": "/adresse?…"} d'abord (l'adresse que la page relève elle-même), puis un signe de
+        vie au moins toutes les SILENCE s. Le relais envoie {"signature": …, "seen": …} dès que l'un d'eux change."""
+        while True:
+            raw = await asyncio.wait_for(link.peer.recv(), SILENCE if link.path else FIRST)
+            try:
+                message = json.loads(raw)
+            except ValueError:
+                raise Closed from None
+            watch = message.get("watch") if isinstance(message, dict) else None
+            if watch is not None:
+                if not isinstance(watch, str) or not WATCHED.match(watch) or "//" in watch or ".." in watch:
+                    raise Closed
+                if watch != link.path:
+                    link.path, link.sent, link.stale, link.checked = watch, None, True, 0.0
+                    self.pages.add(link)
+            elif link.path is None:
+                raise Closed
+
     async def _serve(self, reader, writer):
         link = None
         self.count += 1
@@ -354,13 +455,14 @@ class Relay:
                     headers[name.strip().lower()] = value.strip()
             path = target.split("?", 1)[0]
             session = BROWSER_PATH.match(path)
+            page = path == PAGE_PATH
             key = headers.get("sec-websocket-key", "")
             refusal = None
-            if method != "GET" or not (session or path == AGENT_PATH):
+            if method != "GET" or not (session or page or path == AGENT_PATH):
                 refusal = "404 Not Found"
             elif "websocket" not in headers.get("upgrade", "").lower() or headers.get("sec-websocket-version") != "13" or not key:
                 refusal = "400 Bad Request"
-            elif session and urllib.parse.urlsplit(headers.get("origin", "")).netloc != headers.get("host"):
+            elif (session or page) and urllib.parse.urlsplit(headers.get("origin", "")).netloc != headers.get("host"):
                 refusal = "403 Forbidden"       # un navigateur n'ouvre ce canal que depuis une page du portail
             elif self.count > MAX_CONNECTIONS:
                 refusal = "503 Service Unavailable"
@@ -371,10 +473,12 @@ class Relay:
             writer.write(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                           "Sec-WebSocket-Accept: %s\r\n\r\n" % accept_key(key)).encode("ascii"))
             await writer.drain()
-            link = Link("browser" if session else "agent", Peer(reader, writer), headers)
+            link = Link("browser" if session else "page" if page else "agent", Peer(reader, writer), headers)
             if session:
                 link.key = session.group(1)
                 await self._browser(link)
+            elif page:
+                await self._page(link)
             else:
                 await self._agent(link)
         except (Closed, ValueError, asyncio.IncompleteReadError, asyncio.LimitOverrunError, asyncio.TimeoutError,
@@ -384,8 +488,9 @@ class Relay:
             self.count -= 1
             if link is not None:
                 link.peer.closed = True
+                self.pages.discard(link)
                 group = self.browsers if link.kind == "browser" else self.agents
-                links = group.get(link.key)
+                links = group.get(link.key) if link.kind != "page" else None
                 if links:
                     links.discard(link)
                     if not links:
@@ -435,6 +540,7 @@ class Relay:
             self.thread.join(5)
         self.calls.shutdown(wait=True)
         self.watch.shutdown(wait=True)
+        self.page_calls.shutdown(wait=True)
         with self.opening:
             for conn in self.opened:
                 conn.close()
@@ -442,6 +548,12 @@ class Relay:
 
 
 _relay = None
+
+
+def connected(dev_id):
+    """L'agent du poste tient-il son canal persistant (il reçoit une action en moins d'une seconde) ?"""
+    relay = _relay
+    return bool(relay is not None and relay.agents.get(dev_id))
 
 
 def start(port=None):

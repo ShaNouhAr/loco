@@ -123,6 +123,11 @@ The app keeps in touch with the screen off and the device locked (app 2.200 or l
 - **Always reachable** (app screen) keeps it awake on battery too, at the cost of higher
   consumption.
 
+An action requested from loco (update, installation, inventory…) reaches an awake device at once: the app comes back
+as soon as the server says an action is waiting (app 2.222 or later), instead of at its next contact. The device's
+page says when it will be delivered: *delivered within a second* while the device holds its persistent channel,
+otherwise *at the next check-in, around 14:32*.
+
 **Battery optimization** must be lifted for loco, otherwise Android also cuts its network during sleep:
 the app asks for it by itself (once per version) and keeps the *Background operation* line as long
 as it is not lifted. On a device paired over adb, loco lifts it itself as soon as it comes back (setting reset,

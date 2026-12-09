@@ -2672,14 +2672,16 @@ def fleet():
     except ValueError:
         page = 1
     rows = rows[(page - 1) * PAGE_SIZE:page * PAGE_SIZE]
-    signature = hashlib.sha256(json.dumps([[[r["d"]["id"], r["d"]["last_seen"][:16], r["color"], r["reason"],
+    # Sans l'heure du dernier contact : elle changeait à chaque minute et refaisait toute la liste pour rien (« vu il y a »
+    # avance seul dans le navigateur) ; les jauges de ressources suivent au plus toutes les QUIET_EVERY secondes.
+    signature = hashlib.sha256(json.dumps([int(time.time() // QUIET_EVERY), [[r["d"]["id"], r["color"], r["reason"],
                                              is_online(r["d"]), [c["state"] for c in r["pending"]], r["rebooting"]] for r in rows],
                                            counts, [[f["key"], f["count"], [[d["key"], d["count"]] for d in f["dists"]]] for f in systems],
                                            extras, shown, to_update, updating,
                                            [[k, x["id"], x["color"], x["label"], x["busy"], x["online"], x.get("updates"),
                                              x.get("reboot_required")] for k in ("ha", "px", "nd") for x in others[k]]]).encode()).hexdigest()[:16]
     if request.headers.get("X-Requested-With") == "fetch":
-        return {"signature": signature}
+        return {"signature": signature, "seen": seen_map(r["d"] for r in rows), "now": time.time()}
     rows = _enrich(rows, names)
     from . import monitoring, reservations
     senders = wake.context() if can("fleet.wake") else {}
@@ -2764,6 +2766,45 @@ def fleet_threshold():
     return back("fleet_settings")
 
 
+QUIET_EVERY = 300               # secondes : jauges et chiffres qui bougent sans cesse, relus au plus à ce rythme
+LAZY_TABS = ("paquets", "logiciels")
+
+
+def epoch(stamp):
+    """« 2026-12-09 17:41:36 » (heure du serveur) -> secondes depuis 1970 ; None si illisible."""
+    try:
+        return datetime.datetime.fromisoformat(str(stamp)[:19]).timestamp()
+    except (TypeError, ValueError):
+        return None
+
+
+@app.template_global()
+def live_ago(stamp, pattern="%(seen)s", device=None):
+    """« vu il y a 3 min » qui avance seul dans le navigateur (data-ago) au lieu de rester figé jusqu'à l'actualisation
+    suivante. pattern : la phrase, avec %(seen)s à la place de la durée ; device : le poste, dont le relevé de la page
+    apporte le dernier contact (seen_map) sans refaire la page."""
+    from markupsafe import Markup, escape
+    from .i18n import gettext
+    pattern = gettext(pattern)                       # traduite ici : _() mettrait en forme « %(seen)s » tout de suite
+    text = pattern.replace("%(seen)s", ago_text(stamp))
+    at = epoch(stamp)
+    if at is None:
+        return escape(text)
+    owner = Markup(' data-ago-dev="%s"') % device if device is not None else ""
+    return Markup('<span data-ago="%d"%s data-ago-pattern="%s">%s</span>') % (int(at), owner, pattern, text)
+
+
+def seen_map(devices):
+    """{id : dernier contact en secondes} des postes d'une page, joint à sa signature : « vu il y a » suit chaque contact
+    sans que la page soit refaite (la signature ne contient plus l'heure du dernier contact)."""
+    out = {}
+    for d in devices:
+        at = epoch(d["last_seen"])
+        if at is not None:
+            out[str(d["id"])] = int(at)
+    return out
+
+
 def ago_text(stamp):
     """« à l'instant », « il y a 5 min », « il y a 3 h », sinon la date : plus parlant qu'un horodatage brut."""
     delta = _ago(stamp)
@@ -2818,10 +2859,10 @@ def fleet_device(dev_id):
                            (dev_id,)).fetchall()
     waiting = pending(dev_id)
     busy = in_progress(dev, waiting)
-    signature = hashlib.sha256(json.dumps([dev["last_seen"][:16], dev["last_scan"], availability["online"], busy,
+    signature = hashlib.sha256(json.dumps([int(time.time() // QUIET_EVERY), dev["last_scan"], availability["online"], busy,
                                            [(c["id"], c["state"]) for c in history]]).encode()).hexdigest()[:16]
     if request.headers.get("X-Requested-With") == "fetch":
-        return {"signature": signature}
+        return {"signature": signature, "seen": seen_map([dev]), "now": time.time()}
     apps = catalog_state(inv) if dev["os_family"] == "windows" else []
     from . import update_blocks
     updates = inv["updates"] = update_blocks.annotate(db(), dev, inv.get("updates") or [])
@@ -2851,7 +2892,18 @@ def fleet_device(dev_id):
         adb_view = adb.view(dev)
     from . import reservations
     ipv = ipam.device_view(dev)
+    # Onglets lourds (paquets d'un Linux, logiciels d'un Windows : des centaines de lignes) : envoyés à leur ouverture
+    # seulement (zone « lazy-… » demandée par la page), sauf l'onglet ouvert d'emblée.
+    asked = set(request.headers.get("X-Loco-Zones", "").split(","))
+    lazy_tabs = {t for t in LAZY_TABS if "lazy-" + t not in asked} - ({"logiciels"} if dev["os_family"] == "android" else set())
+    from . import relay
+    relayed = relay.connected(dev["id"])
+    next_contact = ""
+    seen_at = epoch(dev["last_seen"])
+    if availability["online"] and not relayed and seen_at and seen_at + CHECKIN > time.time():
+        next_contact = time.strftime("%H:%M", time.localtime(seen_at + CHECKIN))
     return render_template("fleet_device.html", software_aside=_aside_view(dev, inv), android_view=android_view, adb_view=adb_view, address=ipv["main"], ipv=ipv, mon=mon,
+                           lazy_tabs=lazy_tabs, relayed=relayed, next_contact=next_contact,
                            reservation=reservations.view(dev), min_password=config.MIN_PASSWORD, device_groups=groups.listing("device"), memberships=groups.memberships("device", dev_id), dev=dev, inv=inv, color=color, reason=reason, history=history,
                            wake_offer=wake.offer(dev, wake.context()), net=wake.info(dev), wake_controls=wake.controls(dev),
                            remote_ready=version_key(dev["agent_version"]) >= (2, 4),

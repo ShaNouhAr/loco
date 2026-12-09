@@ -66,14 +66,14 @@ class RelayTest(FleetTest):
         self.assertEqual(response.status_code, 302)
         return response.headers["Location"].rsplit("/", 1)[1]
 
-    def browser(self, sid, origin=None, cookie=True):
+    def browser(self, sid, origin=None, cookie=True, path=None):
         """Navigateur réduit à l'essentiel : poignée de main avec les cookies de la session admin, trames masquées."""
         raw = socket.create_connection(("127.0.0.1", self.relay.port), timeout=5)
         self.sockets.append(raw)
         host = f"127.0.0.1:{self.relay.port}"
         jar = "; ".join(f"{c.key}={c.value}" for c in self._cookies()) if cookie else ""
         key = base64.b64encode(os.urandom(16)).decode()
-        raw.sendall((f"GET /fleet/session/{sid}/ws HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+        raw.sendall((f"GET {path or f'/fleet/session/{sid}/ws'} HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                      f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\nOrigin: {origin or 'http://' + host}\r\n"
                      + (f"Cookie: {jar}\r\n" if jar else "") + "\r\n").encode())
         head = b""
@@ -156,7 +156,10 @@ class TestServing(unittest.TestCase):
         browser_block = portal[portal.index("location ~ ^/fleet/session/[0-9a-f]+/ws$ {"):].split("}", 1)[0]
         self.assertIn("include snippets/loco-admin.conf;", browser_block)            # réseaux de l'interface
         self.assertIn("include snippets/loco-relay.conf;", browser_block)
-        self.assertEqual(portal.count("loco-relay.conf"), 2)
+        page_block = portal[portal.index("location = /live/ws {"):].split("}", 1)[0]
+        self.assertIn("include snippets/loco-admin.conf;", page_block)               # pages du portail : mêmes réseaux
+        self.assertIn("include snippets/loco-relay.conf;", page_block)
+        self.assertEqual(portal.count("loco-relay.conf"), 3)
         self.assertNotIn("loco-relay", (ROOT / "conf/nginx-portal-http.conf").read_text(encoding="utf-8"))   # jamais en clair
         snippet = (ROOT / "conf/nginx-relay-snippet.conf").read_text(encoding="utf-8")
         for line in ("proxy_pass http://127.0.0.1:@RELAY_PORT@;", "proxy_set_header Upgrade $http_upgrade;",
@@ -464,6 +467,81 @@ class TestBrowserChannel(RelayTest):
         self.say(raw, {"re": 1, "csrf": self.csrf(), "ack": 0, "cols": 100, "rows": 30})
         answer, _ = self.hear(raw, rest)
         self.assertEqual((answer["status"], answer["body"]), (404, None))
+
+
+class TestPageChannel(RelayTest):
+    """/live/ws : une page du portail ouverte est prévenue dès que ce qu'elle montre change, au lieu de relever seule."""
+
+    def page(self, watch=None, origin=None, cookie=True):
+        raw, status, rest = self.browser(None, origin=origin, cookie=cookie, path="/live/ws")
+        if watch is not None and "101" in status:
+            self.say(raw, {"watch": watch})
+        return raw, status, rest
+
+    def fetched(self, path):
+        return self.admin.c.get(path, headers={"X-Requested-With": "fetch"}).get_json()
+
+    def test_the_page_hears_its_signature_then_each_change_within_seconds(self):
+        raw, status, rest = self.page(f"/fleet/{self.dev_id}")
+        self.assertIn("101", status)
+        first, rest = self.hear(raw, rest)
+        current = self.fetched(f"/fleet/{self.dev_id}")
+        self.assertEqual(first["signature"], current["signature"])
+        self.assertIn(str(self.dev_id), first["seen"])
+        started = time.monotonic()
+        token = self.csrf()
+        self.admin.c.post(f"/fleet/{self.dev_id}/action", data={"csrf": token, "action": "scan"})
+        second, rest = self.hear(raw, rest, timeout=relay.PAGE_MIN + 5)
+        self.assertNotEqual(second["signature"], first["signature"])
+        self.assertLess(time.monotonic() - started, relay.PAGE_MIN + 3)
+
+    def test_a_contact_moves_seen_without_changing_the_signature(self):
+        with transaction() as conn:
+            conn.execute("UPDATE devices SET last_seen=datetime('now', 'localtime', '-90 seconds') WHERE id=?", (self.dev_id,))
+        with mock.patch("loco.fleet.QUIET_EVERY", 10 ** 9):
+            raw, _status, rest = self.page("/fleet")
+            first, rest = self.hear(raw, rest)
+            self.agent.checkin()
+            second, rest = self.hear(raw, rest, timeout=relay.PAGE_MIN + 5)
+        self.assertEqual(second["signature"], first["signature"])
+        self.assertGreater(second["seen"][str(self.dev_id)], first["seen"][str(self.dev_id)])
+
+    def test_nothing_is_written_while_nothing_changes(self):
+        raw, _status, rest = self.page("/fleet")
+        self.hear(raw, rest)
+        with self.assertRaises(socket.timeout):
+            self.hear(raw, b"", timeout=relay.PAGE_MIN + 1)
+
+    def test_only_pages_of_the_portal_can_be_watched(self):
+        for watch in ("/agent/api/remote", "/logout", "//ailleurs.example/x", "/fleet/../logout", "/api/v1/devices",
+                      "/fleet/session/" + "0" * 32, "fleet", 42):
+            with self.subTest(watch=watch):
+                raw, _status, rest = self.page(watch)
+                with self.assertRaises((ConnectionError, socket.timeout)):
+                    self.hear(raw, rest, timeout=3)
+
+    def test_another_site_cannot_open_it(self):
+        _raw, status, _rest = self.page(origin="https://ailleurs.example")
+        self.assertIn("403", status)
+
+    def test_without_the_session_the_channel_closes_and_the_page_polls_alone(self):
+        raw, status, rest = self.page("/fleet", cookie=False)
+        self.assertIn("101", status)
+        with self.assertRaises(ConnectionError):
+            self.hear(raw, rest, timeout=relay.PAGE_MIN + 5)
+
+    def test_a_silent_page_is_let_go(self):
+        with mock.patch.object(relay, "FIRST", 0.5):
+            raw, _status, rest = self.page()
+            with self.assertRaises(ConnectionError):
+                self.hear(raw, rest, timeout=5)
+
+    def test_the_device_page_knows_whether_the_agent_holds_its_channel(self):
+        with mock.patch.object(relay, "_relay", self.relay):
+            self.assertFalse(relay.connected(self.dev_id))
+            item = self.agent_socket()
+            self.ask(item)
+            self.assertTrue(relay.connected(self.dev_id))
 
 
 if __name__ == "__main__":

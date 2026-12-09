@@ -671,6 +671,9 @@ tr.new td { animation: hl 1.5s ease-out; }
 .empty::before { content: ""; display: block; width: 30px; height: 30px; margin: 0 auto 10px; background: currentColor; opacity: .5;
   -webkit-mask: var(--empty-icon) center / contain no-repeat; mask: var(--empty-icon) center / contain no-repeat; }
 .empty.plain::before { content: none; }
+/* Onglet lourd chargé à son ouverture (paquets, logiciels) : une roue, pas le plateau vide. */
+.empty.lazy-wait { display: flex; align-items: center; justify-content: center; gap: 10px; }
+.empty.lazy-wait::before { content: none; }
 pre.log { margin: 0; padding: 12px 16px; max-height: 440px; overflow: auto; border-top: 1px solid var(--line); background: var(--bg-2); font: 12px/1.6 var(--mono); color: var(--text-2); white-space: pre-wrap; word-break: break-word; }
 .quiet-link { color: inherit; }
 .strong-link { font-weight: 500; }
@@ -929,6 +932,13 @@ details.menu[open] > .menu-list { animation: nav-reveal .12s ease-out; }
 .toast.error::before { background: var(--err); }
 .toast.out { opacity: 0; transition: opacity .2s; }
 .selbar.on ~ .toasts, .files-selbar.on ~ .toasts { bottom: 84px; }
+/* Actualisation en pause : une partie de la page a changé et attend que la personne ait fini d'y agir (app.js). */
+.live-paused { position: fixed; z-index: 40; left: 20px; bottom: 20px; display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 40px);
+  padding: 8px 14px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--bg); box-shadow: var(--shadow-pop); font-size: 13px;
+  animation: dlg-in .16s ease-out; }
+.live-paused .linkbtn { color: var(--text); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
+.selbar.on ~ .live-paused, .files-selbar.on ~ .live-paused { bottom: 84px; }
+@media (max-width: 640px) { .live-paused { left: 12px; bottom: 12px; max-width: calc(100vw - 24px); } }
 
 /* ------------------------------------------------------------------ connexion */
 
@@ -989,6 +999,12 @@ tr.changed > td { animation: hl 1.6s ease-out; }
 a.attention-row:hover svg { transform: translateX(3px); color: var(--text-2); }
 .chip, .tabs button, .fleet-state { transition: background-color .12s, border-color .12s, color .12s; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+/* D'une page du portail à l'autre : fondu enchaîné au lieu d'un écran blanc, barre du haut immobile (navigateurs qui le
+   savent ; les autres naviguent comme avant). Rien de tout cela quand le système demande moins d'animations. */
+@view-transition { navigation: auto; }
+.top { view-transition-name: loco-top; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .14s; }
+@media (prefers-reduced-motion: reduce) { @view-transition { navigation: none; } }
 
 /* ------------------------------------------------------------------ compléments de page */
 

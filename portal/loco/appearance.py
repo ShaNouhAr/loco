@@ -280,17 +280,16 @@ def _send_background(path, private=False):
 def account_appearance():
     appear = parse(request.form)
     appear.pop("logo", None)
-    if not free():
+    framed = not free()
+    if framed:
         appear = constrain(appear)
-    else:
-        kept = parse(g.user["appearance"]).get("logo")      # le logo a sa propre route : son choix est gardé
-        if kept:
-            appear["logo"] = kept
     if appear["bg"] == "u" and not _bg_file(g.user["id"]):
         appear["bg"] = ""                                 # pas d'image téléversée : revenir à aucun fond
-    db().execute("UPDATE users SET appearance=? WHERE id=?", (json.dumps(_with_kept(appear, g.user["appearance"])), g.user["id"]))
-    db().commit()
-    return jsonify(appear)
+
+    def build(stored):
+        kept = None if framed else parse(stored).get("logo")    # le logo a sa propre route : son choix est gardé
+        return dict(appear, logo=kept) if kept else appear
+    return jsonify(_store_mine(build))
 
 
 @app.route("/account/appearance/background", methods=["POST"])
@@ -312,10 +311,7 @@ def account_appearance_background():
     with open(path, "wb") as f:
         f.write(blob)
     os.chmod(path, 0o640)
-    appear = parse(g.user["appearance"])
-    appear["bg"] = "u"
-    db().execute("UPDATE users SET appearance=? WHERE id=?", (json.dumps(_with_kept(appear, g.user["appearance"])), g.user["id"]))
-    db().commit()
+    appear = _store_mine(lambda stored: dict(parse(stored), bg="u"))
     audit("compte.fond", f"{len(blob)} o")
     return jsonify({**appear, "background_url": _background_url("appearance_background", path)})
 
@@ -325,12 +321,10 @@ def account_appearance_background():
 def account_appearance_background_delete():
     for old in glob.glob(os.path.join(BG_DIR, f"{g.user['id']}.*")):
         os.unlink(old)
-    appear = parse(g.user["appearance"])
-    if appear["bg"] == "u":
-        appear["bg"] = ""
-    db().execute("UPDATE users SET appearance=? WHERE id=?", (json.dumps(_with_kept(appear, g.user["appearance"])), g.user["id"]))
-    db().commit()
-    return jsonify(appear)
+    def build(stored):
+        appear = parse(stored)
+        return dict(appear, bg="") if appear["bg"] == "u" else appear
+    return jsonify(_store_mine(build))
 
 
 @app.route("/appearance/background.img")
@@ -437,13 +431,47 @@ def logo_for(user):
     return logo_info()
 
 
+def _store_mine(build):
+    """Apparence du compte relue et réécrite dans une même transaction : build(apparence enregistrée) -> nouvelle
+    apparence. Deux réglages envoyés presque ensemble (thème dé-rebondi puis logo, la page se rechargeant aussitôt) ne
+    s'écrasent plus : chacun repartait de l'état lu au début de sa requête, et le dernier écrit effaçait l'autre."""
+    conn = db()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        stored = conn.execute("SELECT appearance FROM users WHERE id=?", (g.user["id"],)).fetchone()["appearance"]
+        appear = build(stored)
+        conn.execute("UPDATE users SET appearance=? WHERE id=?", (json.dumps(_with_kept(appear, stored)), g.user["id"]))
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
+    return appear
+
+
+def _update_mine(change):
+    """Comme _store_mine, sur le JSON enregistré tel quel (photo de profil, encadrés masqués) : change(dict) le modifie."""
+    conn = db()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        stored = conn.execute("SELECT appearance FROM users WHERE id=?", (g.user["id"],)).fetchone()["appearance"]
+        appear = _loads(stored)
+        change(appear)
+        conn.execute("UPDATE users SET appearance=? WHERE id=?", (json.dumps(appear), g.user["id"]))
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
+    return appear
+
+
 def _save_logo_choice(choice):
-    appear = parse(g.user["appearance"])
-    appear.pop("logo", None)
-    if choice:
-        appear["logo"] = choice
-    db().execute("UPDATE users SET appearance=? WHERE id=?", (json.dumps(_with_kept(appear, g.user["appearance"])), g.user["id"]))
-    db().commit()
+    def build(stored):
+        appear = parse(stored)
+        appear.pop("logo", None)
+        if choice:
+            appear["logo"] = choice
+        return appear
+    _store_mine(build)
 
 
 @app.route("/account/appearance/logo", methods=["POST"])
@@ -484,9 +512,12 @@ def account_appearance_logo():
 def account_appearance_logo_delete():
     for old in glob.glob(os.path.join(BG_DIR, f"logo-u{g.user['id']}.*")):
         os.unlink(old)
-    choice = parse(g.user["appearance"]).get("logo", "")
-    _save_logo_choice("" if choice == "u" else choice)
-    return jsonify(logo="" if choice == "u" else choice)
+    def build(stored):
+        appear = parse(stored)
+        if appear.get("logo") == "u":                    # son image retirée : retour au logo de l'instance
+            appear.pop("logo")
+        return appear
+    return jsonify(logo=_store_mine(build).get("logo", ""))
 
 
 @app.route("/appearance/my-logo.img")
@@ -546,12 +577,11 @@ def account_avatar():
     with open(path, "wb") as f:
         f.write(blob)
     os.chmod(path, 0o640)
-    appear = _loads(g.user["appearance"])
-    appear["avatar"] = ext
-    appear["avatar_own"] = True                           # choisie ici : le SSO ne la remplace plus
-    appear.pop("avatar_sso", None)
-    db().execute("UPDATE users SET appearance=? WHERE id=?", (json.dumps(appear), g.user["id"]))
-    db().commit()
+    def change(appear):
+        appear["avatar"] = ext
+        appear["avatar_own"] = True                       # choisie ici : le SSO ne la remplace plus
+        appear.pop("avatar_sso", None)
+    _update_mine(change)
     audit("compte.photo", f"{ext}, {len(blob)} o")
     flash(_("Photo de profil enregistrée."), "ok")
     return redirect(url_for("account") + "#apparence")
@@ -562,12 +592,11 @@ def account_avatar():
 def account_avatar_delete():
     for old in glob.glob(os.path.join(BG_DIR, f"avatar-u{g.user['id']}.*")):
         os.unlink(old)
-    appear = _loads(g.user["appearance"])
-    appear.pop("avatar", None)
-    appear.pop("avatar_sso", None)
-    appear["avatar_own"] = True                           # retirée ici : le SSO ne la remet pas
-    db().execute("UPDATE users SET appearance=? WHERE id=?", (json.dumps(appear), g.user["id"]))
-    db().commit()
+    def change(appear):
+        appear.pop("avatar", None)
+        appear.pop("avatar_sso", None)
+        appear["avatar_own"] = True                       # retirée ici : le SSO ne la remet pas
+    _update_mine(change)
     flash(_("Photo de profil retirée."), "ok")
     return redirect(url_for("account") + "#apparence")
 
@@ -634,13 +663,13 @@ def take_sso_picture(conn, user, directory, value, fetch):
 def account_avatar_sso():
     """Revenir à la photo du fournisseur SSO : la photo choisie ici est retirée, celle du fournisseur reprise à la
     prochaine connexion par lui."""
-    appear = _loads(g.user["appearance"])
     for old in glob.glob(os.path.join(BG_DIR, f"avatar-u{g.user['id']}.*")):
         os.unlink(old)
-    for key in ("avatar", "avatar_own", "avatar_sso"):
-        appear.pop(key, None)
-    db().execute("UPDATE users SET appearance=? WHERE id=?", (json.dumps(appear), g.user["id"]))
-    db().commit()
+
+    def change(appear):
+        for key in ("avatar", "avatar_own", "avatar_sso"):
+            appear.pop(key, None)
+    _update_mine(change)
     flash(_("Votre photo sera reprise de votre fournisseur d’identité à votre prochaine connexion par lui."), "ok")
     return redirect(url_for("account") + "#apparence")
 
@@ -683,11 +712,10 @@ def account_dismiss_note():
     key = (request.form.get("key") or "").strip()
     if not _NOTE_KEY.match(key):
         abort(400)
-    appear = _loads(g.user["appearance"])
-    kept = [k for k in (appear.get("dismissed") or []) if isinstance(k, str) and k != key]
-    appear["dismissed"] = (kept + [key])[-300:]
-    db().execute("UPDATE users SET appearance=? WHERE id=?", (json.dumps(appear), g.user["id"]))
-    db().commit()
+    def change(appear):
+        kept = [k for k in (appear.get("dismissed") or []) if isinstance(k, str) and k != key]
+        appear["dismissed"] = (kept + [key])[-300:]
+    _update_mine(change)
     return jsonify(ok=True)
 
 

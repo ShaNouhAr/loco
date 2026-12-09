@@ -11,7 +11,7 @@
   </div>
   <div class="actions">
     {% if summary.active and can('scripts.run') %}
-    <form method="post" action="{{ url_for('script_run_cancel', run_id=run.id) }}" data-confirm="{{ _('Annuler les postes en attente ?') }}" data-confirm-text="{{ _('Les postes qui n’ont pas encore reçu le script ne l’exécuteront pas. Un script déjà reçu peut se terminer.') }}" data-confirm-ok="{{ _('Annuler') }}">
+    <form method="post" data-ajax action="{{ url_for('script_run_cancel', run_id=run.id) }}" data-confirm="{{ _('Annuler les postes en attente ?') }}" data-confirm-text="{{ _('Les postes qui n’ont pas encore reçu le script ne l’exécuteront pas. Un script déjà reçu peut se terminer.') }}" data-confirm-ok="{{ _('Annuler') }}">
       <input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">{{ _("Annuler les postes en attente") }}</button>
     </form>
     {% elif not summary.active and can('scripts.edit') %}
@@ -24,6 +24,7 @@
 </div>
 
 <div class="stack" data-poll="{{ url_for('script_run', run_id=run.id) }}" data-poll-kind="reload" data-poll-every="3000" data-signature="{{ signature }}">
+<div class="stack" data-refresh="run">
   <div class="metrics">
     <div class="metric"><div class="k">{{ _("Réussis") }}</div><div class="v">{{ summary.success }}</div><div class="s">{{ _("sur %(total)s poste%(v)s", total=summary.total, v='s' if summary.total > 1) }}</div></div>
     <div class="metric"><div class="k">{{ _("En attente") }}</div><div class="v {{ 'warn-text' if summary.active }}">{{ summary.active }}</div><div class="s">{{ _("Lancement par SSH") if proxmox_run else _("au prochain contact de l’agent") }}</div></div>
@@ -36,7 +37,7 @@
     <div class="table-wrap"><table class="deploy-targets">
       <thead><tr><th>{{ _("Poste") }}</th><th>{{ _("État") }}</th><th>{{ _("Sortie") }}</th></tr></thead>
       <tbody>{% for t in targets %}{% set cls = 'ok' if t.state == 'success' else 'err' if t.state == 'failed' else 'warn' if t.state in ('queued', 'sent', 'running') else '' %}
-        <tr>
+        <tr data-key="cible-{{ t.id }}">
           <td class="nowrap">{% if t.proxmox_id %}<a href="{{ url_for('proxmox_system_host', host_id=t.proxmox_id) }}">{{ t.hostname }}</a>{% elif t.device_id %}<a href="{{ url_for('fleet_device', dev_id=t.device_id) }}">{{ t.hostname }}</a>{% else %}{{ t.hostname }}{% endif %}</td>
           <td class="nowrap"><span class="st {{ cls }}">{{ _('En attente') if proxmox_run and t.state == 'queued' else states.get(t.state, t.state) }}</span>{% if t.exit_code is not none and t.state in ('success', 'failed') %}<span class="sub sans">{{ _("code %(exit_code)s", exit_code=t.exit_code) }}</span>{% elif t.state == 'queued' and t.run_after %}<span class="sub sans">{{ _("planifié pour %(run_after)s", run_after=t.run_after) }}</span>{% endif %}</td>
           <td>{% if t.output %}<details class="output-details" data-key="sortie-{{ t.id }}" {{ 'open' if t.state == 'failed' or targets|length == 1 }}><summary>{{ _("Sortie du script") }}</summary><pre class="deployment-output">{{ t.output }}</pre></details>{% elif t.state in ('queued', 'sent', 'running') %}<span class="small muted">{{ _('Exécution en cours…') if t.state == 'running' else (_('Planifié pour ') ~ t.run_after ~ ' (heure du serveur)' if t.run_after else _('En attente') if proxmox_run else _('En attente du poste')) }}</span>{% endif %}</td>
@@ -45,5 +46,6 @@
     </table></div>
   </section>
   <details class="panel script-snapshot"><summary class="panel-h"><h2>{{ _("Contenu exécuté") }}</h2></summary><pre class="script-preview">{{ run.content }}</pre></details>
+</div>
 </div>
 {% endblock %}

@@ -87,10 +87,21 @@ distribués ; supprimer le groupe aussi.
 - **Nom personnalisé** : la fiche d'un poste (menu *Plus → Nom personnalisé…*) permet de lui donner un nom plus
   parlant, affiché à la place de son nom d'hôte dans Mon parc et dans la recherche ; le nom d'hôte reste visible.
   Droit *Nommer les appareils* (Administrateur et Opérateur).
-- **Pages suivies en direct** : Mon parc, la fiche d'un poste et la page Wazuh s'actualisent en place quand un poste
-  ou une action change, sans recharger ; rien n'est remplacé pendant que vous agissez (fenêtre ou menu ouverts, saisie,
-  cases cochées, texte sélectionné), et un journal déplié le reste. Une erreur passagère (loco qui redémarre) est ignorée
-  jusqu'au relevé suivant.
+- **Pages suivies en direct** : Mon parc, la fiche d'un poste, le déroulé d'un script, d'un déploiement, les équipements
+  réseau, Home Assistant, Proxmox, Wazuh, les sauvegardes, les partages de fichiers et le catalogue Android suivent le
+  parc sans se recharger. Le serveur prévient une page ouverte dès que ce qu'elle montre change (canal WebSocket du
+  relais, `/live/ws`, servi par nginx avec les règles d'accès du portail), puis n'envoie que les parties de la page qui
+  ont changé, fusionnées en place : pas de clignotement, le défilement, les menus ouverts, les journaux dépliés et
+  l'onglet choisi restent. Sans ce canal (onglet caché, relais coupé), la page relève seule son état comme avant. La
+  partie où vous agissez (saisie, cases cochées, texte sélectionné, menu ouvert) attend que vous ayez fini, et
+  seulement elle : une pastille *Actualisation en pause* le signale, avec *Mettre à jour* pour ne pas attendre.
+  « Vu il y a 3 min » avance seul dans le navigateur, et le dernier contact de chaque poste arrive avec chaque relevé.
+  Une erreur passagère (loco qui redémarre) est réessayée un peu plus tard, jamais en rechargeant sur une page d'erreur.
+- **Actions sans rechargement** : les formulaires de ces pages (annuler une action, mettre à jour, renommer, réglages
+  du poste…) partent en arrière-plan : la page se met à jour en place, le message s'affiche en notification et la page
+  reste où elle était. Les onglets lourds de la fiche (*Paquets*, *Logiciels installés*) sont envoyés à leur ouverture.
+  Le survol d'un lien du portail précharge sa page (jamais un téléchargement ni une action), et le passage d'une page à
+  l'autre se fait en fondu enchaîné au lieu d'un écran blanc (navigateurs qui le savent).
 - **Mises à jour une par une, en direct** : sur la fiche d'un poste, l'onglet *Mises à jour* permet de cocher
   certaines mises à jour du système (paquets APT/RPM, applications Flatpak, ou mises à jour Windows) et de lancer
   *Mettre à jour la sélection* ; *Mettre à jour* fait toujours tout. Pendant l'exécution, la fiche suit l'avancement

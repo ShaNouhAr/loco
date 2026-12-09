@@ -18,7 +18,7 @@
   {% if manage %}
   <div class="actions">
     {% if draft %}
-      {% if can_cancel %}<form method="post" action="{{ url_for('deployment_cancel', deployment_id=deployment.id) }}" data-confirm="{{ _('Abandonner cette préparation ?') }}" data-confirm-text="{{ _('Aucune installation n\'a été lancée : la préparation est simplement fermée.') }}" data-confirm-ok="{{ _('Abandonner') }}">
+      {% if can_cancel %}<form method="post" data-ajax action="{{ url_for('deployment_cancel', deployment_id=deployment.id) }}" data-confirm="{{ _('Abandonner cette préparation ?') }}" data-confirm-text="{{ _('Aucune installation n\'a été lancée : la préparation est simplement fermée.') }}" data-confirm-ok="{{ _('Abandonner') }}">
         <input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">{{ _("Abandonner") }}</button>
       </form>{% endif %}
       {% if state == 'draft' %}<button class="btn primary" form="deploy-confirm" {{ 'disabled' if not confirmable }}><span class="spin"></span>{{ _("Confirmer le déploiement") }}</button>{% else %}<a class="btn primary" href="{{ recompose }}">{{ _("Préparer à nouveau") }}</a>{% endif %}
@@ -28,7 +28,7 @@
       <details class="menu">
         <summary class="btn" aria-label="{{ _('Autres actions') }}">{{ _("Plus") }}</summary>
         <div class="menu-list" role="menu">
-          <form method="post" action="{{ url_for('deployment_cancel', deployment_id=deployment.id) }}" data-confirm="{{ _('Annuler ce déploiement ?') }}" data-confirm-text="{{ _('Seules les commandes non transmises sont annulées. Les installations déjà reçues par un agent peuvent se terminer.') }}" data-confirm-ok="{{ _('Annuler les commandes') }}">
+          <form method="post" data-ajax action="{{ url_for('deployment_cancel', deployment_id=deployment.id) }}" data-confirm="{{ _('Annuler ce déploiement ?') }}" data-confirm-text="{{ _('Seules les commandes non transmises sont annulées. Les installations déjà reçues par un agent peuvent se terminer.') }}" data-confirm-ok="{{ _('Annuler les commandes') }}">
             <input type="hidden" name="csrf" value="{{ csrf }}"><button class="menu-item danger"><span class="spin"></span>{{ _("Annuler les commandes en attente…") }}</button>
           </form>
         </div>
@@ -40,6 +40,7 @@
 </div>
 
 <div class="stack" data-poll="{{ url_for('deployment_detail', deployment_id=deployment.id) }}" data-poll-kind="reload" data-poll-every="3000" data-signature="{{ signature }}">
+<div class="stack" data-refresh="deploy">
   {% if state == 'draft' %}
     {% if blocked %}<p class="note warn">{{ blocked }}</p>
     {% elif kind == 'android' %}<p class="note">{{ _("Vérifiez les applications et les appareils ci-dessous, puis confirmez. Chaque appareil reçoit la version compatible avec son Android et son processeur ; une première installation se confirme sur l'appareil, et une fiche Google Play s'y ouvre pour que vous touchiez « Installer ».") }}{% if plan.bulk %} {{ _("Déploiement sur plusieurs appareils.") }}{% endif %}</p>
@@ -49,7 +50,7 @@
   {% endif %}
   {% if state == 'draft' %}
   <section class="panel">
-    <form id="deploy-confirm" method="post" action="{{ url_for('deployment_confirm', deployment_id=deployment.id) }}" class="panel-b stack-sm">
+    <form id="deploy-confirm" method="post" data-ajax action="{{ url_for('deployment_confirm', deployment_id=deployment.id) }}" class="panel-b stack-sm">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       {{ rollout_fields(default_size, device_groups) }}
     </form>
@@ -84,7 +85,7 @@
     </div>
     <div class="panel-f row-between">
       <span class="muted small">{% if rollout.wait is not none and not rollout.paused %}{{ ngettext("Vague suivante dans %(num)s minute.", "Vague suivante dans %(num)s minutes.", rollout.wait) }}{% elif rollout.finished %}{{ _("Toutes les vagues sont parties.") }}{% else %}{{ _("Pause à partir de %(stop)s échec%(v)s dans une vague, %(delay)s min entre deux vagues.", stop=rollout.stop_after, v='s' if rollout.stop_after > 1, delay=rollout.delay) }}{% endif %}</span>
-      {% if rollout.can_continue and manage %}<form method="post" action="{{ url_for('deployment_next_wave', deployment_id=deployment.id) }}" data-confirm="{{ _('Lancer la vague suivante ?') }}" data-confirm-text="{{ _('La vague précédente a échoué : les postes suivants risquent le même problème.') if rollout.paused else _('Elle part tout de suite, sans attendre.') }}" data-confirm-ok="{{ _('Lancer la vague') }}">
+      {% if rollout.can_continue and manage %}<form method="post" data-ajax action="{{ url_for('deployment_next_wave', deployment_id=deployment.id) }}" data-confirm="{{ _('Lancer la vague suivante ?') }}" data-confirm-text="{{ _('La vague précédente a échoué : les postes suivants risquent le même problème.') if rollout.paused else _('Elle part tout de suite, sans attendre.') }}" data-confirm-ok="{{ _('Lancer la vague') }}">
         <input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn"><span class="spin"></span>{{ _("Lancer la vague suivante") }}</button>
       </form>{% endif %}
     </div>
@@ -99,7 +100,7 @@
         <tbody>
         {% if draft %}
           {% for d in plan.devices %}
-          <tr>
+          <tr data-key="poste-{{ d.id }}">
             <td class="nowrap">{{ d.hostname or d.uid[:8] }}</td>
             <td><span class="st {{ 'warn' if d.reason else 'ok' }}">{{ d.reason or (_('Poste Linux retenu') if kind == 'linux' else _('Appareil Android retenu') if kind == 'android' else _('Poste Windows retenu')) }}</span></td>
             <td>{{ families.get(d.os_family, d.os_family) }}</td>
@@ -107,7 +108,7 @@
           {% endfor %}
         {% else %}
           {% for t in targets %}{% set tcls = 'ok' if t.state == 'success' else 'err' if t.state == 'failed' else 'warn' if t.state in ('queued', 'sent', 'running') else '' %}
-          <tr>
+          <tr data-key="cible-{{ t.id }}">
             <td class="nowrap">{% if t.device_id %}<a href="{{ url_for('fleet_device', dev_id=t.device_id) }}">{{ t.hostname }}</a>{% else %}{{ t.hostname }}{% endif %}
               {% if t.wave %}<span class="sub sans">{{ _("Vague %(n)s", n=t.wave) }}</span>{% endif %}
               {% if t.apps %}<span class="sub sans">{% if kind == 'linux' %}{{ _("%(apps)s paquet%(v)s à installer", apps=t.apps|length, v='s' if t.apps|length > 1) }}{% elif kind == 'android' %}{{ ngettext("%(num)s application à installer", "%(num)s applications à installer", t.apps|length) }}{% else %}{{ _("%(apps)s logiciel%(v)s à installer", apps=t.apps|length, v='s' if t.apps|length > 1) }}{% endif %}</span>{% endif %}</td>
@@ -152,5 +153,6 @@
     <div class="panel-f">{% if kind == 'android' %}{{ _("Un appareil hors ligne reçoit sa commande à son prochain contact. loco télécharge chaque APK depuis sa source et vérifie son empreinte avant de l'envoyer ; l'appareil la vérifie aussi. Une installation non confirmée sur l'appareil dans les six heures est notée en échec.") }}{% elif kind == 'linux' %}{{ _("Un poste hors ligne reçoit sa commande à son prochain contact. Chaque poste n'installe que les paquets compatibles avec son système, depuis le dépôt loco déjà configuré. Les résultats restent consultables même si un groupe est modifié ou supprimé.") }}{% else %}{{ _("Un poste hors ligne reçoit sa commande à son prochain contact. Les logiciels déjà à jour et les installations identiques déjà en attente sont ignorés. Les résultats restent consultables même si un groupe est modifié ou supprimé.") }}{% endif %}</div>
   </section>
   {% endif %}
+</div>
 </div>
 {% endblock %}

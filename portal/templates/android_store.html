@@ -11,6 +11,7 @@
 </div>
 
 <div class="stack"{% if busy %} data-poll="{{ request.full_path }}" data-poll-kind="reload" data-poll-every="5000" data-signature="{{ busy|length }}-{{ total }}"{% endif %}>
+<div class="stack" data-refresh="store">
   <div class="store-filters">
     <form method="get" action="{{ url_for('android_store') }}" class="store-search" role="search">
       <input type="search" name="q" value="{{ query }}" placeholder="{{ _('Rechercher une application : Nextcloud, VLC, Tailscale…') }}" aria-label="{{ _('Rechercher dans les dépôts F-Droid') }}">
@@ -69,5 +70,6 @@
   {% endif %}
 
   <p class="hint">{{ _("Une application présente dans plusieurs sources est proposée depuis la première, dans l'ordre de la page Sources. Les catégories regroupent celles de F-Droid ; « À découvrir » est une sélection. Rien n'est installé sans un déploiement confirmé.") }}</p>
+</div>
 </div>
 {% endblock %}
