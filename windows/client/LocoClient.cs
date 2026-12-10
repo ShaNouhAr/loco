@@ -725,6 +725,25 @@ namespace Loco
             return m;
         }
 
+        // Version de Windows telle que l'affichent ses Paramètres (24H2, 25H2…), lue dans le registre : la liste du parc la
+        // montre à côté du système (sans elle, « Mettre à jour vers 26H2 » ne disait pas d'où le poste partait). Rien pour
+        // Windows Server, nommé par son année.
+        static string ReleaseName(string caption)
+        {
+            if (caption.IndexOf("Server", StringComparison.OrdinalIgnoreCase) >= 0) return "";
+            try
+            {
+                using (var root = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
+                using (var k = root.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion"))
+                {
+                    if (k == null) return "";
+                    string v = Convert.ToString(k.GetValue("DisplayVersion") ?? k.GetValue("ReleaseId") ?? "").Trim();
+                    return System.Text.RegularExpressions.Regex.IsMatch(v, @"^(\d{2}H\d|\d{4})$") ? v : "";
+                }
+            }
+            catch (Exception) { return ""; }
+        }
+
         static Dictionary<string, object> Identity()
         {
             string caption = "Windows";
@@ -732,7 +751,10 @@ namespace Loco
             {
                 using (var s = new ManagementObjectSearcher("SELECT Caption, Version FROM Win32_OperatingSystem"))
                     foreach (ManagementObject o in s.Get())
-                        caption = Convert.ToString(o["Caption"]).Trim() + " (" + Convert.ToString(o["Version"]) + ")";
+                    {
+                        string name = Convert.ToString(o["Caption"]).Trim(), release = ReleaseName(name);
+                        caption = name + (release.Length > 0 ? " " + release : "") + " (" + Convert.ToString(o["Version"]) + ")";
+                    }
             }
             catch (Exception) { }
             // Carte de la route par défaut d'abord (Hyper-V, WSL ou Docker Desktop passent sinon devant), IPv4 avant IPv6.

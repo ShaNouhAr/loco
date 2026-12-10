@@ -154,7 +154,8 @@ handed out; deleting the group does too.
   - **Fedora**: the next version as soon as it is published; `dnf system-upgrade` downloads it, then the device restarts
     to install it offline, and loco checks the version when it is back.
   - **Windows**: the new version that Windows Update offers (Windows 11 from Windows 10, 24H2 → 25H2…). It no longer
-    goes with *Update*: only through this button, then Windows finishes it at the restart.
+    goes with *Update*: only through this button, then Windows finishes it at the restart. My fleet shows the
+    current version next to the system ("Windows 11 Pro 25H2"), so you see where the device starts from.
   - Rocky Linux, AlmaLinux and RHEL are not concerned: moving from one major version to the next there requires Leapp
     or ELevate and manual checks.
 

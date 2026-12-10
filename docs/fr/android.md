@@ -124,6 +124,10 @@ L'application garde le contact écran éteint et appareil verrouillé (applicati
 - **Toujours joignable** (écran de l'application) la garde éveillée aussi sur batterie, au prix d'une consommation plus
   forte.
 
+Avec l'application 2.223 ou plus, l'appareil remonte aussi sa **mémoire** et son **stockage interne** (colonnes RAM
+et Disque de Mon parc, onglet *Supervision*), le débit réseau et la durée depuis son démarrage. Pas la charge du
+processeur : Android ne la laisse plus lire à une application depuis Android 8.
+
 Une action demandée depuis loco (mise à jour, installation, inventaire…) parvient tout de suite à un appareil éveillé :
 l'application revient dès que le serveur lui signale une action en attente (application 2.222 ou plus), au lieu
 d'attendre son contact suivant. La fiche de l'appareil dit quand elle partira : *transmise dans la seconde* quand
@@ -148,8 +152,13 @@ Chaque capacité s'active depuis l'application, sur l'appareil, et se voit :
   son indicateur de partage tant qu'il est actif). Android le redemande après chaque redémarrage de
   l'application ; ce bouton est donc facultatif dès que le contrôle est activé.
 - **Tout autoriser une seule fois, par adb** : appairez l'appareil avec loco (voir *Terminal adb* plus bas). loco
-  autorise alors lui-même le partage d'écran sans fenêtre d'accord, active le contrôle, lève le blocage des
-  paramètres restreints, et l'application rallume seule le débogage sans fil quand Android le coupe.
+  autorise alors lui-même le partage d'écran sans fenêtre d'accord, active le contrôle, autorise l'accès aux
+  fichiers, lève le blocage des paramètres restreints, et l'application rallume seule le débogage sans fil quand
+  Android le coupe. Elle rallume aussi seule le **contrôle** quand Android ou l'optimiseur de batterie du fabricant
+  (Honor, Huawei, Xiaomi…) le coupe — aucune application ne le peut sans cet appairage, Android l'interdit.
+
+Quand le contrôle s'arrête sur un appareil non appairé, l'application le dit une fois par une notification
+(*Contrôle à distance coupé* : toucher pour le réactiver), et la fiche de l'appareil dans loco le signale aussi.
 
 Pendant toute session d'écran, l'appareil affiche la notification **« Contrôle à distance en cours »** : rien
 n'est montré en dehors d'une session ouverte depuis le portail.
@@ -245,9 +254,11 @@ le droit que loco lui donne par adb à l'appairage. Sur un réseau Wi-Fi nouveau
 confirmer sur l'appareil.
 
 Au premier contact qui suit l'appairage, loco pose une fois pour toutes, par adb, ce qui évite tout geste
-ensuite : partage d'écran sans fenêtre d'accord, contrôle (accessibilité) activé, paramètres restreints levés,
-application dispensée de mise en veille. Le *Journal* le note (« parc.adb.autorisations »), et *Oublier* le
-débogage adb arrête de garder le débogage sans fil allumé.
+ensuite : partage d'écran sans fenêtre d'accord, contrôle (accessibilité) activé, accès à tous les fichiers,
+paramètres restreints levés, application dispensée de mise en veille. Le *Journal* le note
+(« parc.adb.autorisations »). Tant que l'appareil reste appairé, l'application rallume seule le contrôle si
+Android le coupe. *Oublier* le débogage adb arrête les deux : le débogage sans fil n'est plus gardé allumé, et le
+contrôle n'est plus rallumé.
 
 ### Port adb classique
 

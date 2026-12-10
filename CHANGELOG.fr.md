@@ -2,6 +2,12 @@
 
 # Journal des versions
 
+## 2.223.0 — 2026-12-10
+
+- **La version de Windows dans Mon parc.** À côté du système : « Windows 11 Professionnel 25H2 ». Avant, *Mettre à jour vers Windows 11, version 26H2* ne disait pas d'où le poste partait. L'agent la lit dans le registre, comme les Paramètres de Windows ; pour un agent pas encore à jour, loco la déduit du numéro de build.
+- **Mémoire et stockage des appareils Android.** L'application remonte sa mémoire, son stockage interne, son débit réseau et la durée depuis le démarrage : colonnes RAM et Disque de Mon parc, onglet *Supervision* de la fiche. Avant, ces colonnes affichaient un tiret. Le processeur reste « — » : Android ne laisse plus lire sa charge à une application depuis Android 8.
+- **Contrôle à distance qui ne se perd plus sur un appareil appairé.** Android, ou l'optimiseur de batterie du fabricant (Honor, Huawei, Xiaomi…), coupe parfois le service d'accessibilité qui sert au contrôle à distance. Sur un appareil appairé par adb avec loco, l'application le rallume désormais seule. L'appairage autorise aussi l'accès à tous les fichiers. *Oublier* le débogage adb arrête tout cela. Sur un appareil non appairé (aucune application ne peut se le rendre seule, Android l'interdit), le téléphone le dit une fois par une notification qui ouvre l'application, et la fiche de l'appareil le signale.
+
 ## 2.222.2 — 2026-12-10
 
 - **Un poste hors ligne n'est plus « à redémarrer ».** Éteint, il redémarre en se rallumant : Mon parc n'affiche plus pour lui *redémarrage nécessaire* ni son bouton *Redémarrer* (une demande l'aurait fait redémarrer une seconde fois à son retour), la vue d'ensemble et le filtre *Redémarrage nécessaire* ne le comptent plus, et sa fiche indique *au rallumage*. S'il n'était qu'injoignable, son agent le redit à son retour. Même règle pour l'API et le MCP, et pour un Proxmox injoignable.

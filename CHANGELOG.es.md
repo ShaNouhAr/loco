@@ -2,6 +2,12 @@
 
 # Registro de cambios
 
+## 2.223.0 — 2026-12-10
+
+- **La versión de Windows en Mi parque.** Junto al sistema: «Windows 11 Pro 25H2». Antes, *Actualizar a Windows 11, versión 26H2* no decía desde dónde partía el equipo. El agente la lee en el registro, como la Configuración de Windows; para un agente aún no actualizado, loco la deduce del número de compilación.
+- **Memoria y almacenamiento de los dispositivos Android.** La aplicación envía su memoria, su almacenamiento interno, su caudal de red y el tiempo desde el arranque: columnas RAM y Disco de Mi parque, pestaña *Supervisión* de la ficha. Antes, estas columnas mostraban un guion. El procesador sigue en «—»: Android ya no deja que una aplicación lea su carga desde Android 8.
+- **El control remoto ya no se pierde en un dispositivo emparejado.** Android, o el optimizador de batería del fabricante (Honor, Huawei, Xiaomi…), a veces desactiva el servicio de accesibilidad que sirve para el control remoto. En un dispositivo emparejado por adb con loco, la aplicación ahora lo vuelve a activar sola. El emparejamiento también permite el acceso a todos los archivos. *Olvidar* la depuración adb detiene todo esto. En un dispositivo no emparejado (ninguna aplicación puede devolvérselo sola, Android lo prohíbe), el teléfono lo indica una vez con una notificación que abre la aplicación, y la ficha del dispositivo también lo señala.
+
 ## 2.222.2 — 2026-12-10
 
 - **Un equipo sin conexión ya no está «por reiniciar».** Apagado, se reinicia al encenderse: Mi parque ya no muestra para él *reinicio necesario* ni su botón *Reiniciar* (una petición lo habría reiniciado una segunda vez a su regreso), la vista general y el filtro *Reinicio necesario* ya no lo cuentan, y su ficha indica *al encenderse*. Si solo era inalcanzable, su agente lo vuelve a indicar a su regreso. La misma regla para la API y el MCP, y para un Proxmox inalcanzable.

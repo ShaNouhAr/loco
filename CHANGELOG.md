@@ -2,6 +2,12 @@
 
 # Changelog
 
+## 2.223.0 — 2026-12-10
+
+- **The Windows version in My fleet.** Next to the system: "Windows 11 Pro 25H2". Before, *Update to Windows 11, version 26H2* did not say where the device started from. The agent reads it from the registry, like Windows Settings; for an agent not updated yet, loco works it out from the build number.
+- **Memory and storage of Android devices.** The app reports its memory, internal storage, network throughput and time since start: RAM and Disk columns of My fleet, *Monitoring* tab of the device's page. Before, these columns showed a dash. The processor stays "—": Android no longer lets an app read its load since Android 8.
+- **Remote control no longer lost on a paired device.** Android, or the manufacturer's battery optimizer (Honor, Huawei, Xiaomi…), sometimes turns off the accessibility service used for remote control. On a device paired with loco over adb, the app now turns it back on by itself. Pairing also allows access to all files. *Forget* on adb debugging stops all of this. On a device that is not paired (no app can give this back to itself, Android forbids it), the phone says so once with a notification that opens the app, and the device's page says it too.
+
 ## 2.222.2 — 2026-12-10
 
 - **An offline device is no longer "to restart".** Switched off, it restarts when powered on: My fleet no longer shows *restart required* or its *Restart* button for it (a request would have restarted it a second time when it came back), the overview and the *Restart required* filter no longer count it, and its page says *at power-on*. If it was only unreachable, its agent says so again when it comes back. Same rule for the API and the MCP, and for an unreachable Proxmox.

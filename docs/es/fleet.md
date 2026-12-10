@@ -155,7 +155,8 @@ distribuidos; eliminar el grupo también.
   - **Fedora**: la versión siguiente en cuanto se publica; `dnf system-upgrade` la descarga, luego el equipo se reinicia
     para instalarla sin conexión, y loco comprueba la versión a su vuelta.
   - **Windows**: la nueva versión que propone Windows Update (Windows 11 desde Windows 10, 24H2 → 25H2…). Ya no
-    sale con *Actualizar*: solo con este botón, y Windows la termina en el reinicio.
+    sale con *Actualizar*: solo con este botón, y Windows la termina en el reinicio. Mi parque muestra la
+    versión actual junto al sistema («Windows 11 Pro 25H2»): se ve desde dónde parte el equipo.
   - Rocky Linux, AlmaLinux y RHEL no están afectados: pasar de una versión principal a otra requiere allí Leapp
     o ELevate y comprobaciones a mano.
 

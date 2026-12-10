@@ -54,6 +54,14 @@ class Store(context: Context) {
     var keepAdb: Boolean
         get() = prefs.getBoolean("keep_adb", false)
         set(v) = prefs.edit().putBoolean("keep_adb", v).apply()
+    /** loco gère cet appareil par adb (dernière consigne reçue) : l'application rallume seule son contrôle à distance. */
+    var adbManaged: Boolean
+        get() = prefs.getBoolean("adb_managed", false)
+        set(v) = prefs.edit().putBoolean("adb_managed", v).apply()
+    /** Le contrôle à distance a été vu en marche depuis la dernière alerte : s'il s'arrête, une notification le dit (une fois). */
+    var controlWasOn: Boolean
+        get() = prefs.getBoolean("control_was_on", false)
+        set(v) = prefs.edit().putBoolean("control_was_on", v).apply()
 
     /** Joignable en permanence même sur batterie : processeur tenu éveillé (sinon : seulement sur secteur, et réveil
      *  toutes les cinq minutes sur batterie). Au choix de la personne, dans l'application. */

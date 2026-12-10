@@ -913,7 +913,9 @@ def _store_software(dev, inv):
                 **({"power": {"unrestricted": bool(system["power"].get("unrestricted")),
                               "awake": "always" if system["power"].get("awake") == "always" else "charging",
                               "held": bool(system["power"].get("held"))}}
-                   if isinstance(system.get("power"), dict) else {})}
+                   if isinstance(system.get("power"), dict) else {}),
+                # Application 2.223 et plus : contrôle à distance (service d'accessibilité) en marche, accès aux fichiers.
+                **{key: bool(system[key]) for key in ("control", "files") if isinstance(system.get(key), bool)}}
                if system.get("sdk") else {}),
         },
     }
@@ -2437,11 +2439,23 @@ def main_address(dev):
     return ipam.main_address(dev) or ""
 
 
+# Version de Windows d'après son numéro de build, pour un agent d'avant 2.223 qui ne la donne pas encore (les suivants
+# la lisent dans le registre, comme les Paramètres de Windows : une version récente y figure sans attendre ce tableau).
+WINDOWS_RELEASES = {19041: "2004", 19042: "20H2", 19043: "21H1", 19044: "21H2", 19045: "22H2",
+                    22000: "21H2", 22621: "22H2", 22631: "23H2", 26100: "24H2", 26200: "25H2", 26300: "26H2"}
+
+
 def short_os(name):
-    """Système sans l'éditeur ni le numéro de build, pour la liste du parc : « Windows Server 2025 Standard »,
-    « Debian 13 (trixie) » (le nom complet reste en infobulle)."""
+    """Système sans l'éditeur ni le numéro de build, pour la liste du parc : « Windows 11 Professionnel 25H2 »,
+    « Windows Server 2025 Standard », « Debian 13 (trixie) » (le nom complet reste en infobulle). La version de Windows
+    (25H2…) y reste : sans elle, « Mettre à jour vers 26H2 » ne disait pas d'où le poste partait."""
     name = re.sub(r"^Microsoft\s+", "", name or "")
+    build = re.search(r"\(\d+\.\d+\.(\d+)(?:\.\d+)?\)$", name)
     name = re.sub(r"\s*\(\d+(\.\d+){1,3}\)$", "", name)
+    if build and name.startswith("Windows") and "Server" not in name and not re.search(r"\b(\d{2}H\d|\d{4})$", name):
+        release = WINDOWS_RELEASES.get(int(build.group(1)))
+        if release:
+            name += " " + release
     return name.replace(" GNU/Linux", "").strip()
 
 

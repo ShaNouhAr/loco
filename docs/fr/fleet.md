@@ -156,7 +156,8 @@ distribués ; supprimer le groupe aussi.
   - **Fedora** : la version suivante dès sa publication ; `dnf system-upgrade` la télécharge, puis le poste redémarre
     pour l'installer hors ligne, et loco vérifie la version au retour.
   - **Windows** : la nouvelle version que propose Windows Update (Windows 11 depuis Windows 10, 24H2 → 25H2…). Elle ne
-    part plus avec *Mettre à jour* : seulement par ce bouton, puis Windows la termine au redémarrage.
+    part plus avec *Mettre à jour* : seulement par ce bouton, puis Windows la termine au redémarrage. Mon parc
+    montre la version actuelle à côté du système (« Windows 11 Professionnel 25H2 ») : on voit d'où le poste part.
   - Rocky Linux, AlmaLinux et RHEL ne sont pas concernés : le passage d'une version majeure à l'autre y demande Leapp
     ou ELevate et des vérifications à la main.
 

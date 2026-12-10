@@ -297,7 +297,9 @@ def view(dev):
 
 AGENT = "org.loco.agent"
 INPUT_SERVICE = AGENT + "/" + AGENT + ".InputService"
-AGENT_PREPARED = (2, 145)       # application loco qui sait s'en servir (et déclare le droit de rallumer le débogage)
+# Application loco qui sait s'en servir (et déclare le droit de rallumer le débogage) ; 2.223 : accès aux fichiers en
+# plus, et l'application rallume seule son contrôle à distance — un appareil préparé avant l'est de nouveau.
+AGENT_PREPARED = (2, 223)
 # Ce que l'appairage adb donne une fois pour toutes à l'application loco de l'appareil, pour que l'écran distant ne
 # demande plus aucun geste : (clé, commande du shell adb). L'ordre va du plus utile au plus accessoire.
 PREPARE = (
@@ -305,6 +307,7 @@ PREPARE = (
     ("launch", ("appops", "set", AGENT, "SYSTEM_ALERT_WINDOW", "allow")),        # … demandé depuis l'arrière-plan
     ("adb", ("pm", "grant", AGENT, "android.permission.WRITE_SECURE_SETTINGS")),  # rallumer le débogage sans fil coupé
     ("restricted", ("appops", "set", AGENT, "ACCESS_RESTRICTED_SETTINGS", "allow")),   # Android 13+ : accessibilité permise
+    ("files", ("appops", "set", "--uid", AGENT, "MANAGE_EXTERNAL_STORAGE", "allow")),  # Android 11+ : tous les fichiers
     ("battery", ("dumpsys", "deviceidle", "whitelist", "+" + AGENT)),            # pas de mise en veille de l'application
 )
 _PREPARING = {}                 # appareil -> instant du dernier essai en arrière-plan (un à la fois, pas en rafale)
@@ -493,9 +496,12 @@ def update_soon(dev, row, path):
 
 
 def directive(dev, row=None):
-    """Consigne à l'application à chaque contact : garder le débogage sans fil joignable tant que l'appareil est appairé."""
+    """Consigne à l'application à chaque contact : garder le débogage sans fil joignable tant que l'appareil est appairé ;
+    « managed » : loco le gère par adb (appairage ou adb sur le réseau), l'application rallume alors seule son contrôle à
+    distance quand Android le coupe (choix de l'administrateur qui l'a appairé ; oublier le débogage adb l'arrête)."""
     row = row or link(dev)
-    return {"keep": bool(row and row["paired_at"] and row["mode"] != "tcp")}
+    return {"keep": bool(row and row["paired_at"] and row["mode"] != "tcp"),
+            "managed": bool(row and (row["paired_at"] or row["mode"] == "tcp"))}
 
 
 def ensure(dev):

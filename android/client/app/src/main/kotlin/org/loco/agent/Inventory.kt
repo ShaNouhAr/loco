@@ -1,13 +1,18 @@
 package org.loco.agent
 
+import android.app.ActivityManager
 import android.app.UiModeManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.net.TrafficStats
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Environment
+import android.os.StatFs
+import android.os.SystemClock
 import android.provider.Settings
 import org.json.JSONArray
 import org.json.JSONObject
@@ -50,10 +55,50 @@ object Inventory {
             .put("can_install", context.packageManager.canRequestPackageInstalls())
         battery(context)?.let { system.put("battery", it) }
         system.put("power", KeepAwake.state(context))
+        // Contrôle à distance (accessibilité) en marche et accès aux fichiers : la fiche dit ce qui manque.
+        system.put("control", ControlKeeper.enabled(context)).put("files", StorageAccess.granted(context))
         put("inventory", JSONObject()
             .put("updates", JSONArray())
             .put("apps", apps(context))
             .put("system", system))
+        put("metrics", metrics(context))
+    }
+
+    @Volatile private var lastNet: LongArray? = null      // instant, octets reçus, octets envoyés au contact précédent
+
+    /** Mesures de supervision, mêmes clés que les agents Linux et Windows : mémoire, stockage interne, durée depuis le
+     *  démarrage, débit réseau moyen depuis le contact précédent. Pas l'occupation du processeur : Android ne la laisse
+     *  plus lire à une application depuis sa version 8. */
+    fun metrics(context: Context): JSONObject {
+        val m = JSONObject()
+        try {
+            val info = ActivityManager.MemoryInfo()
+            (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(info)
+            if (info.totalMem > 0) m.put("mem_total", info.totalMem).put("mem_used", (info.totalMem - info.availMem).coerceAtLeast(0))
+        } catch (_: Exception) {
+        }
+        try {
+            val stat = StatFs(Environment.getDataDirectory().path)
+            if (stat.totalBytes > 0) m.put("disks", JSONArray().put(JSONObject()
+                .put("mount", context.getString(R.string.files_internal)).put("fs", "")
+                .put("total", stat.totalBytes).put("used", (stat.totalBytes - stat.freeBytes).coerceAtLeast(0))))
+        } catch (_: Exception) {
+        }
+        m.put("uptime", SystemClock.elapsedRealtime() / 1000)
+        m.put("cores", Runtime.getRuntime().availableProcessors())
+        val rx = TrafficStats.getTotalRxBytes()
+        val tx = TrafficStats.getTotalTxBytes()
+        val now = SystemClock.elapsedRealtime()
+        if (rx >= 0 && tx >= 0) {
+            lastNet?.let { prev ->
+                val seconds = (now - prev[0]) / 1000.0
+                if (seconds in 1.0..1800.0 && rx >= prev[1] && tx >= prev[2]) {
+                    m.put("net_rx", ((rx - prev[1]) / seconds).toLong()).put("net_tx", ((tx - prev[2]) / seconds).toLong())
+                }
+            }
+            lastNet = longArrayOf(now, rx, tx)
+        }
+        return m
     }
 
     /** Niveau de batterie (0-100) et charge en cours, pour les appareils qui en ont une (rien pour un boîtier TV sans

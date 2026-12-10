@@ -124,6 +124,10 @@ La aplicación mantiene el contacto con la pantalla apagada y el dispositivo blo
 - **Siempre accesible** (pantalla de la aplicación) la mantiene despierta también con batería, a costa de un consumo
   mayor.
 
+Con la aplicación 2.223 o posterior, el dispositivo también envía su **memoria** y su **almacenamiento interno**
+(columnas RAM y Disco de Mi parque, pestaña *Supervisión*), el caudal de red y el tiempo desde su arranque. No la
+carga del procesador: Android ya no deja que una aplicación la lea desde Android 8.
+
 Una acción pedida desde loco (actualización, instalación, inventario…) llega enseguida a un dispositivo despierto: la
 aplicación vuelve en cuanto el servidor le indica una acción pendiente (aplicación 2.222 o posterior), en lugar de
 esperar a su siguiente contacto. La ficha del dispositivo dice cuándo saldrá: *transmitida en un segundo* cuando el
@@ -148,8 +152,14 @@ Cada capacidad se activa desde la aplicación, en el dispositivo, y se ve:
   su indicador de compartición mientras está activa). Android la vuelve a pedir tras cada reinicio de
   la aplicación; este botón es por tanto opcional en cuanto el control está activado.
 - **Autorizarlo todo una sola vez, por adb**: empareje el dispositivo con loco (vea *Terminal adb* más abajo). loco
-  autoriza entonces él mismo la compartición de pantalla sin ventana de consentimiento, activa el control, levanta el bloqueo de los
-  ajustes restringidos, y la aplicación vuelve a encender sola la depuración inalámbrica cuando Android la apaga.
+  autoriza entonces él mismo la compartición de pantalla sin ventana de consentimiento, activa el control, permite el acceso
+  a los archivos, levanta el bloqueo de los ajustes restringidos, y la aplicación vuelve a encender sola la depuración
+  inalámbrica cuando Android la apaga. También vuelve a activar sola el **control** cuando Android o el optimizador de
+  batería del fabricante (Honor, Huawei, Xiaomi…) lo desactiva — ninguna aplicación puede hacerlo sin este
+  emparejamiento, Android lo prohíbe.
+
+Cuando el control se detiene en un dispositivo no emparejado, la aplicación lo indica una vez con una notificación
+(*Control remoto desactivado*: tocar para volver a activarlo), y la ficha del dispositivo en loco también lo señala.
 
 Durante toda sesión de pantalla, el dispositivo muestra la notificación **«Control remoto en curso»**: no
 se muestra nada fuera de una sesión abierta desde el portal.
@@ -245,9 +255,10 @@ el permiso que loco le da por adb en el emparejamiento. En una red Wi-Fi nueva, 
 confirmar en el dispositivo.
 
 En el primer contacto tras el emparejamiento, loco deja configurado de una vez por todas, por adb, lo que evita cualquier gesto
-después: compartición de pantalla sin ventana de consentimiento, control (accesibilidad) activado, ajustes restringidos levantados,
-aplicación exenta del reposo. El *Diario* lo anota («parc.adb.autorisations»), y *Olvidar* en la
-depuración adb deja de mantener encendida la depuración inalámbrica.
+después: compartición de pantalla sin ventana de consentimiento, control (accesibilidad) activado, acceso a todos los archivos,
+ajustes restringidos levantados, aplicación exenta del reposo. El *Diario* lo anota («parc.adb.autorisations»). Mientras el
+dispositivo siga emparejado, la aplicación vuelve a activar sola el control si Android lo desactiva. *Olvidar* en la
+depuración adb detiene ambas cosas: la depuración inalámbrica ya no se mantiene encendida y el control ya no se reactiva.
 
 ### Puerto adb clásico
 

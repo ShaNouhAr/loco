@@ -141,6 +141,9 @@ def latest(dev):
     s["uptime_text"] = duration(m["uptime"]) if m.get("uptime") else ""
     s["age_text"] = duration(s["age"]) if s["age"] >= 60 else _("à l'instant")
     s["stale"] = s["age"] > STALE
+    # Android ne laisse plus lire l'occupation du processeur à une application (depuis Android 8) : mémoire et stockage.
+    if "os_family" in dev.keys() and dev["os_family"] == "android":
+        s["only"] = ("mem", "disk")
     return s
 
 

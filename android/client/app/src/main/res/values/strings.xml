@@ -11,6 +11,9 @@
     <string name="control_channel">Contrôle à distance</string>
     <string name="control_title">Contrôle à distance en cours</string>
     <string name="control_text">Un administrateur voit et pilote l\'écran de cet appareil.</string>
+    <string name="control_off_channel">Contrôle à distance coupé</string>
+    <string name="control_off_title">Contrôle à distance coupé</string>
+    <string name="control_off_text">Android a désactivé le contrôle à distance de loco. Touchez pour le réactiver : « Ouvrir les réglages d\'accessibilité », puis Agent loco.</string>
     <string name="svc_screen_on">Écran partagé avec loco</string>
 
     <!-- Accessibilité -->

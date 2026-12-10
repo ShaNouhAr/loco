@@ -150,6 +150,7 @@
     {% for p in planned %}<a class="planned-item" href="{{ url_for('schedules') }}#planif-{{ p.id }}">{{ plan_icon('repeat' if p.recurrence != 'once' else 'calendar') }}<span><strong>{{ p.name or p.label }}</strong> · {{ p.when[0]|lower }}{{ p.when[1:] }}</span><span class="muted">{{ _("prochaine : %(next)s", next=p.next) }}</span></a>{% endfor %}
   </div>{% endif %}
   {% if inv.error %}<p class="note err">{{ inv.error }}</p>{% endif %}
+  {% if android_view and android_view.ready and android_view.control == false %}<p class="note warn">{{ _("Contrôle à distance coupé sur cet appareil (Android ou son optimiseur de batterie l'a désactivé) : dans l'application loco, touchez « Ouvrir les réglages d'accessibilité ». Un appareil appairé par adb (Plus › Débogage adb…) le rallume seul.") }}</p>{% endif %}
   {% if android_view and android_view.ready and android_view.can_install == false %}<p class="note warn">{{ _("L'application loco n'a pas encore le droit d'installer des applications sur cet appareil : touchez « Autoriser les installations » dans l'application loco. Sans lui, Android le demande à la première installation.") }}</p>{% endif %}
   {% if inv.warning %}<p class="note warn">{{ inv.warning }}</p>{% endif %}
 
@@ -370,7 +371,7 @@
       <div class="metrics mon-tiles{{ ' stale' if m.stale }}">
         <div class="metric"><div class="k">{{ titled('cpu', _("Processeur")) }}</div>
           <div class="v" data-live-v="cpu">{{ '%d'|format(m.cpu|round) if m.cpu is not none else '—' }}{% if m.cpu is not none %}<small> %</small>{% endif %}</div>
-          <div class="s">{% if m.levels.cpu in ('warn', 'err') %}<span class="st {{ m.levels.cpu }}">{{ _("élevé") }}</span> {% endif %}{{ _("%(n)s cœurs", n=m.raw.cores) if m.raw.cores }}{% if m.raw.load %} · {{ _("charge %(l)s", l=m.raw.load[0]) }}{% endif %}</div></div>
+          <div class="s">{% if android and m.cpu is none %}{{ _("non lisible sur Android") }} · {% endif %}{% if m.levels.cpu in ('warn', 'err') %}<span class="st {{ m.levels.cpu }}">{{ _("élevé") }}</span> {% endif %}{{ _("%(n)s cœurs", n=m.raw.cores) if m.raw.cores }}{% if m.raw.load %} · {{ _("charge %(l)s", l=m.raw.load[0]) }}{% endif %}</div></div>
         <div class="metric"><div class="k">{{ titled('memory', _("Mémoire")) }}</div>
           <div class="v" data-live-v="mem">{{ '%d'|format(m.mem|round) if m.mem is not none else '—' }}{% if m.mem is not none %}<small> %</small>{% endif %}</div>
           <div class="s">{% if m.levels.mem in ('warn', 'err') %}<span class="st {{ m.levels.mem }}">{{ _("saturée") if m.levels.mem == 'err' else _("élevée") }}</span> {% endif %}{{ _("%(used)s sur %(total)s", used=m.raw.mem_used|human, total=m.raw.mem_total|human) if m.raw.mem_total }}</div></div>
@@ -382,14 +383,15 @@
           <div class="s" data-live-v="net_tx">{% if m.raw.net_tx is defined %}↑ {{ m.raw.net_tx|human }}/s {{ _("envoyés") }}{% else %}{{ _("au prochain contact") }}{% endif %}</div></div>
         <div class="metric"><div class="k">{{ titled('clock', _("Démarré depuis")) }}</div>
           <div class="v small-v">{{ m.uptime_text or '—' }}</div>
-          <div class="s">{% if m.swap is not none and m.raw.swap_total %}{{ _("échange %(p)s %%", p='%d'|format(m.swap|round)) }}{% else %}{{ _("pas de fichier d'échange") }}{% endif %}</div></div>
+          <div class="s">{% if m.swap is not none and m.raw.swap_total %}{{ _("échange %(p)s %%", p='%d'|format(m.swap|round)) }}{% elif not android %}{{ _("pas de fichier d'échange") }}{% endif %}</div></div>
         {% for g in m.gpus %}
         <div class="metric"><div class="k">{{ titled('gpu', _("Carte graphique")) }}</div>
           <div class="v">{% if g.usage is not none %}{{ '%d'|format(g.usage|round) }}<small> %</small>{% else %}—{% endif %}</div>
           <div class="s" title="{{ g.name }}">{% if g.level in ('warn', 'err') %}<span class="st {{ g.level }}">{{ _("élevé") }}</span> {% endif %}{% if g.mem_total %}{{ g.mem_used|human }}/{{ g.mem_total|human }}{% if g.temp is not none %} · {{ g.temp|round|int }} °C{% endif %}{% elif g.temp is not none %}{{ g.temp|round|int }} °C{% else %}{{ g.name|truncate(22, true) }}{% endif %}</div></div>
         {% endfor %}
       </div>
-      {% if not m.stale %}
+      {# Direct toutes les 2 s : agents Linux et Windows (l'application Android ne l'offre pas). #}
+      {% if not m.stale and not android %}
       <div class="mon-chart mon-live" data-live="{{ url_for('fleet_device_live', dev_id=dev.id) }}">
         <div class="mon-chart-h">
           <h3>{{ _("En direct") }} <span class="live-state" data-live-state>{{ _("connexion au poste…") }}</span></h3>

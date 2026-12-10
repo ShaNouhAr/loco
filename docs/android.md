@@ -123,6 +123,10 @@ The app keeps in touch with the screen off and the device locked (app 2.200 or l
 - **Always reachable** (app screen) keeps it awake on battery too, at the cost of higher
   consumption.
 
+With app 2.223 or later, the device also reports its **memory** and **internal storage** (RAM and Disk columns of
+My fleet, *Monitoring* tab), the network throughput and the time since it started. Not the processor load:
+Android no longer lets an app read it since Android 8.
+
 An action requested from loco (update, installation, inventory…) reaches an awake device at once: the app comes back
 as soon as the server says an action is waiting (app 2.222 or later), instead of at its next contact. The device's
 page says when it will be delivered: *delivered within a second* while the device holds its persistent channel,
@@ -147,8 +151,13 @@ Each capability is turned on from the app, on the device, and can be seen:
   its sharing indicator while it is active). Android asks again after each restart of
   the app; this button is therefore optional once control is on.
 - **Allow everything once, through adb**: pair the device with loco (see *adb terminal* below). loco
-  then grants screen sharing itself with no consent window, turns on control, lifts the block on
-  restricted settings, and the app turns wireless debugging back on by itself when Android turns it off.
+  then grants screen sharing itself with no consent window, turns on control, allows access to files, lifts the
+  block on restricted settings, and the app turns wireless debugging back on by itself when Android turns it off.
+  It also turns **control** back on by itself when Android or the manufacturer's battery optimizer (Honor, Huawei,
+  Xiaomi…) turns it off — no app can do that without this pairing, Android forbids it.
+
+When control stops on a device that is not paired, the app says so once with a notification (*Remote control
+turned off*: tap to turn it back on) and the device's page in loco says it too.
 
 During any screen session, the device shows the **"Remote control in progress"** notification: nothing
 is shown outside a session opened from the portal.
@@ -244,9 +253,10 @@ the right loco gives it through adb at pairing. On a new Wi-Fi network, Android 
 confirmation on the device.
 
 At the first contact after pairing, loco sets once and for all, through adb, what avoids any gesture
-afterwards: screen sharing with no consent window, control (accessibility) turned on, restricted settings lifted,
-app exempted from sleep. The *Audit log* notes it ("parc.adb.autorisations"), and *Forget* on
-adb debugging stops keeping wireless debugging on.
+afterwards: screen sharing with no consent window, control (accessibility) turned on, access to all files,
+restricted settings lifted, app exempted from sleep. The *Audit log* notes it ("parc.adb.autorisations"). As long
+as the device stays paired, the app turns control back on by itself if Android turns it off. *Forget* on adb
+debugging stops both: wireless debugging is no longer kept on, and control is no longer turned back on.
 
 ### Classic adb port
 

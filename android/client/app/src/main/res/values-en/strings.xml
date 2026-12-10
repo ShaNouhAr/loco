@@ -9,6 +9,9 @@
     <string name="control_channel">Remote control</string>
     <string name="control_title">Remote control in progress</string>
     <string name="control_text">An administrator is viewing and controlling this device\'s screen.</string>
+    <string name="control_off_channel">Remote control turned off</string>
+    <string name="control_off_title">Remote control turned off</string>
+    <string name="control_off_text">Android turned off loco\'s remote control. Tap to turn it back on: Open accessibility settings, then loco Agent.</string>
     <string name="svc_screen_on">Screen shared with loco</string>
     <string name="a11y_desc">Lets loco show and control the device when you open the remote screen from the portal: see the screen without asking to share it each time, tap, scroll, go back, and type text into the focused field — including, when the device is locked, the code you type from the portal. A sleeping screen is turned on when a session opens. Nothing is read or sent outside a session you opened from the portal, and the device then shows \u00ab Remote control in progress \u00bb.</string>
     <string name="action_leave">Leave loco</string>

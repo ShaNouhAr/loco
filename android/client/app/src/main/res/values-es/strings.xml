@@ -9,6 +9,9 @@
     <string name="control_channel">Control remoto</string>
     <string name="control_title">Control remoto en curso</string>
     <string name="control_text">Un administrador ve y controla la pantalla de este dispositivo.</string>
+    <string name="control_off_channel">Control remoto desactivado</string>
+    <string name="control_off_title">Control remoto desactivado</string>
+    <string name="control_off_text">Android desactivó el control remoto de loco. Toque para volver a activarlo: Abrir los ajustes de accesibilidad y luego Agente loco.</string>
     <string name="svc_screen_on">Pantalla compartida con loco</string>
     <string name="a11y_desc">Permite a loco mostrar y controlar el dispositivo cuando abre la pantalla remota desde el portal: ver la pantalla sin volver a pedir compartirla cada vez, tocar, desplazar, volver y escribir en el campo activo, incluido, con el dispositivo bloqueado, el código que usted escribe desde el portal. La pantalla en reposo se enciende al abrir una sesión. No se lee ni se envía nada fuera de una sesión abierta desde el portal, y el dispositivo muestra entonces \u00ab Control remoto en curso \u00bb.</string>
     <string name="action_leave">Salir de loco</string>

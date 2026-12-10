@@ -95,6 +95,7 @@ class LocoService : Service() {
                 wait = 30                   // la localisation rallumée ne prévient pas : relire de temps en temps
             } else try {
                 paused = null
+                ControlKeeper.ensure(this, agent.store)     // contrôle à distance coupé par Android : rallumé, ou signalé
                 val answer = agent.checkin()
                 wait = answer.optInt("interval", 120)
                 lastContact = System.currentTimeMillis(); offline = false; fails = 0
@@ -179,6 +180,8 @@ class LocoService : Service() {
         // loco a appairé cet appareil par adb : garder son débogage sans fil joignable tant que c'est le cas.
         val keep = answer.optJSONObject("adb")?.optBoolean("keep", false) ?: false
         if (keep != agent.store.keepAdb) agent.store.keepAdb = keep
+        val managed = answer.optJSONObject("adb")?.optBoolean("managed", false) ?: false
+        if (managed != agent.store.adbManaged) agent.store.adbManaged = managed
         if (keep) AdbProbe.keep(this)
         val commands = answer.optJSONArray("commands") ?: JSONArray()
         for (i in 0 until commands.length()) {

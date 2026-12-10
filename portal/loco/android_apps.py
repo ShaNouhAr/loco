@@ -820,7 +820,11 @@ def device_view(dev):
         else:
             state = "ok"
         rows.append({"row": row, "current": current, "choice": choice, "state": state})
-    return {"catalog": rows, "can_install": allowed, "ready": ready_agent(dev)}
+    from .fleet import software
+    system = software(dev).get("system") or {}
+    # None : application d'avant 2.223, qui ne le dit pas (rien n'est alors annoncé sur la fiche).
+    return {"catalog": rows, "can_install": allowed, "ready": ready_agent(dev), "control": system.get("control"),
+            "files": system.get("files")}
 
 
 # --------------------------------------------------------------------------- APK conservés par loco
