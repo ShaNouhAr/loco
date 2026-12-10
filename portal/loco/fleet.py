@@ -178,6 +178,27 @@ def _red_threshold():
         return 10
 
 
+STATUS_SCOPES = ("all", "system")
+
+
+def status_scope():
+    """Ce que compte la pastille d'un poste : « all » (système et logiciels, par défaut) ou « system » (le système seul,
+    les logiciels en retard restant signalés à part) — un serveur à jour de Windows Update dont un logiciel ne se met pas
+    à jour ne paraît plus en retard. Lu une fois par requête, comme le seuil rouge."""
+    try:
+        if "status_scope" in g:
+            return g.status_scope
+    except RuntimeError:                                         # hors requête (tâche de fond)
+        return _status_scope()
+    g.status_scope = _status_scope()
+    return g.status_scope
+
+
+def _status_scope():
+    value = setting("fleet_status_scope", "all")
+    return value if value in STATUS_SCOPES else "all"
+
+
 def enroll_key():
     key = setting("enroll_key")
     if not key:
@@ -539,7 +560,7 @@ def _colour(dev, seen, error, pending_apps):
     """Couleur du voyant : gris sans inventaire exploitable, sinon d'après le nombre de mises à jour en attente."""
     if error or not dev["last_scan"] or seen is None or seen > datetime.timedelta(days=STALE_DAYS):
         return "grey"
-    total = dev["updates"] + pending_apps
+    total = dev["updates"] + (0 if status_scope() == "system" else pending_apps)
     return "green" if total == 0 else "red" if total >= red_threshold() else "orange"
 
 
@@ -2747,7 +2768,7 @@ def fleet_search():
 @app.route("/fleet/settings")
 @login_required
 def fleet_settings():
-    return render_template("fleet_settings.html", red_threshold=red_threshold(), checkin=CHECKIN,
+    return render_template("fleet_settings.html", red_threshold=red_threshold(), status_scope=status_scope(), checkin=CHECKIN,
                            server_coverage=addresses.coverage(db()), enroll_key=enroll_key())
 
 
@@ -2782,9 +2803,14 @@ def fleet_threshold():
     except ValueError:
         flash(_('Le seuil rouge doit être compris entre 2 et 10000 mises à jour.'), "error")
         return back("fleet_settings")
+    scope = request.form.get("scope", "all")
+    if scope not in STATUS_SCOPES:
+        scope = "all"
     set_setting("fleet_red_threshold", str(value))
-    audit("parc.seuil", f"rouge à partir de {value} mises à jour")
-    flash(_('Pastille rouge à partir de %(value)s mises à jour (système et logiciels).', value=value), "ok")
+    set_setting("fleet_status_scope", scope)
+    audit("parc.seuil", f"rouge à partir de {value} mises à jour ({'système seul' if scope == 'system' else 'système et logiciels'})")
+    flash(_('Pastille rouge à partir de %(value)s mises à jour du système.', value=value) if scope == "system"
+          else _('Pastille rouge à partir de %(value)s mises à jour (système et logiciels).', value=value), "ok")
     return back("fleet_settings")
 
 

@@ -164,6 +164,12 @@ class MainActivity : Activity() {
             row(access, getString(R.string.battery_title), false, getString(R.string.battery_state_off),
                 getString(R.string.battery_hint), getString(R.string.battery_on)) { requestBattery() }
         }
+        // Honor, Huawei : leur gestionnaire d'énergie arrête loco écran verrouillé malgré tout ce qui précède, tant que
+        // son lancement n'est pas réglé à la main. Impossible à vérifier d'ici : la ligne reste, avec la marche à suivre.
+        if (VendorLaunch.needed()) {
+            row(access, getString(R.string.launch_title), false, getString(R.string.launch_state),
+                getString(R.string.launch_hint), getString(R.string.launch_on)) { VendorLaunch.open(this) }
+        }
         // Toujours joignable : sur secteur (par défaut, et toutes les 5 min sur batterie) ou en permanence (KeepAwake).
         val always = store.awakeAlways
         row(access, getString(R.string.awake_title), true,

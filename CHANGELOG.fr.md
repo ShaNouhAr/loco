@@ -2,6 +2,12 @@
 
 # Journal des versions
 
+## 2.224.0 — 2026-12-10
+
+- **Le bouton « Mettre à jour » ne disparaît plus de Mon parc.** Une autre action en cours sur le poste — mise à jour de l'agent, inventaire, script — remplaçait tous les boutons de sa ligne. Vu chez un collègue juste après une mise à jour de loco : les postes qui attendaient la nouvelle version de leur agent n'avaient plus de bouton. L'action en cours s'affiche maintenant au-dessus des boutons, et seul le bouton de l'action déjà demandée disparaît.
+- **Pastille d'après le système seul (option).** Dans *Mon parc › Réglages › Seuil des pastilles*, *Système seulement* garde vert un poste à jour de Windows Update ou de ses paquets, même si un logiciel ne se met pas à jour (exemple : un téléchargement bloqué par le pare-feu). Les logiciels en retard restent signalés à part : pastille Logiciels de la liste, fiche du poste. Par défaut, rien ne change : système et logiciels.
+- **Android : ce qui empêche la prise en main, dit clairement.** La fiche d'un appareil dont le contrôle à distance (accessibilité) n'est pas actif l'explique : sans lui, l'écran ne se voit qu'avec un accord donné sur l'appareil déverrouillé. Elle dit aussi comment l'activer. Sur Honor et Huawei, l'application propose *Lancement en arrière-plan*, qui ouvre le réglage du fabricant : son gestionnaire d'énergie arrête l'application écran verrouillé, même avec l'arrière-plan autorisé. Enfin, une session qui n'aboutit pas dit, au bout de 15 secondes, pourquoi l'appareil peut ne pas répondre.
+
 ## 2.223.0 — 2026-12-10
 
 - **La version de Windows dans Mon parc.** À côté du système : « Windows 11 Professionnel 25H2 ». Avant, *Mettre à jour vers Windows 11, version 26H2* ne disait pas d'où le poste partait. L'agent la lit dans le registre, comme les Paramètres de Windows ; pour un agent pas encore à jour, loco la déduit du numéro de build.

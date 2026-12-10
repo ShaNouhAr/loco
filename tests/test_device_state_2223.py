@@ -82,7 +82,7 @@ class TestAndroidResources(AndroidStateTest):
 
 
 class TestRemoteControlState(AndroidStateTest):
-    NOTE = "Contrôle à distance coupé sur cet appareil"
+    NOTE = "Contrôle à distance inactif sur cet appareil"
 
     def test_the_page_says_when_android_turned_remote_control_off(self):
         _agent, off = self.phone(system={"control": False, "files": True}, ip="192.168.43.73")

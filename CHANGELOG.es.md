@@ -2,6 +2,12 @@
 
 # Registro de cambios
 
+## 2.224.0 — 2026-12-10
+
+- **El botón *Actualizar* ya no desaparece de Mi parque.** Otra acción en curso en el equipo — actualización del agente, inventario, script — sustituía todos los botones de su fila. Visto en casa de un colega justo después de una actualización de loco: los equipos que esperaban la nueva versión de su agente ya no tenían botón. La acción en curso aparece ahora encima de los botones, y solo desaparece el botón de la acción ya pedida.
+- **Pastilla según el sistema solo (opción).** En *Mi parque › Ajustes › Umbral de los indicadores*, *Solo el sistema* mantiene en verde un equipo al día con Windows Update o sus paquetes, aunque un programa no se actualice (por ejemplo, una descarga bloqueada por el cortafuegos). Los programas atrasados siguen señalados aparte: pastilla Programas de la lista, ficha del equipo. Por defecto nada cambia: sistema y programas.
+- **Android: lo que impide el control remoto, dicho claramente.** La ficha de un dispositivo cuyo control remoto (accesibilidad) no está activo lo explica: sin él, la pantalla solo se ve tras una aprobación dada en el dispositivo desbloqueado. También dice cómo activarlo. En Honor y Huawei, la aplicación ofrece *Inicio en segundo plano*, que abre el ajuste del fabricante: su gestor de energía detiene la aplicación con la pantalla bloqueada, aunque el segundo plano esté permitido. Por último, una sesión que no llega a abrirse dice, al cabo de 15 segundos, por qué el dispositivo puede no responder.
+
 ## 2.223.0 — 2026-12-10
 
 - **La versión de Windows en Mi parque.** Junto al sistema: «Windows 11 Pro 25H2». Antes, *Actualizar a Windows 11, versión 26H2* no decía desde dónde partía el equipo. El agente la lee en el registro, como la Configuración de Windows; para un agente aún no actualizado, loco la deduce del número de compilación.

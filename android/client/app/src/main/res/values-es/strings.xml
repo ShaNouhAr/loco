@@ -64,6 +64,10 @@
     <string name="battery_title">Funcionamiento en segundo plano</string>
     <string name="battery_hint">Permita que loco siga activo en segundo plano: de lo contrario, el dispositivo puede suspenderlo y se pierde el contacto con la pantalla apagada.</string>
     <string name="battery_on">Permitir segundo plano</string>
+    <string name="launch_title">Inicio en segundo plano</string>
+    <string name="launch_state">Ajustar una vez</string>
+    <string name="launch_hint">En este teléfono, el gestor de energía detiene loco cuando la pantalla se bloquea, aunque el segundo plano esté permitido: el terminal, la pantalla y los archivos dejan de responder. En «Inicio de aplicaciones» (Ajustes › Batería), toque Agente loco, desactive «Gestionar automáticamente» y deje los tres interruptores activados.</string>
+    <string name="launch_on">Abrir el inicio de aplicaciones</string>
     <string name="battery_state_off">Por permitir</string>
     <string name="awake_title">Siempre accesible</string>
     <string name="awake_state_charging">Con corriente; cada 5 min con batería</string>

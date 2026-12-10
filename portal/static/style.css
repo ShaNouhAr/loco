@@ -713,6 +713,9 @@ a.release-note:hover { text-decoration: underline; }
 .row-acts { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; }
 .row-acts form { display: inline; }
 .row-acts.row-links { gap: 14px; }
+/* Mon parc : l'action déjà lancée se lit sur sa propre ligne, au-dessus des boutons qui restent (pas de colonne plus large). */
+.fleet-table .row-acts { flex-wrap: wrap; }
+.fleet-table .row-acts > .busy-note, .fleet-table .row-acts > .st { flex-basis: 100%; justify-content: flex-end; }
 .os-tag { display: inline-block; padding: 0 7px; border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 1.6; color: var(--text-2); background: var(--bg-2); border: 1px solid var(--line); vertical-align: middle; white-space: nowrap; }
 .port-badge { display: inline-block; padding: 2px 9px; border-radius: var(--r-sm); font-size: 14px; font-weight: 600; color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .repo-form { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -1793,6 +1796,9 @@ dialog.account-dialog { width: min(760px, calc(100vw - 32px)); }
 .seg label:hover span { color: var(--text); }
 .seg input:checked + span { background: var(--bg); color: var(--text); font-weight: 500; box-shadow: 0 0 0 1px var(--line-2), 0 1px 2px rgb(0 0 0 / .08); }
 .seg input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* Réglages de Mon parc : ce que compte la pastille, puis le seuil rouge. */
+.fleet-scope-form { display: grid; gap: 10px; justify-items: start; }
+.fleet-scope-form .hint { margin: 0; }
 .seg .ui-icon { width: 14px; height: 14px; }
 .planner { display: grid; gap: 14px; }
 .planner-fields { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: flex-end; }
@@ -2154,6 +2160,8 @@ dialog.files-preview { width: min(1120px, calc(100vw - 32px)); height: min(88vh,
   .table-cards td[data-label]::before { content: attr(data-label); display: inline-block; min-width: 92px; margin-right: 8px; color: var(--text-3); font-size: 13px; }
   .table-cards td.right { text-align: left; }
   .table-cards td.card-action { padding-top: 8px; }
+  .fleet-table.table-cards .row-acts { align-items: flex-start; justify-content: flex-start; }
+  .fleet-table.table-cards .row-acts > .busy-note, .fleet-table.table-cards .row-acts > .st { justify-content: flex-start; }
   .table-cards td:empty, .table-cards td.hide-sm { display: none; }
   .table-cards td.num { text-align: left; }
   .st { white-space: normal; }                       /* état en phrase (Windows Update…) : sur deux lignes plutôt que de déborder */

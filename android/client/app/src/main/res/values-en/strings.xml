@@ -64,6 +64,10 @@
     <string name="battery_title">Background operation</string>
     <string name="battery_hint">Allow loco to keep running in the background: otherwise the device may put it to sleep and the connection is lost when the screen is off.</string>
     <string name="battery_on">Allow background</string>
+    <string name="launch_title">Background launch</string>
+    <string name="launch_state">To set once</string>
+    <string name="launch_hint">On this phone, the power manager stops loco when the screen locks, even with background allowed: the terminal, the screen and the files no longer answer. In “App launch” (Settings › Battery), tap loco Agent, turn off “Manage automatically” and leave the three switches on.</string>
+    <string name="launch_on">Open app launch</string>
     <string name="battery_state_off">To allow</string>
     <string name="awake_title">Always reachable</string>
     <string name="awake_state_charging">On mains power; every 5 min on battery</string>

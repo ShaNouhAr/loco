@@ -66,10 +66,14 @@ distribués ; supprimer le groupe aussi.
   s'affichent dès le premier contact, le décompte des mises à jour suivant une fois le premier scan réseau terminé.
 - **Voyants** : vert, aucune mise à jour ; orange, 1 à 9 mises à jour ; rouge, 10 mises à jour ou plus.
   Le total additionne système, Flatpak et logiciels (catalogue de loco, et winget sous Windows). Le seuil rouge est
-  réglable dans Mon parc.
+  réglable dans Mon parc, ainsi que ce que compte la pastille : *Système seulement* garde vert un poste à jour de
+  Windows Update (ou de ses paquets) même si un logiciel ne se met pas à jour ; les logiciels en retard restent
+  signalés à part (pastille Logiciels de la liste, fiche du poste).
   Un inventaire manquant, incomplet ou un poste sans contact récent est gris, sans fausser le comptage.
 - **Actions** : *Mettre à jour* (un poste) ou *Tout mettre à jour* (tout le parc, tous systèmes), avec redémarrage
   facultatif ; installer ou mettre à jour un logiciel du catalogue ; inventaire ; redémarrage ; retrait de l'agent.
+  Une action déjà lancée s'affiche au-dessus des boutons de sa ligne ; seul le bouton de cette action disparaît (une
+  mise à jour de l'agent ou un inventaire en cours laissent *Mettre à jour*).
   Ces actions utilisent une liste fermée ; les administrateurs disposent aussi du terminal interactif décrit ci-dessous.
 - **Postes cochés dans Mon parc** : une barre dit combien de postes sont sélectionnés (sur toutes les pages) et propose
   *Réveiller*, *Redémarrer* et *Mettre à jour* ; le menu *Plus* ajoute *Mettre à jour puis redémarrer si nécessaire* et

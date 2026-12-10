@@ -66,10 +66,14 @@ distribuidos; eliminar el grupo también.
   se muestran desde el primer contacto, y el recuento de actualizaciones llega cuando termina el primer análisis de red.
 - **Indicadores**: verde, ninguna actualización; naranja, de 1 a 9 actualizaciones; rojo, 10 actualizaciones o más.
   El total suma sistema, Flatpak y programas (catálogo de loco, y winget en Windows). El umbral rojo se
-  ajusta en Mi parque.
+  ajusta en Mi parque, así como lo que cuenta la pastilla: *Solo el sistema* mantiene en verde un equipo al día con
+  Windows Update (o sus paquetes) aunque un programa no se actualice; los programas atrasados siguen señalados aparte
+  (pastilla Programas de la lista, ficha del equipo).
   Un inventario ausente o incompleto, o un equipo sin contacto reciente, aparece en gris, sin falsear el recuento.
 - **Acciones**: *Actualizar* (un equipo) o *Actualizar todo* (todo el parque, todos los sistemas), con reinicio
-  opcional; instalar o actualizar un programa del catálogo; inventario; reinicio; retirada del agente.
+  opcional; instalar o actualizar un programa del catálogo; inventario; reinicio; retirada del agente. Una acción ya
+  lanzada aparece encima de los botones de su fila; solo desaparece el botón de esa acción (una actualización del
+  agente o un inventario en curso dejan *Actualizar*).
   Estas acciones usan una lista cerrada; los administradores disponen además del terminal interactivo descrito más abajo.
 - **Equipos marcados en Mi parque**: una barra indica cuántos equipos están seleccionados (en todas las páginas) y ofrece
   *Despertar*, *Reiniciar* y *Actualizar*; el menú *Más* añade *Actualizar y luego reiniciar si es necesario* y

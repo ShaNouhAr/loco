@@ -30,6 +30,10 @@ function connectedMessage() {
 // Superposition de la scène : attente de connexion, puis fin de session avec reprise en un clic.
 const overlay = document.getElementById('remote-overlay');
 const overlayTitle = document.getElementById('remote-overlay-title'), overlayText = document.getElementById('remote-overlay-text');
+// L'agent n'a pas encore rejoint la session au bout de 15 s : dire pourquoi c'est possible (éteint, en veille ; téléphone
+// dont le système a arrêté l'application loco), au lieu d'attendre sans explication.
+let joined = false;
+if (root.dataset.slowHint) setTimeout(() => { if (!joined && running && !overlay.hidden && !overlayBefore) overlayText.textContent = root.dataset.slowHint; }, 15000);
 let overlayBefore = null;                   // texte d'attente remplacé pendant la demande d'accord
 function hideOverlay() { overlay.hidden = true; }
 function showEnd(title, text) {
@@ -85,6 +89,7 @@ class RelayChannel {
 // l'autre voie est ignoré). Renvoie false si la session est terminée.
 async function absorb(data) {
     if (pending && data.ack >= pending.seq) pending = null;
+    if (data.state === 'active') joined = true;
     if (data.state === 'active' && data.consent === 'pending') {
       lastLabel = ''; message(t("En attente de l'accord…"), 'warn');
       if (!overlayBefore) overlayBefore = [overlayTitle.textContent, overlayText.textContent];

@@ -66,10 +66,14 @@ handed out; deleting the group does too.
   show from the first contact, and the count of updates follows once the first network scan is done.
 - **Status lights**: green, no updates; orange, 1 to 9 updates; red, 10 updates or more.
   The total adds up system, Flatpak and software (loco's catalog, and winget on Windows). The red threshold can be
-  set in My fleet.
+  set in My fleet, as well as what the badge counts: *System only* keeps a device up to date with Windows Update (or
+  its packages) green even if some software does not update; software behind stays flagged separately (Software
+  badge of the list, device page).
   A missing or incomplete inventory, or a device without recent contact, is grey, without skewing the count.
 - **Actions**: *Update* (one device) or *Update everything* (the whole fleet, all systems), with an optional
-  restart; install or update a catalog application; inventory; restart; agent removal.
+  restart; install or update a catalog application; inventory; restart; agent removal. An action already started
+  shows above the buttons of its row; only the button of that action disappears (an agent update or an inventory in
+  progress leaves *Update* available).
   These actions use a closed list; administrators also have the interactive terminal described below.
 - **Devices ticked in My fleet**: a bar says how many devices are selected (across all pages) and offers
   *Wake*, *Restart* and *Update*; the *More* menu adds *Update, then restart if needed* and

@@ -167,6 +167,9 @@ is shown outside a session opened from the portal.
   deploy. Android still asks for your confirmation for each new app.
 - **Background**: *Allow background* so that the device does not put loco to sleep and does not cut
   the contact when the screen is off.
+- **Background launch** (Honor and Huawei only): their power manager still stops the app when the screen locks —
+  terminal, screen and files then stop answering. The app opens their *App launch* screen (Settings › Battery):
+  tap loco Agent, turn off *Manage automatically* and leave the three switches on. No app can set it for itself.
 
 The app stays visible (permanent notification) and nothing is read or sent outside a session
 opened from the portal.

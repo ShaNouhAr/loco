@@ -2,6 +2,12 @@
 
 # Changelog
 
+## 2.224.0 — 2026-12-10
+
+- **The *Update* button no longer disappears from My fleet.** Another action in progress on the device — agent update, inventory, script — replaced all the buttons of its row. Seen at a colleague's just after a loco update: the devices waiting for the new version of their agent no longer had a button. The action in progress now shows above the buttons, and only the button of the action already requested disappears.
+- **Badge from the system alone (option).** In *My fleet › Settings › Badge threshold*, *System only* keeps a device up to date with Windows Update or its packages green, even if some software does not update (for example, a download blocked by the firewall). Software behind stays flagged separately: Software badge of the list, device page. By default nothing changes: system and software.
+- **Android: what prevents remote control, said clearly.** The page of a device whose remote control (accessibility) is not active explains it: without it, the screen can only be seen after an approval given on the unlocked device. It also says how to turn it on. On Honor and Huawei, the app offers *Background launch*, which opens the manufacturer's setting: its power manager stops the app when the screen locks, even with background allowed. Finally, a session that does not open says after 15 seconds why the device may not be answering.
+
 ## 2.223.0 — 2026-12-10
 
 - **The Windows version in My fleet.** Next to the system: "Windows 11 Pro 25H2". Before, *Update to Windows 11, version 26H2* did not say where the device started from. The agent reads it from the registry, like Windows Settings; for an agent not updated yet, loco works it out from the build number.

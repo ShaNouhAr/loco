@@ -169,6 +169,10 @@ se muestra nada fuera de una sesión abierta desde el portal.
   despliega. Android pide aun así su confirmación para cada aplicación nueva.
 - **Segundo plano**: *Permitir segundo plano* para que el dispositivo no ponga a loco en reposo ni corte
   el contacto cuando la pantalla está apagada.
+- **Inicio en segundo plano** (solo Honor y Huawei): su gestor de energía detiene igualmente la aplicación con la
+  pantalla bloqueada — terminal, pantalla y archivos dejan de responder. La aplicación abre su pantalla *Inicio de
+  aplicaciones* (Ajustes › Batería): toque Agente loco, desactive *Gestionar automáticamente* y deje los tres
+  interruptores activados. Ninguna aplicación puede ajustarlo por sí misma.
 
 La aplicación sigue visible (notificación permanente) y no se lee ni se envía nada fuera de una sesión
 abierta desde el portal.

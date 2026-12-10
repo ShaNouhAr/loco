@@ -69,16 +69,25 @@
     <section class="panel">
       <div class="panel-h"><h2><span class="fleet-setting-icon">{{ nav_icon('settings') }}</span>{{ _("Seuil des pastilles") }}</h2></div>
       <div class="panel-b">
-        <p class="muted small">{{ _("Couleur de la pastille d'un poste selon ses mises à jour en attente (système, Flatpak et logiciels).") }}</p>
+        <p class="muted small">{{ _("Couleur de la pastille d'un poste selon ses mises à jour en attente.") }}</p>
         <div class="set-legend">
           <span class="st ok">{{ _("À jour") }}</span>
           <span class="st warn">{{ _("1 à %(v)s", v=red_threshold - 1) }}</span>
           <span class="st err">{{ _("%(red_threshold)s ou plus", red_threshold=red_threshold) }}</span>
         </div>
-        <form method="post" action="{{ url_for('fleet_threshold') }}" class="inline-form" data-ajax>
+        <form method="post" action="{{ url_for('fleet_threshold') }}" class="fleet-scope-form" data-ajax>
           <input type="hidden" name="csrf" value="{{ csrf }}">
-          <label>{{ _("Pastille rouge dès") }} <input type="number" name="threshold" min="2" max="10000" value="{{ red_threshold }}" required class="field-xs"> {{ _("mises à jour") }}</label>
-          <button class="btn sm">{{ _("Enregistrer") }}</button>
+          {# Le système seul : un poste à jour de Windows Update (ou de ses paquets) reste vert même si un logiciel ne se
+             met pas à jour ; le retard des logiciels se voit à part (pastille Logiciels de la liste, fiche du poste). #}
+          <div class="seg" role="radiogroup" aria-label="{{ _('Ce que compte la pastille') }}">
+            <label><input type="radio" name="scope" value="all"{{ ' checked' if status_scope != 'system' }}><span>{{ _("Système et logiciels") }}</span></label>
+            <label><input type="radio" name="scope" value="system"{{ ' checked' if status_scope == 'system' }}><span>{{ _("Système seulement") }}</span></label>
+          </div>
+          <p class="hint">{{ _("« Système seulement » : un poste à jour de Windows Update ou de ses paquets reste vert, même si un logiciel ne se met pas à jour ; les logiciels en retard restent signalés à part, dans la liste et sur la fiche.") }}</p>
+          <div class="inline-form">
+            <label>{{ _("Pastille rouge dès") }} <input type="number" name="threshold" min="2" max="10000" value="{{ red_threshold }}" required class="field-xs"> {{ _("mises à jour") }}</label>
+            <button class="btn sm">{{ _("Enregistrer") }}</button>
+          </div>
         </form>
       </div>
     </section>

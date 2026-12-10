@@ -219,17 +219,17 @@
             </td>
             <td class="hide-sm" data-label="{{ _('Ressources') }}" data-quiet>{{ resources(r.mon) }}</td>
             <td class="right nowrap card-action">
-              {# Action lancée : dite à la place des boutons, on ne relance pas ce qui est en cours. « En attente » tant
-                 que le poste ne l'a pas prise, « en cours » ensuite ; un redémarrage annoncé reste « en cours » jusqu'au
-                 retour du poste. #}
-              {% if r.pending and r.pending[0].state == 'queued' %}<span class="st warn small" title="{% for c in r.pending %}{{ actions[c.action] }}{{ ', ' if not loop.last }}{% endfor %}">{{ _("%(v)s en attente", v=actions[r.pending[0].action]|lower) }}</span>
-              {% elif r.pending %}<span class="busy-note" title="{% for c in r.pending %}{{ actions[c.action] }}{{ ', ' if not loop.last }}{% endfor %}"><span class="spin"></span>{{ _("%(v)s en cours", v=actions[r.pending[0].action]|lower) }}</span>
-              {% elif r.rebooting %}<span class="busy-note"><span class="spin"></span>{{ _("redémarrage en cours") }}</span>
-              {% else %}
-              {% set row_update = can('fleet.update') and r.needs_update %}
-              {% set row_reboot = can('fleet.reboot') and reboot_needed(d) and d.state == 'active' %}
-              {% if row_update or row_reboot or r.wake %}
+              {# Action lancée : dite à côté des boutons. « En attente » tant que le poste ne l'a pas prise, « en cours »
+                 ensuite ; un redémarrage annoncé reste « en cours » jusqu'au retour du poste. Seul le bouton de l'action
+                 déjà demandée disparaît (on ne la relance pas) : une mise à jour de l'agent ou un inventaire en attente
+                 laissent « Mettre à jour » (la mise à jour attend alors l'agent à jour, comme sur la fiche). #}
+              {% set row_update = can('fleet.update') and r.needs_update and not r.updating and not r.upgrading %}
+              {% set row_reboot = can('fleet.reboot') and reboot_needed(d) and d.state == 'active' and not r.rebooting %}
+              {% if r.pending or r.rebooting or row_update or row_reboot or r.wake %}
               <div class="row-acts">
+                {% if r.pending and r.pending[0].state == 'queued' %}<span class="st warn small" title="{% for c in r.pending %}{{ actions[c.action] }}{{ ', ' if not loop.last }}{% endfor %}">{{ _("%(v)s en attente", v=actions[r.pending[0].action]|lower) }}</span>
+                {% elif r.pending %}<span class="busy-note" title="{% for c in r.pending %}{{ actions[c.action] }}{{ ', ' if not loop.last }}{% endfor %}"><span class="spin"></span>{{ _("%(v)s en cours", v=actions[r.pending[0].action]|lower) }}</span>
+                {% elif r.rebooting %}<span class="busy-note"><span class="spin"></span>{{ _("redémarrage en cours") }}</span>{% endif %}
                 {% if r.wake %}
                 <form method="post" action="{{ url_for('fleet_action', dev_id=d.id) }}" data-ajax>
                   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="wake"><input type="hidden" name="return" value="{{ request.full_path }}">
@@ -249,7 +249,6 @@
                 </form>
                 {% endif %}
               </div>
-              {% endif %}
               {% endif %}
             </td>
           </tr>

@@ -168,6 +168,10 @@ n'est montré en dehors d'une session ouverte depuis le portail.
   déployez. Android demande quand même votre confirmation pour chaque nouvelle application.
 - **Arrière-plan** : *Autoriser l'arrière-plan* pour que l'appareil ne mette pas loco en veille et ne coupe
   pas le contact quand l'écran est éteint.
+- **Lancement en arrière-plan** (Honor et Huawei seulement) : leur gestionnaire d'énergie arrête quand même
+  l'application écran verrouillé — terminal, écran et fichiers ne répondent plus. L'application ouvre leur écran
+  *Lancement des applications* (Paramètres › Batterie) : touchez Agent loco, désactivez *Gérer automatiquement* et
+  laissez les trois interrupteurs allumés. Aucune application ne peut le régler pour elle-même.
 
 L'application reste visible (notification permanente) et rien n'est lu ou envoyé en dehors d'une session
 ouverte depuis le portail.
