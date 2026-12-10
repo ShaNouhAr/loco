@@ -180,8 +180,9 @@
     </div>
     <div class="metric">
       <div class="k">{{ titled('restart', _("Redémarrage")) }}</div>
-      <div class="v">{% if rebooting %}<span class="busy-note big"><span class="spin"></span>{{ _("en cours") }}</span>{% elif dev.reboot_required %}<span class="st warn">{{ _("requis") }}</span>{% else %}{{ _("non") }}{% endif %}</div>
-      <div class="s">{{ _('le poste redémarre') if rebooting else _('pour finir les mises à jour') if dev.reboot_required else _('rien en attente') }}</div>
+      {# Hors ligne (éteint, le plus souvent) : le redémarrage se fait en se rallumant, rien à demander. #}
+      <div class="v">{% if rebooting %}<span class="busy-note big"><span class="spin"></span>{{ _("en cours") }}</span>{% elif reboot_needed(dev) %}<span class="st warn">{{ _("requis") }}</span>{% elif dev.reboot_required %}{{ _("au rallumage") }}{% else %}{{ _("non") }}{% endif %}</div>
+      <div class="s">{{ _('le poste redémarre') if rebooting else _('pour finir les mises à jour') if reboot_needed(dev) else _('le poste est hors ligne') if dev.reboot_required else _('rien en attente') }}</div>
     </div>
     {% endif %}
     <div class="metric">

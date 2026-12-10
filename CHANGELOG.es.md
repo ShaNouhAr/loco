@@ -2,6 +2,10 @@
 
 # Registro de cambios
 
+## 2.222.2 — 2026-12-10
+
+- **Un equipo sin conexión ya no está «por reiniciar».** Apagado, se reinicia al encenderse: Mi parque ya no muestra para él *reinicio necesario* ni su botón *Reiniciar* (una petición lo habría reiniciado una segunda vez a su regreso), la vista general y el filtro *Reinicio necesario* ya no lo cuentan, y su ficha indica *al encenderse*. Si solo era inalcanzable, su agente lo vuelve a indicar a su regreso. La misma regla para la API y el MCP, y para un Proxmox inalcanzable.
+
 ## 2.222.1 — 2026-12-09
 
 - **Botón Atrás o Adelante: la página se pone al día enseguida.** Una página que el navegador volvía a mostrar desde su memoria (botones Atrás y Adelante, incluidos los del ratón) mostraba el estado del momento en que se dejó — un reinicio terminado seguía pareciendo «en curso» — hasta su siguiente consulta, un minuto como máximo. Ahora vuelve a pedir sus partes actualizables en cuanto reaparece y reabre su canal con el servidor.

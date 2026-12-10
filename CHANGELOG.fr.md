@@ -2,6 +2,10 @@
 
 # Journal des versions
 
+## 2.222.2 — 2026-12-10
+
+- **Un poste hors ligne n'est plus « à redémarrer ».** Éteint, il redémarre en se rallumant : Mon parc n'affiche plus pour lui *redémarrage nécessaire* ni son bouton *Redémarrer* (une demande l'aurait fait redémarrer une seconde fois à son retour), la vue d'ensemble et le filtre *Redémarrage nécessaire* ne le comptent plus, et sa fiche indique *au rallumage*. S'il n'était qu'injoignable, son agent le redit à son retour. Même règle pour l'API et le MCP, et pour un Proxmox injoignable.
+
 ## 2.222.1 — 2026-12-09
 
 - **Bouton Précédent ou Suivant : la page se remet à jour aussitôt.** Une page réaffichée par le navigateur depuis sa mémoire (boutons Précédent et Suivant, ceux de la souris compris) montrait l'état du moment où on l'avait quittée — un redémarrage terminé y paraissait encore « en cours » — jusqu'à son relevé suivant, une minute au plus. Elle redemande désormais ses parties actualisables dès qu'elle réapparaît, et rouvre son canal avec le serveur.

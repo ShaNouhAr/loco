@@ -97,7 +97,7 @@ def chart_data(d):
 
 
 def _fleet_summary():
-    from .fleet import catalog, is_online, list_columns, status_color, updating_count
+    from .fleet import catalog, is_online, list_columns, reboot_needed, status_color, updating_count
     from . import scope
     apps = catalog()
     counts = {"green": 0, "orange": 0, "red": 0, "grey": 0}
@@ -105,13 +105,13 @@ def _fleet_summary():
     # Comme la liste du parc : sans la colonne de l'inventaire, dont le voyant ne relit rien tant qu'il n'a pas changé.
     for dev in db().execute(f"SELECT {list_columns()} FROM devices WHERE state != 'removed'" + scope.sql()):
         counts[status_color(dev, apps)] += 1
-        reboot += bool(dev["reboot_required"])
+        reboot += reboot_needed(dev)                  # hors ligne : il redémarre en se rallumant
         offline += not is_online(dev)
     # Home Assistant et Proxmox comptent avec le parc, comme dans Mon parc (chacun selon son droit de consultation).
     from .fleet import _ha_fleet_rows, _px_fleet_rows
     for x in _ha_fleet_rows() + _px_fleet_rows():
         counts[x["color"] if x["color"] in counts else "grey"] += 1
-        reboot += bool(x.get("reboot_required"))
+        reboot += bool(x.get("reboot_required")) and x["online"]
         offline += not x["online"]
     ring = [{"key": key, "label": label, "count": counts[key]}
             for key, label in (("green", _("à jour")), ("orange", _("mises à jour en attente")), ("red", _("à traiter")),

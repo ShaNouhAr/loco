@@ -158,11 +158,11 @@
               <span class="fleet-update-state">
               <span class="st {{ {'green': 'ok', 'orange': 'warn', 'red': 'err'}.get(px.color, '') }}" role="img" aria-label="{{ px.label }}"></span>
               <span class="fleet-updates">{% if px.updates and not px.busy %}<span class="upd-pill sys" title="{{ px.label }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M21 8v8l-9 4-9-4V8l9-4 9 4Z"/><path d="m3.3 7 8.7 4 8.7-4"/><path d="M12 11v9"/></svg>{{ px.label }}</span>{% elif not px.ssh and can('proxmox.manage') %}<a class="muted" href="{{ url_for('proxmox_system_host', host_id=px.id) }}#ssh">{{ px.label }}</a>{% else %}<span{% if px.color in ('green', 'grey') %} class="muted"{% endif %}>{{ px.label }}</span>{% endif %}
-              {% if px.reboot_required and not px.busy %}<span class="reboot-note"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>{{ _("redémarrage nécessaire") }}</span>{% endif %}</span></span>
+              {% if px.reboot_required and px.online and not px.busy %}<span class="reboot-note"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>{{ _("redémarrage nécessaire") }}</span>{% endif %}</span></span>
             </td>
             <td class="hide-sm" data-label="{{ _('Ressources') }}" data-quiet>{{ resources(px.mon) }}</td>
             <td class="right nowrap card-action">{% if px.busy %}<span class="busy-note"><span class="spin"></span>{{ _("redémarrage prévu") if px.rebooting and not px.updating else _("en cours") }}</span>
-              {% else %}{% set px_update = px.updates and px.ssh and not px.blocked and can('proxmox.update') %}{% set px_reboot = px.reboot_required and px.ssh and can('proxmox.restart') %}
+              {% else %}{% set px_update = px.updates and px.ssh and not px.blocked and can('proxmox.update') %}{% set px_reboot = px.reboot_required and px.online and px.ssh and can('proxmox.restart') %}
               {% if px_update or px_reboot %}<div class="row-acts">
               {% if px_update %}<form method="post" action="{{ url_for('proxmox_fleet_update', host_id=px.id) }}" data-ajax data-confirm="{{ _('Mettre à jour %(name)s ?', name=px.name) }}" data-confirm-text="{{ _('loco relit les dépôts puis installe toutes les mises à jour (apt-get dist-upgrade, comme le bouton « Upgrade » de Proxmox). Les machines virtuelles continuent de tourner ; un nouveau noyau ne servira qu’au prochain redémarrage.') }}" data-confirm-ok="{{ _('Mettre à jour') }}">
                 <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -213,7 +213,7 @@
               {% endif %}
               {% if r.upgrading %}<span class="release-note">{{ ui_icon('release') }}{{ _("mise à jour vers la nouvelle version en cours") }}</span>
               {% elif r.release %}<a class="release-note" href="{{ url_for('fleet_device', dev_id=d.id) }}#maj" title="{{ _('Nouvelle version majeure du système : la mise à jour se lance depuis la fiche du poste') }}">{{ ui_icon('release') }}{{ _("Mettre à jour vers %(name)s", name=r.release.name) }}</a>{% endif %}
-              {% if d.reboot_required %}<span class="reboot-note{{ ' pending' if r.rebooting }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>{{ _("redémarrage en cours") if r.rebooting else _("redémarrage nécessaire") }}</span>{% endif %}
+              {% if reboot_needed(d) %}<span class="reboot-note{{ ' pending' if r.rebooting }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>{{ _("redémarrage en cours") if r.rebooting else _("redémarrage nécessaire") }}</span>{% endif %}
               </span>
               </span>
             </td>
@@ -227,7 +227,7 @@
               {% elif r.rebooting %}<span class="busy-note"><span class="spin"></span>{{ _("redémarrage en cours") }}</span>
               {% else %}
               {% set row_update = can('fleet.update') and r.needs_update %}
-              {% set row_reboot = can('fleet.reboot') and d.reboot_required and d.state == 'active' %}
+              {% set row_reboot = can('fleet.reboot') and reboot_needed(d) and d.state == 'active' %}
               {% if row_update or row_reboot or r.wake %}
               <div class="row-acts">
                 {% if r.wake %}

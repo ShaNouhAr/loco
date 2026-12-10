@@ -2,6 +2,10 @@
 
 # Changelog
 
+## 2.222.2 — 2026-12-10
+
+- **An offline device is no longer "to restart".** Switched off, it restarts when powered on: My fleet no longer shows *restart required* or its *Restart* button for it (a request would have restarted it a second time when it came back), the overview and the *Restart required* filter no longer count it, and its page says *at power-on*. If it was only unreachable, its agent says so again when it comes back. Same rule for the API and the MCP, and for an unreachable Proxmox.
+
 ## 2.222.1 — 2026-12-09
 
 - **Back or Forward button: the page catches up at once.** A page shown again by the browser from its memory (Back and Forward buttons, the mouse's included) showed the state from when it was left — a finished restart still looked "in progress" — until its next reading, up to a minute later. It now asks again for its refreshable parts as soon as it reappears, and reopens its channel with the server.

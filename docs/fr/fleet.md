@@ -74,7 +74,9 @@ distribués ; supprimer le groupe aussi.
 - **Postes cochés dans Mon parc** : une barre dit combien de postes sont sélectionnés (sur toutes les pages) et propose
   *Réveiller*, *Redémarrer* et *Mettre à jour* ; le menu *Plus* ajoute *Mettre à jour puis redémarrer si nécessaire* et
   *Activer le réveil à distance*. Un poste qui redémarre déjà, change de version du système, ou un appareil Android, est
-  laissé de côté et compté. Droits : ceux de chaque action sur un poste.
+  laissé de côté et compté. Droits : ceux de chaque action sur un poste. Un poste hors ligne n'affiche pas
+  « redémarrage nécessaire » et n'est pas compté parmi les redémarrages à faire : éteint, il redémarre en se
+  rallumant ; s'il n'était que injoignable, son agent le redit à son retour.
 - **Home Assistant et Proxmox** (fonctionnalités facultatives, une fois reliés) : leurs lignes se comportent comme
   celles des postes. *Tout mettre à jour* et la planification de tout le parc les mettent à jour aussi (Home
   Assistant avec une sauvegarde avant) et le nombre du bouton les compte ; *Mettre à jour ce groupe* ne les touche

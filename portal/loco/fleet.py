@@ -468,6 +468,14 @@ def is_online(dev, seen=False):
             and datetime.timedelta(0) <= seen <= datetime.timedelta(seconds=ONLINE_SECONDS))
 
 
+@app.template_global()
+def reboot_needed(dev, seen=False):
+    """Redémarrage à demander : annoncé par l'agent, sur un poste en ligne. Hors ligne (éteint, le plus souvent), le poste
+    redémarre en se rallumant : rien à faire, rien à compter, et pas de redémarrage à demander qui doublerait le sien.
+    S'il était seulement injoignable, son agent le redit à son retour."""
+    return bool(dev["reboot_required"]) and is_online(dev, seen)
+
+
 def presence(dev):
     """Disponibilité d'après les contacts de l'agent, indépendante de son inventaire et des mises à jour."""
     seen = _ago(dev["last_seen"])
@@ -505,7 +513,7 @@ def status(dev, apps=None):
                        else n_("%(num)s mise à jour du système", "%(num)s mises à jour du système", other))
     if pending_apps:
         reasons.append(n_("%(num)s logiciel à mettre à jour", "%(num)s logiciels à mettre à jour", pending_apps))
-    if dev["reboot_required"]:
+    if reboot_needed(dev, seen):
         reasons.append(_("redémarrage nécessaire"))
     if dev["blocked_updates"]:
         reasons.append(n_("%(num)s mise à jour bloquée", "%(num)s mises à jour bloquées", dev["blocked_updates"]))
@@ -2520,7 +2528,7 @@ def _enrich(rows, names=None):
 def _fleet_view(rows, view):
     """Filtre « Hors ligne », « Redémarrage nécessaire » ou « Mise à jour vers une nouvelle version » : (lignes gardées,
     filtre reconnu, nombre de postes de chacun)."""
-    tests = {"hors-ligne": lambda r: not is_online(r["d"]), "redemarrage": lambda r: bool(r["d"]["reboot_required"]),
+    tests = {"hors-ligne": lambda r: not is_online(r["d"]), "redemarrage": lambda r: reboot_needed(r["d"]),
              "nouvelle-version": lambda r: bool(release_offer(r["d"]))}
     extras = {key: sum(1 for r in rows if test(r)) for key, test in tests.items()}
     if view not in tests:
@@ -2572,7 +2580,7 @@ def _extra_count(extras, test=lambda family, x: True):
     return sum(1 for _kind, family, x, _text in _extra_items(extras) if test(family, x))
 
 
-EXTRA_VIEWS = {"hors-ligne": lambda x: not x["online"], "redemarrage": lambda x: bool(x.get("reboot_required")),
+EXTRA_VIEWS = {"hors-ligne": lambda x: not x["online"], "redemarrage": lambda x: bool(x.get("reboot_required")) and x["online"],
                "nouvelle-version": lambda x: False}
 
 

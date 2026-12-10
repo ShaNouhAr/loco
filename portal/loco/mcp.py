@@ -318,7 +318,7 @@ def _list_devices(args):
         "agent_version": r["d"]["agent_version"], "address": r["address"], "online": r["presence"]["online"],
         "last_seen": r["d"]["last_seen"] or None, "status": STATUS[r["color"]], "status_detail": r["reason"],
         "system_updates": r["d"]["updates"], "security_updates": r["d"]["security_updates"],
-        "software_updates": r["apps"], "reboot_required": bool(r["d"]["reboot_required"]),
+        "software_updates": r["apps"], "reboot_required": fleet.reboot_needed(r["d"]),
         "pending_actions": len(r["pending"]), "groups": [x["name"] for x in r["groups"]]} for r in rows[:limit]]}
 
 
@@ -362,7 +362,7 @@ def _get_device(args):
            "agent_version": dev["agent_version"], "addresses": (dev["addresses"] or "").split(),
            "contact_address": dev["ip"], "online": fleet.presence(dev)["online"], "last_seen": dev["last_seen"] or None,
            "last_inventory": dev["last_scan"] or None, "enrolled_at": dev["enrolled_at"], "status": STATUS[color],
-           "status_detail": reason, "agent_state": dev["state"], "reboot_required": bool(dev["reboot_required"]),
+           "status_detail": reason, "agent_state": dev["state"], "reboot_required": fleet.reboot_needed(dev),
            "inventory_error": inv.get("error") or None, "inventory_warning": inv.get("warning") or None, "pending_updates_total": len(updates),
            "pending_updates": [{"name": u.get("name"), "version": u.get("version"), "security": bool(u.get("security")),
                                 **({"id": u["id"]} if u.get("id") else {}), **({"blocked": True} if u.get("blocked") else {})}

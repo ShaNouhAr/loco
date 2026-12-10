@@ -74,7 +74,9 @@ distribuidos; eliminar el grupo también.
 - **Equipos marcados en Mi parque**: una barra indica cuántos equipos están seleccionados (en todas las páginas) y ofrece
   *Despertar*, *Reiniciar* y *Actualizar*; el menú *Más* añade *Actualizar y luego reiniciar si es necesario* y
   *Activar el encendido remoto*. Un equipo que ya se está reiniciando o cambiando de versión del sistema, o un dispositivo Android,
-  se deja aparte y se cuenta. Permisos: los de cada acción sobre un equipo.
+  se deja aparte y se cuenta. Permisos: los de cada acción sobre un equipo. Un equipo sin conexión no muestra
+  «reinicio necesario» y no se cuenta entre los reinicios pendientes: apagado, se reinicia al encenderse;
+  si solo era inalcanzable, su agente lo vuelve a indicar a su regreso.
 - **Home Assistant y Proxmox** (funciones opcionales, una vez enlazados): sus filas se comportan como
   las de los equipos. *Actualizar todo* y la programación de todo el parque también los actualizan (Home
   Assistant con una copia de seguridad antes) y el número del botón los cuenta; *Actualizar este grupo* no los toca,

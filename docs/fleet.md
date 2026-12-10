@@ -74,7 +74,9 @@ handed out; deleting the group does too.
 - **Devices ticked in My fleet**: a bar says how many devices are selected (across all pages) and offers
   *Wake*, *Restart* and *Update*; the *More* menu adds *Update, then restart if needed* and
   *Turn on remote wake*. A device that is already restarting or changing its system version, or an Android device, is
-  left out and counted. Rights: those of each action on a device.
+  left out and counted. Rights: those of each action on a device. An offline device does not show
+  "restart required" and is not counted among the restarts to do: switched off, it restarts when powered on;
+  if it was only unreachable, its agent says so again when it comes back.
 - **Home Assistant and Proxmox** (optional features, once linked): their rows behave like
   the devices'. *Update everything* and the whole-fleet schedule update them too (Home
   Assistant with a backup first) and the button's number counts them; *Update this group* does not touch them,

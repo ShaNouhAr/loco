@@ -495,6 +495,37 @@ class TestActions(FleetTest):
                               headers={"X-Requested-With": "fetch"})
         self.assertEqual(r.get_json()["redirect"], "/")
 
+    def test_an_offline_device_is_not_asked_to_restart(self):
+        """Hors ligne (éteint, le plus souvent), le poste redémarre en se rallumant : ni « redémarrage nécessaire », ni
+        bouton Redémarrer, ni compte ; à son retour, son agent dit de nouveau ce qu'il en est."""
+        off, on = Agent(LINUX, "192.168.43.65"), Agent(dict(LINUX, hostname="srv-en-ligne"), "192.168.43.66")
+        for a in (off, on):
+            a.enroll()
+            a.checkin({"updates": [], "reboot_required": True})
+        with transaction() as conn:
+            conn.execute("UPDATE devices SET last_seen=datetime('now', 'localtime', '-22 hours') WHERE uid=?", (off.uid,))
+        off_id, on_id = device(off.uid)["id"], device(on.uid)["id"]
+        self.assertEqual(status_of(off.uid)[1], "à jour")
+        self.assertIn("redémarrage nécessaire", status_of(on.uid)[1])
+
+        def row(page, dev_id):
+            start = page.index(f'href="/fleet/{dev_id}"')
+            return page[start:page.index("</tr>", start)]
+        page = self.admin.c.get("/fleet").get_data(as_text=True)
+        self.assertNotIn("redémarrage nécessaire", row(page, off_id))
+        self.assertNotIn('value="reboot"', row(page, off_id))
+        self.assertIn("redémarrage nécessaire", row(page, on_id))
+        listed = self.admin.c.get("/fleet?voir=redemarrage").get_data(as_text=True)
+        self.assertIn(f'href="/fleet/{on_id}"', listed)
+        self.assertNotIn(f'href="/fleet/{off_id}"', listed)
+        self.assertIn("Redémarrage nécessaire : <b>1</b>", self.admin.c.get("/").get_data(as_text=True))
+        sheet = self.admin.c.get(f"/fleet/{off_id}").get_data(as_text=True)
+        self.assertIn("au rallumage", sheet)
+        self.assertIn("le poste est hors ligne", sheet)
+        self.assertNotIn("Redémarrage nécessaire.", sheet)
+        off.checkin({"updates": [], "reboot_required": True})             # de retour sans avoir redémarré : il le redit
+        self.assertIn("redémarrage nécessaire", status_of(off.uid)[1])
+
     def test_update_activity_tells_what_each_line_really_waits_for(self):
         now = fleet._now()
         online, offline = Agent(LINUX, "192.168.44.12"), Agent(WINDOWS, "192.168.44.13")
