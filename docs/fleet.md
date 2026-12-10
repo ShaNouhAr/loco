@@ -68,7 +68,11 @@ handed out; deleting the group does too.
   The total adds up system, Flatpak and software (loco's catalog, and winget on Windows). The red threshold can be
   set in My fleet, as well as what the badge counts: *System only* keeps a device up to date with Windows Update (or
   its packages) green even if some software does not update; software behind stays flagged separately (Software
-  badge of the list, device page).
+  badge of the list, device page). The same choice exists per device (*Status badge*, *Updates* tab) and per group
+  (group menu): the device's own setting wins, then its groups' (if they disagree: system and software), then the
+  fleet's. When only software is behind, the list says *system up to date* next to it; the *Situation* filter
+  offers *System to update* and *Software to update*. Software that the device's network does not let download
+  (see below) shows as *waiting for the network* and does not count in the badge.
   A missing or incomplete inventory, or a device without recent contact, is grey, without skewing the count.
 - **Actions**: *Update* (one device) or *Update everything* (the whole fleet, all systems), with an optional
   restart; install or update a catalog application; inventory; restart; agent removal. An action already started
@@ -127,6 +131,14 @@ handed out; deleting the group does too.
   keep up to date (App Installer, Edge, WebView2, Teams, OneDrive, Terminal) are never offered. Limits: the
   programs installed for a single user (in their profile) are not seen by the SYSTEM account; without App Installer (some editions of Windows Server), the page
   says so and only the Windows updates remain. Agents 2.175.0 and later.
+- **Software that cannot be downloaded (Windows)**: loco reads each software failure in the agent's report and
+  classifies it: network (download refused, name not found, connection reset), rights or busy device (access denied,
+  locked file, Windows Installer busy), installer. A network failure is retried less and less often (1 h, then 2, 4…
+  up to 24 h; the device page says when), no longer counts in the device's badge, and loco fetches the installer of
+  the winget manifest itself (SHA-256 of the manifest checked), keeps it in its cache (6 GB at most, 30 days unused)
+  and serves it to the device: the agent 2.225.0 and later downloads it from loco with loco's authority, checks the
+  same SHA-256 and installs it silently, without going out to the Internet. Ticked by hand on the device page, the
+  software is always tried.
 - **Google Play Games (Windows)**: winget's catalog carries the version of Google's installer (159.x), not the
   application's (26.x), and its installer only reinstalls the base version: winget always believes it is out of
   date and never updates it. The agent asks **Google Updater**, present on the device, which knows the channel and the
@@ -159,7 +171,12 @@ handed out; deleting the group does too.
     to install it offline, and loco checks the version when it is back.
   - **Windows**: the new version that Windows Update offers (Windows 11 from Windows 10, 24H2 → 25H2…). It no longer
     goes with *Update*: only through this button, then Windows finishes it at the restart. My fleet shows the
-    current version next to the system ("Windows 11 Pro 25H2"), so you see where the device starts from.
+    current version next to the system ("Windows 11 Pro 25H2"), so you see where the device starts from. Windows
+    Server, named after its year, shows its build and revision ("Windows Server 2025 Standard · 26100.4349"),
+    Debian its point release (13.2); the *System* filter lists each version (Windows 11 25H2 and 26H2, Debian 12
+    and 13, Android 16 and 17). In the *Resources* column, a device offline shows its last reading in grey, with
+    its date; the processor of an Android device is "n/a" (Android no longer lets an app read it), or read through
+    adb when the device is paired.
   - Rocky Linux, AlmaLinux and RHEL are not concerned: moving from one major version to the next there requires Leapp
     or ELevate and manual checks.
 
@@ -277,11 +294,25 @@ opens without asking. On Linux, zenity or kdialog is needed. The terminal and th
 ![Blocked updates, on the whole fleet or on a group](media/en/blocages.webp)
 
 **Blocking an update**: *Blocks* tab of My fleet, or *Block* on its row in a device's page. A package (Linux)
-or a KB or a title (Windows), with "*" as a wildcard, on the whole fleet or a group. loco no longer installs it, whatever the
+or a KB or a title (Windows), with "*" as a wildcard, on the whole fleet, a group or a single device. *Ignore here*, on
+a software of a device's page, blocks it on that device only (like a winget pin): it no longer counts in its badge. loco no longer installs it, whatever the
 path: device, whole fleet, waves, schedules, AI assistants. On the device, Debian and Ubuntu hold the package
 (`apt-mark hold`), which also applies to their automatic updates, and Windows hides the update, except those it
 enforces. With DNF, only the updates started by loco are concerned. An application updated by winget (Windows) is blocked
 by its name or its winget identifier ("VLC*", "7zip.*"). Flatpak and loco's catalog software are not concerned.
+
+**System only**: *Update everything* and the *More* menu of a selection can update the system alone (Windows Update,
+APT, DNF, Flatpak), without software; devices with only software behind are left out.
+
+**Interrupted actions**: the agents (2.225.0 and later) keep the action in progress and their reports on disk
+(`%ProgramData%\loco-client\current.json` and `results.json` on Windows, `/var/lib/loco-client/` on Linux). A
+report that could not be delivered (network cut at that moment) is delivered at the next contact. An action cut by a
+restart of the device or of the agent is reported with its cause — on Windows, the System log says who requested
+the restart (Windows Update, someone: event 1074) or that the shutdown was abrupt (6008, 41) — and an update, an
+installation or an inventory cut by a planned restart or by an agent update starts again by itself, once. With an
+older agent, an action that had reached its last step says *Result lost* (the device finished it, its report never
+arrived; the inventory that follows says what is left). A long installation says since when it has been running; the
+agent stops an installer after 30 minutes.
 
 **Waking a device that is off** (Wake-on-LAN): *Wake* button in My fleet and on the device's page. It only appears if
 the device had a connected Ethernet card at its last contact, never over Wi-Fi, and if the server or a device that is on is on the

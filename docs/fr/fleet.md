@@ -68,7 +68,12 @@ distribués ; supprimer le groupe aussi.
   Le total additionne système, Flatpak et logiciels (catalogue de loco, et winget sous Windows). Le seuil rouge est
   réglable dans Mon parc, ainsi que ce que compte la pastille : *Système seulement* garde vert un poste à jour de
   Windows Update (ou de ses paquets) même si un logiciel ne se met pas à jour ; les logiciels en retard restent
-  signalés à part (pastille Logiciels de la liste, fiche du poste).
+  signalés à part (pastille Logiciels de la liste, fiche du poste). Le même choix existe par poste (*Pastille d'état*,
+  onglet *Mises à jour*) et par groupe (menu du groupe) : le réglage du poste l'emporte, puis celui de ses groupes
+  (s'ils se contredisent : système et logiciels), puis celui du parc. Quand seuls des logiciels sont en retard, la
+  liste dit *système à jour* à côté ; le filtre *Situation* propose *Système à mettre à jour* et *Logiciels à mettre
+  à jour*. Un logiciel que le réseau du poste ne laisse pas télécharger (voir plus bas) est montré *en attente du
+  réseau* et ne compte pas dans la pastille.
   Un inventaire manquant, incomplet ou un poste sans contact récent est gris, sans fausser le comptage.
 - **Actions** : *Mettre à jour* (un poste) ou *Tout mettre à jour* (tout le parc, tous systèmes), avec redémarrage
   facultatif ; installer ou mettre à jour un logiciel du catalogue ; inventaire ; redémarrage ; retrait de l'agent.
@@ -128,6 +133,14 @@ distribués ; supprimer le groupe aussi.
   tiennent à jour (App Installer, Edge, WebView2, Teams, OneDrive, Terminal) ne sont jamais proposés. Limites : les
   logiciels installés pour un seul utilisateur (dans son profil) ne sont pas vus par le compte SYSTEM ; sans App Installer (certaines éditions de Windows Server), la fiche le
   dit et seules les mises à jour Windows restent. Agents 2.175.0 et plus.
+- **Logiciels qui ne se téléchargent pas (Windows)** : loco lit chaque échec de logiciel dans le compte rendu de
+  l'agent et le classe : réseau (téléchargement refusé, nom introuvable, connexion réinitialisée), droits ou poste
+  occupé (accès refusé, fichier verrouillé, Windows Installer occupé), installeur. Un échec réseau est retenté de plus
+  en plus rarement (1 h, puis 2, 4… jusqu'à 24 h ; la fiche du poste dit quand), ne compte plus dans la pastille du
+  poste, et loco va chercher lui-même l'installeur du manifeste winget (somme SHA-256 du manifeste vérifiée), le garde
+  dans son cache (6 Go au plus, 30 jours sans servir) et le sert au poste : l'agent 2.225.0 et plus le télécharge
+  depuis loco, avec l'autorité de loco, vérifie la même somme et l'installe en silence, sans sortir sur Internet.
+  Coché à la main sur la fiche du poste, le logiciel est toujours tenté.
 - **Google Play Games (Windows)** : le catalogue winget porte la version de l'installeur de Google (159.x), pas celle
   de l'application (26.x), et son installeur ne fait que réinstaller la version de base : winget le croit toujours en
   retard et ne le met jamais à jour. L'agent interroge **Google Updater**, présent sur le poste, qui connaît le canal
@@ -162,6 +175,11 @@ distribués ; supprimer le groupe aussi.
   - **Windows** : la nouvelle version que propose Windows Update (Windows 11 depuis Windows 10, 24H2 → 25H2…). Elle ne
     part plus avec *Mettre à jour* : seulement par ce bouton, puis Windows la termine au redémarrage. Mon parc
     montre la version actuelle à côté du système (« Windows 11 Professionnel 25H2 ») : on voit d'où le poste part.
+    Windows Server, nommé par son année, montre son build et sa révision (« Windows Server 2025 Standard ·
+    26100.4349 »), Debian sa version mineure (13.2) ; le filtre *Système* propose chaque version (Windows 11 25H2 et
+    26H2, Debian 12 et 13, Android 16 et 17). Dans la colonne *Ressources*, un poste hors ligne montre son dernier
+    relevé en gris, avec sa date ; le processeur d'un appareil Android est « n/d » (Android ne le laisse plus lire à
+    une application), ou lu par adb quand l'appareil est appairé.
   - Rocky Linux, AlmaLinux et RHEL ne sont pas concernés : le passage d'une version majeure à l'autre y demande Leapp
     ou ELevate et des vérifications à la main.
 
@@ -280,11 +298,26 @@ s'ouvre sans demande. Sous Linux, il faut zenity ou kdialog. Le terminal et les 
 ![Mises à jour bloquées, sur tout le parc ou sur un groupe](../media/blocages.webp)
 
 **Bloquer une mise à jour** : onglet *Blocages* de Mon parc, ou *Bloquer* sur sa ligne dans la fiche d'un poste. Un paquet (Linux)
-ou un KB ou un titre (Windows), avec « * » comme joker, sur tout le parc ou un groupe. loco ne l'installe plus, quel que soit le
+ou un KB ou un titre (Windows), avec « * » comme joker, sur tout le parc, un groupe ou un seul poste. *Ignorer ici*, sur
+un logiciel de la fiche d'un poste, le bloque sur ce poste seulement (comme un winget pin) : il ne compte plus dans sa pastille. loco ne l'installe plus, quel que soit le
 chemin : poste, tout le parc, vagues, planifications, assistants IA. Sur le poste, Debian et Ubuntu retiennent le paquet
 (`apt-mark hold`), ce qui vaut aussi pour leurs mises à jour automatiques, et Windows masque la mise à jour, sauf celles qu'il
 impose. Avec DNF, seules les mises à jour lancées par loco sont concernées. Un logiciel mis à jour par winget (Windows) se bloque
 par son nom ou son identifiant winget (« VLC* », « 7zip.* »). Flatpak et logiciels du catalogue de loco ne sont pas concernés.
+
+**Système seulement** : *Tout mettre à jour* et le menu *Plus* d'une sélection peuvent ne mettre à jour que le système
+(Windows Update, APT, DNF, Flatpak), sans les logiciels ; les postes qui n'ont que des logiciels en retard ne sont pas
+concernés.
+
+**Actions interrompues** : les agents (2.225.0 et plus) gardent sur le disque l'action en cours et leurs comptes
+rendus (`%ProgramData%\loco-client\current.json` et `results.json` sous Windows, `/var/lib/loco-client/` sous
+Linux). Un compte rendu qui n'a pas pu partir (réseau coupé à ce moment-là) est remis au contact suivant. Une action
+coupée par un redémarrage du poste ou de l'agent est rendue avec sa cause — sous Windows, le journal Système dit qui a
+demandé le redémarrage (Windows Update, quelqu'un : événement 1074) ou que l'arrêt a été brutal (6008, 41) —, et une
+mise à jour, une installation ou un inventaire coupés par un redémarrage prévu ou par une mise à jour de l'agent
+repartent seuls, une fois. Avec un agent plus ancien, une action arrivée à sa dernière étape dit *Résultat perdu* (le
+poste l'a terminée, son compte rendu n'est jamais arrivé ; l'inventaire qui suit dit ce qui reste). Une installation
+longue dit depuis quand elle tourne ; l'agent arrête un installeur au bout de 30 minutes.
 
 **Réveiller un poste éteint** (Wake-on-LAN) : bouton *Réveiller* dans Mon parc et sur la fiche du poste. Il n'apparaît que si
 le poste a une carte Ethernet branchée à son dernier contact, jamais en Wi-Fi, et si le serveur ou un poste allumé est sur le

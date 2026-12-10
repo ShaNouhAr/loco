@@ -882,15 +882,16 @@ def _add_targets(conn, deployment_id, entries, rollout, user):
                      command_id, json.dumps(e['apps']), json.dumps(e['skipped']), target['reason'], wave, pending, 'planned' if pending else ''))
 
 
-def start_update_rollout(conn, devices, form, reboot, group_name):
-    """Mise à jour du parc par vagues, lancée depuis Mon parc : un déploiement de type « update », confirmé d'emblée."""
+def start_update_rollout(conn, devices, form, reboot, group_name, system_only=False):
+    """Mise à jour du parc par vagues, lancée depuis Mon parc : un déploiement de type « update », confirmé d'emblée.
+    « system_only » : le système seul (Windows Update, APT, DNF, Flatpak), sans les logiciels."""
     rollout = _rollout_options(form)
     deployment_id = secrets.token_hex(16)
     title = (_('Mises à jour · groupe %(name)s', name=group_name) if group_name else _('Mises à jour du parc'))[:100]
     targets = [{'id': d['id'], 'uid': d['uid'], 'hostname': d['hostname'], 'os_family': d['os_family'], 'reason': ''} for d in devices]
     plan = {'kind': 'update', 'apps': [], 'devices': targets, 'groups': {'software': [], 'devices': [group_name] if group_name else []},
             'bulk': True, 'force': False, 'reboot': reboot}
-    params = {'reboot': reboot, 'deployment_id': deployment_id}
+    params = {'reboot': reboot, 'deployment_id': deployment_id, **({'system_only': True} if system_only else {})}
     entries = [{'target': t, 'dev': d, 'action': 'update', 'params': params, 'apps': [], 'skipped': []} for t, d in zip(targets, devices)]
     conn.execute('INSERT INTO deployments(id,title,user_id,created_by,pw_version,owner,created_at,expires,plan,state,confirmed_at,waves) '
                  "VALUES (?,?,?,?,?,?,?,?,?,'queued',?,'')", (deployment_id, title, g.user['id'], g.user['username'], g.user['pw_version'], _owner(),

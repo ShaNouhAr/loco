@@ -195,6 +195,11 @@ def refresh_index(force=False):
             winget_fallback.prewarm()
         except Exception:
             pass
+        try:
+            from . import software_failures         # installeurs gardés pour les postes : cache borné, une fois par jour
+            software_failures.cleanup()
+        except Exception:
+            pass
         return INDEX
 
 

@@ -1095,6 +1095,28 @@ MIGRATIONS = [
         updated_at TEXT NOT NULL DEFAULT ''
     );
     """,
+    # 65 : retours de Thomas. Ce que veut dire « à jour » pour un poste ou un groupe (« system » : le système seul,
+    # « all » : système et logiciels, vide : comme au-dessus) ; blocage d'un logiciel sur un seul poste ; échecs des
+    # logiciels hors catalogue (winget), classés, pour espacer les essais d'un téléchargement impossible.
+    """
+    ALTER TABLE devices ADD COLUMN status_scope TEXT NOT NULL DEFAULT '';
+    ALTER TABLE device_groups ADD COLUMN status_scope TEXT NOT NULL DEFAULT '';
+    ALTER TABLE update_blocks ADD COLUMN device_id INTEGER REFERENCES devices(id) ON DELETE CASCADE;
+    CREATE TABLE software_failures (
+        device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+        package TEXT NOT NULL,
+        version TEXT NOT NULL DEFAULT '',
+        kind TEXT NOT NULL DEFAULT '',
+        code TEXT NOT NULL DEFAULT '',
+        host TEXT NOT NULL DEFAULT '',
+        message TEXT NOT NULL DEFAULT '',
+        count INTEGER NOT NULL DEFAULT 0,
+        first_at TEXT NOT NULL DEFAULT '',
+        last_at TEXT NOT NULL DEFAULT '',
+        retry_at TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY (device_id, package)
+    );
+    """,
 ]
 
 

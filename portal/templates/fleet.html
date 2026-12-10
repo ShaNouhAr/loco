@@ -39,7 +39,7 @@
     {# Filtres en listes déroulantes : le bouton dit le filtre et la valeur choisie, la liste donne les choix et leur
        nombre de postes. Zone rafraîchie en place (jamais sous une liste ouverte). #}
     {% set states = [('red', _('À traiter'), 'err'), ('orange', _('Mises à jour en attente'), 'warn'), ('grey', _('État inconnu'), ''), ('green', _('À jour'), 'ok')] %}
-    {% set views = [('hors-ligne', _('Hors ligne')), ('redemarrage', _('Redémarrage nécessaire')), ('nouvelle-version', _('Mise à jour vers une nouvelle version'))] %}
+    {% set views = [('systeme', _('Système à mettre à jour')), ('logiciels', _('Logiciels à mettre à jour')), ('hors-ligne', _('Hors ligne')), ('redemarrage', _('Redémarrage nécessaire')), ('nouvelle-version', _('Mise à jour vers une nouvelle version'))] %}
     <div class="filter-bar" data-refresh="filters">
       <details class="menu filter">
         <summary class="chip {{ 'on' if state }}" aria-label="{{ _('Filtrer par état') }}"><span class="filter-k">{{ _("État") }}</span>{% for key, label, cls in states if state == key %}<span class="st {{ cls }}"></span>{{ label }} <b>{{ counts[key] }}</b>{% else %}{{ _("Tous") }} <b>{{ total }}</b>{% endfor %}</summary>
@@ -52,19 +52,23 @@
       </details>
       {# Système : la famille (Windows, Linux, Android), ou l'une de ses distributions — sans numéro de version. #}
       <details class="menu filter">
-        <summary class="chip {{ 'on' if system }}" aria-label="{{ _('Filtrer par système') }}"><span class="filter-k">{{ _("Système") }}</span>{% if system %}{% for f in systems if f.key == system %}{% if dist_key %}{% for d in f.dists if d.key == dist_key %}{{ d.label }} <b>{{ d.count }}</b>{% endfor %}{% else %}{{ f.label }} <b>{{ f.count }}</b>{% endif %}{% endfor %}{% else %}{{ _("Tous") }}{% endif %}</summary>
+        <summary class="chip {{ 'on' if system }}" aria-label="{{ _('Filtrer par système') }}"><span class="filter-k">{{ _("Système") }}</span>{% if dist_choice %}{{ dist_choice.label }} <b>{{ dist_choice.count }}</b>{% elif system %}{% for f in systems if f.key == system %}{% if dist_key %}{% for d in f.dists if d.key == dist_key %}{{ d.label }} <b>{{ d.count }}</b>{% endfor %}{% else %}{{ f.label }} <b>{{ f.count }}</b>{% endif %}{% endfor %}{% else %}{{ _("Tous") }}{% endif %}</summary>
         <div class="menu-list menu-left" role="menu">
           <a class="menu-item {{ 'on' if not system }}" role="menuitem" href="{{ filter_url(os='', dist='') }}">{{ _("Tous les systèmes") }}<span class="menu-count">{{ total }}</span></a>
           {% for f in systems %}
           <a class="menu-item {{ 'on' if system == f.key and not dist_key }}" role="menuitem" href="{{ filter_url(os=f.key, dist='') }}">{{ f.label }}<span class="menu-count">{{ f.count }}</span></a>
-          {% if f.dists|length > 1 or (f.dists and f.dists[0].label != f.label) %}
-          {% for d in f.dists %}<a class="menu-item sub {{ 'on' if dist_key == d.key }}" role="menuitem" href="{{ filter_url(os='', dist=d.key) }}">{{ d.label }}<span class="menu-count">{{ d.count }}</span></a>
+          {# Distributions de la famille, puis leurs versions quand il y en a plusieurs (« Windows 11 » : 25H2, 26H2). Une
+             famille d'une seule distribution du même nom (Android) montre directement ses versions. #}
+          {% set show_dists = f.dists|length > 1 or (f.dists and f.dists[0].label != f.label) %}
+          {% for d in f.dists %}
+          {% if show_dists %}<a class="menu-item sub {{ 'on' if dist_key == d.key }}" role="menuitem" href="{{ filter_url(os='', dist=d.key) }}">{{ d.label }}<span class="menu-count">{{ d.count }}</span></a>{% endif %}
+          {% if d.versions|length > 1 %}{% for v in d.versions %}<a class="menu-item sub{{ ' version' if show_dists }} {{ 'on' if dist_key == v.key }}" role="menuitem" href="{{ filter_url(os='', dist=v.key) }}">{{ v.label if show_dists else d.label ~ ' ' ~ v.label }}<span class="menu-count">{{ v.count }}</span></a>
+          {% endfor %}{% endif %}
           {% endfor %}
-          {% endif %}
           {% endfor %}
         </div>
       </details>
-      {% if extras['hors-ligne'] or extras['redemarrage'] or extras['nouvelle-version'] or view %}
+      {% if extras['hors-ligne'] or extras['redemarrage'] or extras['nouvelle-version'] or extras['systeme'] or extras['logiciels'] or view %}
       <details class="menu filter">
         <summary class="chip {{ 'on' if view }}" aria-label="{{ _('Filtrer par situation') }}"><span class="filter-k">{{ _("Situation") }}</span>{% for key, label in views if view == key %}{{ label }} <b>{{ extras[key] }}</b>{% else %}{{ _("Toutes") }}{% endfor %}</summary>
         <div class="menu-list menu-left" role="menu">
@@ -109,10 +113,11 @@
         {% if can('fleet.wake') %}<button type="button" class="btn sm" data-select-submit data-action="{{ url_for('fleet_wake_selected') }}" data-csrf="{{ csrf }}" data-confirm="{{ _('Réveiller les postes sélectionnés ?') }}" data-confirm-text="{{ _('Seuls les postes éteints et branchés en Ethernet sur un réseau joignable seront réveillés.') }}" data-confirm-ok="{{ _('Réveiller') }}"><span class="spin"></span>{{ _("Réveiller") }}</button>{% endif %}
         {% if can('fleet.reboot') %}<button type="button" class="btn sm" data-select-submit data-action="{{ url_for('fleet_reboot_selected') }}" data-csrf="{{ csrf }}" data-confirm="{{ _('Redémarrer les postes sélectionnés ?') }}" data-confirm-text="{{ _('Chaque poste redémarre une minute après son prochain contact ; un message prévient la personne connectée. Les appareils Android ne sont pas concernés.') }}{% if managed.px %} {{ _('Un serveur Proxmox coché redémarre après la fin des mises à jour en cours sur les postes du parc, avec toutes ses machines.') }}{% endif %}" data-confirm-ok="{{ _('Redémarrer') }}"><span class="spin"></span>{{ _("Redémarrer") }}</button>{% endif %}
         {% if can('fleet.scan') %}<button type="button" class="btn sm" data-select-submit data-action="{{ url_for('fleet_scan_selected') }}" data-csrf="{{ csrf }}" title="{{ _('Faire chercher tout de suite les mises à jour (elles sont recherchées seules toutes les %(n)s h)', n=scan_hours) }}">{{ _("Rechercher les mises à jour") }}</button>{% endif %}
-        {% if (can('fleet.update') and can('fleet.reboot')) or can('fleet.wake') %}
+        {% if can('fleet.update') or can('fleet.wake') %}
         <details class="menu">
           <summary class="btn sm" aria-label="{{ _('Autres actions sur la sélection') }}">{{ _("Plus") }}</summary>
           <div class="menu-list" role="menu">
+            {% if can('fleet.update') %}<button type="button" class="menu-item" role="menuitem" data-select-submit data-system-only data-action="{{ url_for('fleet_update_selected') }}" data-csrf="{{ csrf }}" data-confirm="{{ _('Mettre à jour le système des postes sélectionnés ?') }}" data-confirm-text="{{ _('Windows Update, APT, DNF et Flatpak seulement, sans les logiciels (catalogue de loco, winget), au prochain contact de chaque poste.') }}" data-confirm-ok="{{ _('Mettre à jour') }}">{{ _("Mettre à jour le système seulement") }}</button>{% endif %}
             {% if can('fleet.update') and can('fleet.reboot') %}<button type="button" class="menu-item" role="menuitem" data-select-submit data-reboot data-action="{{ url_for('fleet_update_selected') }}" data-csrf="{{ csrf }}" data-confirm="{{ _('Mettre à jour les postes sélectionnés, puis les redémarrer si nécessaire ?') }}" data-confirm-text="{{ _('Système (Windows Update, APT, DNF, Flatpak) et logiciels (catalogue de loco, et winget sous Windows), au prochain contact de chaque poste ; ceux qui en ont besoin redémarrent ensuite.') }}{% if managed.px %} {{ _('Un serveur Proxmox coché attend pour redémarrer la fin des mises à jour en cours sur les postes du parc.') }}{% endif %}" data-confirm-ok="{{ _('Mettre à jour') }}">{{ _("Mettre à jour puis redémarrer si nécessaire") }}</button>{% endif %}
             {% if can('fleet.wake') %}<button type="button" class="menu-item" role="menuitem" data-select-submit data-action="{{ url_for('fleet_wake_policy_selected') }}" data-csrf="{{ csrf }}" data-confirm="{{ _('Activer le réveil à distance sur les postes sélectionnés ?') }}" data-confirm-text="{{ _('L’agent active le réveil sur leurs cartes Ethernet à son prochain contact, puis le maintient. Sous Windows, la carte peut redémarrer : quelques secondes de coupure. Il doit aussi être autorisé dans le BIOS.') }}" data-confirm-ok="{{ _('Activer le réveil') }}">{{ _("Activer le réveil à distance…") }}</button>{% endif %}
           </div>
@@ -130,8 +135,7 @@
         {% if ha_rows and page == 1 %}{% for ha in ha_rows %}
           <tr class="ha-row">
             {% if can_select %}<td class="select-col" data-label="{{ _('Sélectionner') }}">{% if can('homeassistant.update') or can('homeassistant.restart') %}<label class="row-select-label"><input type="checkbox" data-select data-id="ha-{{ ha.id }}" aria-label="{{ _('Sélectionner %(host)s', host=ha.name) }}"></label>{% endif %}</td>{% endif %}
-            <td><span class="nowrap"><span class="st {{ 'ok' if ha.online else 'err' }} device-availability" role="img" aria-label="Home Assistant"></span>
-              <span class="device-icon ha-fleet-icon" aria-hidden="true">{{ nav_icon('ha') }}</span><a href="{{ url_for('homeassistant_host', host_id=ha.id) }}" class="host nowrap">{{ ha.name }}</a></span>
+            <td><span class="host-line"><span class="st {{ 'ok' if ha.online else 'err' }} device-availability" role="img" aria-label="Home Assistant"></span><span class="device-icon ha-fleet-icon" aria-hidden="true">{{ nav_icon('ha') }}</span><a href="{{ url_for('homeassistant_host', host_id=ha.id) }}" class="host">{{ ha.name }}</a></span>
               <span class="sub">Home Assistant{% if ha.hostname and ha.hostname|lower != ha.name|lower %} · {{ ha.hostname }}{% endif %}</span></td>
             <td class="nowrap" data-label="{{ _('Adresse') }}"><span class="mono">{{ ha.address }}</span></td>
             <td data-label="{{ _('Mises à jour') }}">
@@ -150,8 +154,7 @@
         {% if px_rows and page == 1 %}{% for px in px_rows %}
           <tr class="ha-row px-row">
             {% if can_select %}<td class="select-col" data-label="{{ _('Sélectionner') }}">{% if px.ssh and (can('proxmox.update') or can('proxmox.restart')) %}<label class="row-select-label"><input type="checkbox" data-select data-id="px-{{ px.id }}" aria-label="{{ _('Sélectionner %(host)s', host=px.name) }}"></label>{% endif %}</td>{% endif %}
-            <td><span class="nowrap"><span class="st {{ 'ok' if px.online else 'err' }} device-availability" role="img" aria-label="Proxmox VE"></span>
-              <span class="device-icon ha-fleet-icon" aria-hidden="true">{{ nav_icon('server') }}</span><a href="{{ url_for('proxmox_system_host', host_id=px.id) }}" class="host nowrap">{{ px.name }}</a></span>
+            <td><span class="host-line"><span class="st {{ 'ok' if px.online else 'err' }} device-availability" role="img" aria-label="Proxmox VE"></span><span class="device-icon ha-fleet-icon" aria-hidden="true">{{ nav_icon('server') }}</span><a href="{{ url_for('proxmox_system_host', host_id=px.id) }}" class="host">{{ px.name }}</a></span>
               <span class="sub">Proxmox VE{% if px.version %} {{ px.version }}{% endif %}{% if px.node and px.node|lower != px.name|lower %} · {{ px.node }}{% endif %}</span></td>
             <td class="nowrap" data-label="{{ _('Adresse') }}"><span class="mono">{{ px.address }}</span></td>
             <td data-label="{{ _('Mises à jour') }}">
@@ -178,8 +181,7 @@
         {% if net_rows and page == 1 %}{% for nd in net_rows %}
           <tr class="ha-row nd-row">
             {% if can_select %}<td class="select-col" data-label="{{ _('Sélectionner') }}"></td>{% endif %}
-            <td><span class="nowrap"><span class="st {{ 'ok' if nd.online else 'err' }} device-availability" role="img" aria-label="{{ nd.family }}"></span>
-              <span class="device-icon ha-fleet-icon" aria-hidden="true">{{ nav_icon('shield' if nd.kind == 'firewall' else 'network') }}</span><a href="{{ url_for('network_device', dev_id=nd.id) }}" class="host nowrap">{{ nd.name }}</a></span>
+            <td><span class="host-line"><span class="st {{ 'ok' if nd.online else 'err' }} device-availability" role="img" aria-label="{{ nd.family }}"></span><span class="device-icon ha-fleet-icon" aria-hidden="true">{{ nav_icon('shield' if nd.kind == 'firewall' else 'network') }}</span><a href="{{ url_for('network_device', dev_id=nd.id) }}" class="host">{{ nd.name }}</a></span>
               <span class="sub">{{ nd.model or nd.family }}{% if nd.version %} · {{ nd.version }}{% endif %}{% if nd.hostname and nd.hostname|lower != nd.name|lower %} · {{ nd.hostname }}{% endif %}</span></td>
             <td class="nowrap" data-label="{{ _('Adresse') }}"><span class="mono">{{ nd.address }}</span></td>
             <td data-label="{{ _('Mises à jour') }}">
@@ -194,21 +196,22 @@
         {% for r in rows %}{% set d = r.d %}{% set devname = d.label or d.hostname or d.uid[:8] %}
           <tr>
             {% if can_select %}<td class="select-col" data-label="{{ _('Sélectionner') }}"><label class="row-select-label"><input type="checkbox" data-select data-id="{{ d.id }}" aria-label="{{ _('Sélectionner %(host)s', host=devname) }}"></label></td>{% endif %}
-            <td><span class="nowrap"><span class="st {{ 'ok' if r.presence.online else 'err' }} device-availability" role="img" aria-label="{{ r.presence.label }}" title="{{ _('%(label)s · %(detail)s · dernier contact : %(seen)s', label=r.presence.label, detail=r.presence.detail, seen=r.seen) }}"></span>
-              {{ device_icon(d) }}<a href="{{ url_for('fleet_device', dev_id=d.id) }}" class="host nowrap">{{ devname }}</a>{% if r.reserved_by %}<span class="reserve-mark" role="img" aria-label="{{ _('Réservé par %(owner)s', owner=r.reserved_by) }}" title="{{ _('Réservé par %(owner)s : terminal, bureau à distance, fichiers et redémarrage sous le mot de passe de la réservation', owner=r.reserved_by) }}">{{ ui_icon('lock') }}</span>{% endif %}</span>
+            <td><span class="host-line"><span class="st {{ 'ok' if r.presence.online else 'err' }} device-availability" role="img" aria-label="{{ r.presence.label }}" title="{{ _('%(label)s · %(detail)s · dernier contact : %(seen)s', label=r.presence.label, detail=r.presence.detail, seen=r.seen) }}"></span>{{ device_icon(d) }}<a href="{{ url_for('fleet_device', dev_id=d.id) }}" class="host">{{ devname }}</a>{% if r.reserved_by %}<span class="reserve-mark" role="img" aria-label="{{ _('Réservé par %(owner)s', owner=r.reserved_by) }}" title="{{ _('Réservé par %(owner)s : terminal, bureau à distance, fichiers et redémarrage sous le mot de passe de la réservation', owner=r.reserved_by) }}">{{ ui_icon('lock') }}</span>{% endif %}</span>
               {% if d.label and d.hostname and d.label != d.hostname %}<span class="sub mono" title="{{ _('Nom d’hôte') }}">{{ d.hostname }}</span>{% endif %}
               <span class="sub" title="{{ d.os_name }}">{{ r.os_short }}</span>
               {% if r.groups %}<span class="fleet-groups">{% for g in r.groups %}<a class="tag" href="{{ url_for('fleet', group=g.id) }}">{{ g.name }}</a>{% endfor %}</span>{% endif %}</td>
-            <td class="nowrap" data-label="{{ _('Adresse') }}"><span class="mono">{{ r.address or '—' }}</span>{% if r.via %}<span class="sub" title="{{ _('Adresse par laquelle loco voit le poste (routeur ou NAT)') }}">{{ _("via %(via)s", via=r.via) }}</span>{% endif %}<span class="sub" title="{{ d.last_seen }}" data-quiet>{{ live_ago(d.last_seen, "vu %(seen)s", device=d.id) }}</span></td>
+            <td class="nowrap" data-label="{{ _('Adresse') }}"><span class="mono">{{ r.address or '—' }}</span>{% if r.via %}<span class="sub" title="{{ _('Adresse par laquelle loco voit le poste (routeur ou NAT)') }}">{{ _("via %(via)s", via=r.via) }}</span>{% endif %}<span class="sub" title="{{ d.last_seen }}" data-quiet>{{ live_ago(d.last_seen, "vu %(seen)s", device=d.id) }}</span>{% if r.channel and r.channel.state == 'silent' %}<span class="sub warn-text" title="{{ _('Contact régulier reçu, mais l’application loco de l’appareil ne relève plus ses sessions%(since)s : terminal, écran et fichiers ne s’ouvriraient pas. Elle relance son canal au contact suivant (application 2.225 et plus).', since=(' ' ~ _('depuis %(t)s', t=channel_since(r.channel))) if r.channel.since else '') }}">{{ _("accès à distance coupé") }}</span>{% endif %}</td>
             <td data-label="{{ _('Mises à jour') }}">
               <span class="fleet-update-state">
               <span class="st {{ {'green': 'ok', 'orange': 'warn', 'red': 'err'}.get(r.color, '') }}" role="img" aria-label="{{ _('Mises à jour : %(label)s', label=r.label) }}" title="{{ r.reason if r.reason.startswith(r.label) or r.reason.endswith(r.label) else r.label ~ ' : ' ~ r.reason }}"></span>
               <span class="fleet-updates">
               {% if r.color == 'grey' %}<span class="muted">{{ r.label }}</span>
-              {% elif not r.system and not r.apps %}<span class="muted">{{ _("à jour") }}</span>
+              {% elif not r.system and not r.apps and not r.apps_held %}<span class="muted">{{ _("à jour") }}</span>
               {% else %}
+                {% if not r.system and (r.apps or r.apps_held) %}<span class="upd-pill ok" title="{{ _('Aucune mise à jour du système en attente : seuls des logiciels sont en retard') }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>{{ _("système à jour") }}</span>{% endif %}
                 {% if r.system %}<span class="upd-pill sys" title="{{ _('Mises à jour du système à installer') }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/></svg>{{ _("%(system)s système", system=r.system) }}</span>{% endif %}
                 {% if r.apps %}<span class="upd-pill app" title="{{ _('Logiciels à mettre à jour') }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M21 8v8l-9 4-9-4V8l9-4 9 4Z"/><path d="m3.3 7 8.7 4 8.7-4"/><path d="M12 11v9"/></svg>{{ _("%(apps)s logiciel%(v)s", apps=r.apps, v='s' if r.apps > 1) }}</span>{% endif %}
+                {% if r.apps_held %}<span class="upd-pill net" title="{{ _('Téléchargement impossible depuis le poste (réseau) : nouvel essai plus tard, ou installeur servi par loco dès qu’il l’a récupéré. Non compté dans la pastille.') }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4"/><path d="M4 19h16"/><path d="m3 3 18 18"/></svg>{{ _('%(num)s en attente du réseau', num=r.apps_held) }}</span>{% endif %}
                 {% if r.security %}<span class="upd-pill sec" title="{{ _('dont %(security)s de sécurité', security=r.security) }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6Z"/><path d="m9.5 12 2 2 3.5-4"/></svg>{{ _("%(security)s sécurité", security=r.security) }}</span>{% endif %}
               {% endif %}
               {% if r.upgrading %}<span class="release-note">{{ ui_icon('release') }}{{ _("mise à jour vers la nouvelle version en cours") }}</span>
@@ -285,6 +288,10 @@
       <input type="hidden" name="csrf" value="{{ csrf }}">
       {% if selected_group %}<input type="hidden" name="group" value="{{ selected_group.id }}">{% endif %}
       <p class="muted">{{ _('Système (Windows Update, APT, DNF, Flatpak) et logiciels (catalogue de loco, et winget sous Windows), au prochain contact de chaque poste.') }}{% if selected_group %} {{ _('Seuls les postes du groupe %(name)s sont concernés.', name=selected_group.name) }}{% elif to_update > to_update_devices %} {{ _('Home Assistant et Proxmox se mettent à jour aussitôt, Home Assistant avec une sauvegarde avant.') }}{% endif %}</p>
+      <label class="switch-row">
+        <span class="switch"><input type="checkbox" name="system_only" value="1" role="switch"{{ ' checked' if fleet_scope == 'system' }}><i aria-hidden="true"></i></span>
+        <span>{{ _("Système seulement") }}<span class="sub">{{ _("Windows Update, APT, DNF et Flatpak, sans les logiciels (catalogue de loco, winget) ; les postes qui n'ont que des logiciels en retard ne sont pas concernés.") }}</span></span>
+      </label>
       {% if can("fleet.reboot") %}
       <label class="switch-row">
         <span class="switch"><input type="checkbox" name="reboot" value="1" role="switch"><i aria-hidden="true"></i></span>

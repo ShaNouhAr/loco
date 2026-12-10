@@ -151,10 +151,10 @@ Chaque capacité s'active depuis l'application, sur l'appareil, et se voit :
 - **Écran distant** : *Activer l'écran distant* lance le partage d'écran d'Android, plus fluide (Android affiche
   son indicateur de partage tant qu'il est actif). Android le redemande après chaque redémarrage de
   l'application ; ce bouton est donc facultatif dès que le contrôle est activé.
-- **Tout autoriser une seule fois, par adb** : appairez l'appareil avec loco (voir *Terminal adb* plus bas). loco
-  autorise alors lui-même le partage d'écran sans fenêtre d'accord, active le contrôle, autorise l'accès aux
-  fichiers, lève le blocage des paramètres restreints, et l'application rallume seule le débogage sans fil quand
-  Android le coupe. Elle rallume aussi seule le **contrôle** quand Android ou l'optimiseur de batterie du fabricant
+- **Tout autoriser une seule fois, par adb** : appairez l'appareil avec loco (voir *Terminal adb* plus bas), puis
+  *Configurer les autorisations*. loco autorise alors lui-même le partage d'écran sans fenêtre d'accord, active le
+  contrôle, autorise l'accès aux fichiers, lève le blocage des paramètres restreints, et l'application rallume seule le
+  débogage sans fil quand Android le coupe. Elle rallume aussi seule le **contrôle** quand Android ou l'optimiseur de batterie du fabricant
   (Honor, Huawei, Xiaomi…) le coupe — aucune application ne le peut sans cet appairage, Android l'interdit.
 
 Quand le contrôle s'arrête sur un appareil non appairé, l'application le dit une fois par une notification
@@ -257,12 +257,31 @@ redémarrage ou quand l'appareil change de réseau : l'application loco (2.145.0
 le droit que loco lui donne par adb à l'appairage. Sur un réseau Wi-Fi nouveau, Android demande encore de
 confirmer sur l'appareil.
 
-Au premier contact qui suit l'appairage, loco pose une fois pour toutes, par adb, ce qui évite tout geste
+**Configurer les autorisations** (fenêtre Débogage adb, une fois appairé) pose par adb ce qui évite tout geste
 ensuite : partage d'écran sans fenêtre d'accord, contrôle (accessibilité) activé, accès à tous les fichiers,
-paramètres restreints levés, application dispensée de mise en veille. Le *Journal* le note
-(« parc.adb.autorisations »). Tant que l'appareil reste appairé, l'application rallume seule le contrôle si
-Android le coupe. *Oublier* le débogage adb arrête les deux : le débogage sans fil n'est plus gardé allumé, et le
-contrôle n'est plus rallumé.
+paramètres restreints levés, application dispensée de mise en veille. Seulement à la demande d'un administrateur,
+jamais seul (depuis la 2.225.0 : avant, loco le faisait au premier contact qui suivait l'appairage). Le *Journal* le
+note (« parc.adb.autorisations ») avec le résultat de chaque autorisation, et la fenêtre les liste, avec le motif
+d'Android quand il en refuse une (paramètres restreints avant Android 13, application plus ancienne…). Quand une
+nouvelle version de l'application a besoin de plus, la fenêtre le dit. Tant que l'appareil reste appairé,
+l'application rallume seule le contrôle si Android le coupe. *Oublier* le débogage adb arrête les deux : le débogage
+sans fil n'est plus gardé allumé, et le contrôle n'est plus rallumé.
+
+Quand Android coupe le débogage sans fil (changement de réseau, redémarrage) et que l'application ne peut pas le
+rallumer, la fenêtre le dit, avec comment le rallumer ; si loco n'apparaît plus parmi les appareils associés de
+l'appareil, refaites l'appairage.
+
+**Processeur** : Android ne laisse plus une application lire l'occupation du processeur (depuis Android 8) : Mon parc
+montre « n/d » pour un appareil Android, avec la raison. Une fois l'appareil appairé et joignable par adb, loco la lit
+par adb (`dumpsys cpuinfo`) à chaque contact de l'application.
+
+**L'accès à distance suivi à part de la présence** : l'application relève ses sessions (terminal, écran, fichiers)
+dans son propre canal, à côté de son contact régulier. Quand ce canal reste muet alors que le contact passe —
+application gelée par la gestion d'énergie du téléphone, typiquement écran verrouillé —, Mon parc et la fiche disent
+*accès à distance coupé* à côté de *en ligne*, loco demande à l'application de relancer son canal, et l'application
+(2.225.0 et plus) relance aussi d'elle-même un canal arrêté. Une session que l'appareil ne prend pas en 30 secondes se
+ferme avec la raison (hors ligne, canal muet depuis 20:24…) ; la page de session le dit tout de suite quand c'est déjà
+connu. Sur Honor et Huawei, réglez aussi *Lancement en arrière-plan* dans l'application.
 
 ### Port adb classique
 

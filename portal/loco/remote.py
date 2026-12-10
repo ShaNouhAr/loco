@@ -38,6 +38,34 @@ EVENTS_AGENT = fleet.EVENTS_AGENT
 IDLE_SLOW, IDLE_FAST, IDLE_ANDROID, IDLE_WATCHED, IDLE_BUDGET = 5, 1, 3, 0.3, 25
 WATCH = 30
 _watched, _crowd = {}, [0.0, 0]              # en mémoire : un seul processus sert le portail ; à défaut, rythme lent
+# Canal distant d'un appareil Android, à part de sa présence (contact régulier toutes les 2 min) : l'application relève
+# ses sessions toutes les 20 s au plus (canal persistant), toutes les 3 s sinon. Muet depuis CHANNEL_SILENT s alors que
+# l'appareil est en ligne : elle ne prendrait pas une session (fil arrêté, application gelée par la gestion d'énergie
+# du téléphone). En mémoire : un portail qui vient de démarrer ne sait rien pendant CHANNEL_GRACE s.
+CHANNEL_SILENT, CHANNEL_GRACE = 60, 90
+_channel, _started = {}, time.time()
+
+
+def channel(dev):
+    """État du canal distant d'un appareil Android en ligne : {"state": "ok" | "silent", "since": dernier échange (epoch,
+    0 si aucun depuis le démarrage du portail)} ; None quand on ne sait pas (autre système, appareil hors ligne,
+    portail tout juste démarré)."""
+    if dev["os_family"] != "android" or not fleet.is_online(dev):
+        return None
+    now, last = time.time(), _channel.get(dev["id"], 0)
+    if now - last < CHANNEL_SILENT:
+        return {"state": "ok", "since": last}
+    if now - _started < CHANNEL_GRACE:
+        return None
+    return {"state": "silent", "since": last}
+
+
+@app.template_global("channel_since")
+def channel_text(state):
+    """Heure du dernier échange d'un canal muet (« 20:24 »), "" si aucun depuis le démarrage du portail."""
+    if not state or not state.get("since"):
+        return ""
+    return time.strftime("%H:%M", time.localtime(state["since"]))
 
 
 def watch(dev_id, seconds=WATCH):
@@ -88,6 +116,32 @@ def _close(sid, reason, username="loco"):
     db().execute("DELETE FROM remote_packets WHERE session_id=?", (sid,))
 
 
+def _expiry_reason(conn, sid, now):
+    """Pourquoi une session se ferme seule : l'appareil ne l'a jamais prise (et pourquoi, quand loco le sait), ou ne
+    répond plus ; sinon expiration ou droits retirés. Le navigateur affiche ce motif au lieu de rester sans réponse."""
+    row = conn.execute("SELECT s.*, d.os_family FROM remote_sessions s LEFT JOIN devices d ON d.id=s.device_id WHERE s.id=?",
+                       (sid,)).fetchone()
+    if row is None or row["device_id"] is None or row["expires"] < now:
+        return "Session expirée ou accès révoqué."
+    dev = conn.execute("SELECT * FROM devices WHERE id=?", (row["device_id"],)).fetchone()
+    if dev is None or dev["state"] != "active":
+        return "Session expirée ou accès révoqué."
+    if row["agent_seen"] and row["agent_seen"] < now - 30:
+        return "L'appareil ne répond plus depuis 30 s (veille, réseau perdu ou application arrêtée) : session fermée."
+    if not row["agent_seen"] and row["created"] < now - 30:
+        if not fleet.is_online(dev):
+            return f"Le poste n'a pas pris la session : il est hors ligne (dernier contact {fleet.ago_text(dev['last_seen'])})."
+        state = channel(dev)
+        if state and state["state"] == "silent":
+            since = channel_text(state)
+            return ("L'appareil n'a pas pris la session : son application loco ne relève plus ses sessions"
+                    + (f" depuis {since}" if since else "") + " alors que son contact régulier passe (veille ou gestion "
+                    "d'énergie du téléphone ; sur un Honor ou un Huawei, réglage « Lancement en arrière-plan » de "
+                    "l'application loco). Elle relance son canal au contact suivant : réessayez dans deux minutes.")
+        return "Le poste n'a pas pris la session en 30 s : il est peut-être en veille ou son réseau est lent ; réessayez."
+    return "Session expirée ou accès révoqué."
+
+
 def _prune():
     now = time.time()
     conn = db()
@@ -98,7 +152,7 @@ def _prune():
         "u.disabled=1 OR u.pw_version!=s.pw_version OR (d.id IS NOT NULL AND d.state!='active'))",
         (now, now - 60, now - MCP_DESKTOP_IDLE, now - MCP_IDLE, now - 30, now - 30)).fetchall()
     for row in expired:
-        _close(row["id"], "Session expirée ou accès révoqué.")
+        _close(row["id"], _expiry_reason(conn, row["id"], now))
     fleets = {}
     for row in conn.execute("SELECT s.id,s.kind,s.terminal_fallback,s.device_id,s.target,u.role FROM remote_sessions s "
                             "JOIN users u ON u.id=s.user_id WHERE s.state IN ('waiting','active')").fetchall():
@@ -354,8 +408,13 @@ def remote_session(sid):
     if row["kind"] == "desktop" and row["os_family"] == "android" and row["device_id"]:
         from . import unlock_codes                       # code de déverrouillage retenu par cet utilisateur (sa nature)
         unlock = unlock_codes.saved(g.user["id"], row["device_id"])
+    # Canal des sessions déjà muet à l'ouverture : la page le dit tout de suite, au lieu d'attendre 15 s.
+    state = None
+    if row["device_id"] and row["kind"] != "adb":
+        dev = db().execute("SELECT * FROM devices WHERE id=?", (row["device_id"],)).fetchone()
+        state = channel(dev) if dev is not None else None
     return render_template("remote_session.html", remote=row, origin=_origin(row), detached=request.args.get("view") == "console",
-                           unlock=unlock)
+                           unlock=unlock, channel_silent=state if state and state["state"] == "silent" else None)
 
 
 @app.route("/fleet/session/<sid>/io", methods=["POST"])
@@ -388,6 +447,7 @@ def remote_agent():
     dev, data = fleet._device(), fleet._json()
     if dev["state"] != "active":
         abort(403)
+    _channel[dev["id"]] = time.time()                # canal distant vivant (état montré à part de la présence)
     updates = data.get("sessions", [])
     if not isinstance(updates, list) or len(updates) > 8:
         abort(400)

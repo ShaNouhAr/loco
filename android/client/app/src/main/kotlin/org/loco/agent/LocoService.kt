@@ -31,7 +31,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 class LocoService : Service() {
     @Volatile private var checking = false
     private lateinit var agent: Agent
-    private var remote: RemoteClient? = null
+    @Volatile private var remote: RemoteClient? = null
+    @Volatile private var remoteThread: Thread? = null
     @Volatile private var capture: ScreenCapture? = null
     // Partage d'écran masqué par le système : certaines surcouches (OxygenOS, ColorOS) protègent un partage accordé
     // sans fenêtre d'accord et n'y laissent voir que leurs barres, les applications restant noires. Repéré pendant une
@@ -52,16 +53,34 @@ class LocoService : Service() {
         } else {
             startForeground(NOTIF_ID, notification(getString(R.string.svc_connecting)))
         }
-        remote = RemoteClient(this, agent.store, ::screenSource, ::screenReady, ::onTrustedNetwork) { on ->
-            watched = on
-            showControl()
-            if (!on) lockNow()
-        }
         // Après un redémarrage, sans attendre le premier contact — jamais hors d'un réseau de confiance.
         if (agent.store.keepAdb && onTrustedNetwork()) AdbProbe.keep(this)
         watchNetwork()
         watchPower()
-        Thread({ remote?.run() }, "loco-remote").apply { isDaemon = true }.start()
+        startRemote()
+    }
+
+    /** Canal des sessions (terminal, écran, fichiers) dans son propre fil, à côté du contact régulier. */
+    private fun startRemote() {
+        val client = RemoteClient(this, agent.store, ::screenSource, ::screenReady, ::onTrustedNetwork) { on ->
+            watched = on
+            showControl()
+            if (!on) lockNow()
+        }
+        remote = client
+        remoteThread = Thread({ client.run() }, "loco-remote").apply { isDaemon = true; start() }
+    }
+
+    /** Canal des sessions arrêté (erreur imprévue) ou muet alors que le contact régulier passe (loco le voit et répond
+     *  « remote »: "restart") : un canal neuf remplace l'ancien, au lieu d'ignorer les sessions jusqu'au redémarrage du
+     *  service — l'appareil restait « en ligne » sans qu'aucun terminal, écran ni fichier ne s'ouvre. */
+    private fun keepRemote(restart: Boolean) {
+        val alive = remoteThread?.isAlive == true
+        if (alive && !restart) return
+        if (remote?.inUse == true && alive) return             // une session passe encore : rien à relancer
+        remote?.stop()
+        android.util.Log.i("loco", if (alive) "canal des sessions relancé (muet pour loco)" else "canal des sessions relancé (fil arrêté)")
+        startRemote()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -96,6 +115,7 @@ class LocoService : Service() {
             } else try {
                 paused = null
                 ControlKeeper.ensure(this, agent.store)     // contrôle à distance coupé par Android : rallumé, ou signalé
+                keepRemote(false)                           // fil du canal des sessions arrêté : relancé
                 val answer = agent.checkin()
                 wait = answer.optInt("interval", 120)
                 lastContact = System.currentTimeMillis(); offline = false; fails = 0
@@ -175,6 +195,7 @@ class LocoService : Service() {
 
     /** Commandes reçues (installations, retrait) et mise à jour de l'application proposée par le serveur. */
     private fun handle(answer: JSONObject) {
+        if (answer.optString("remote") == "restart") keepRemote(true)
         piloted = answer.optBoolean("control", false)
         showControl()
         // loco a appairé cet appareil par adb : garder son débogage sans fil joignable tant que c'est le cas.

@@ -57,6 +57,10 @@ ETC = "/etc/loco-client"
 CONFIG = os.path.join(ETC, "client.json")
 CA = os.path.join(ETC, "ca.crt")
 STATE = "/var/lib/loco-client/state.json"
+# Action en cours (cause dite à loco si le poste ou l'agent s'arrête pendant qu'elle tourne) et comptes rendus pas encore
+# remis (réseau coupé au moment de les rendre) : sur le disque, rendus au contact suivant.
+CURRENT = "/var/lib/loco-client/current.json"
+RESULTS = "/var/lib/loco-client/results.json"
 LOCK = "/run/loco-client.lock"
 PROGRAM = "/usr/local/lib/loco-client/loco-client.py"
 CHECKIN = 120                   # cadence de contact au repos (secondes) ; le serveur peut demander plus court
@@ -472,7 +476,23 @@ def identity():
     return {"hostname": socket.gethostname(), "agent_version": VERSION, "addresses": addresses(), "trust": trust_sha(), "cards": network_cards(networks),
             "boot": boot_time(), "interfaces": interfaces(),
             "networks": [a for nic, values in networks.items() if not VIRTUAL_NIC.match(nic) and not VPN_NIC.match(nic) for a in values][:16],
-            "os": {"family": family(), "name": rel.get("PRETTY_NAME") or platform.platform()}, "wazuh": wazuh_state()}
+            "os": {"family": family(), "name": os_name(rel)}, "wazuh": wazuh_state()}
+
+
+def os_name(rel):
+    """Nom du système (PRETTY_NAME). Debian n'y met que sa version majeure (« 13 ») : la version mineure (13.2), lue
+    dans /etc/debian_version, dit dans loco jusqu'où le poste est à jour."""
+    name = rel.get("PRETTY_NAME") or platform.platform()
+    major = rel.get("VERSION_ID", "")
+    if rel.get("ID") == "debian" and major.isdigit() and f" {major} " in name:
+        try:
+            with open("/etc/debian_version") as f:
+                point = f.read().strip()
+        except OSError:
+            point = ""
+        if re.fullmatch(rf"{major}\.\d{{1,3}}", point):
+            name = name.replace(f" {major} ", f" {point} ", 1)
+    return name
 
 
 def boot_time():
@@ -1074,6 +1094,14 @@ def metrics(state):
         spent = total - previous.get("cpu_total", total)
         if spent > 0 and now - previous.get("at", 0) < 1800:
             out["cpu"] = round(100 * (1 - (idle - previous.get("cpu_idle", idle)) / spent), 1)
+        else:
+            # Pas de relevé précédent utilisable (premier contact, poste redémarré, longue absence) : mesure sur une
+            # demi-seconde plutôt qu'un « — » dans loco jusqu'au contact suivant.
+            time.sleep(0.5)
+            later, later_idle = _cpu_times()
+            if later > total:
+                out["cpu"] = round(100 * (1 - (later_idle - idle) / (later - total)), 1)
+            sample.update(cpu_total=later, cpu_idle=later_idle)
     except (OSError, ValueError, IndexError):
         pass
     try:
@@ -2692,10 +2720,106 @@ def report(conf, cmd_id, state, output="", code=None, inventory=None, progress=N
         data["progress"] = progress
     try:
         call(conf["server"], "/agent/api/result", data, conf["token"])
-        return True
+        delivered = True
+    except urllib.error.HTTPError as e:
+        log(t(f"résultat non transmis : {e}", f"result not sent: {e}", f"resultado no transmitido: {e}"))
+        delivered = False
+        if state != "running" and e.code >= 500:
+            keep_result(data)
     except (OSError, ValueError) as e:
         log(t(f"résultat non transmis : {e}", f"result not sent: {e}", f"resultado no transmitido: {e}"))
-        return False
+        delivered = False
+        # Compte rendu final gardé et rendu au contact suivant : sans lui, loco concluait à une action « interrompue »
+        # alors qu'elle avait abouti.
+        if state != "running":
+            keep_result(data)
+    if state != "running":
+        action_done(cmd_id)
+    return delivered
+
+
+def keep_result(data):
+    saved = [r for r in load(RESULTS, {"results": []}).get("results", []) if isinstance(r, dict) and r.get("id") != data["id"]]
+    save(RESULTS, {"results": (saved + [data])[-20:]})
+
+
+def flush_results(conf):
+    """Comptes rendus restés sur le disque : remis avant le contact. Rend les actions dont le compte rendu attend encore
+    (déclarées tenues, pour que loco ne les prenne pas pour des actions perdues)."""
+    saved = [r for r in load(RESULTS, {"results": []}).get("results", []) if isinstance(r, dict)]
+    if not saved:
+        return []
+    keep = []
+    for data in saved:
+        try:
+            call(conf["server"], "/agent/api/result", data, conf["token"])
+            log(t(f"compte rendu remis : action {data.get('id')}", f"result delivered: action {data.get('id')}", f"resultado entregado: acción {data.get('id')}"))
+        except urllib.error.HTTPError as e:
+            if e.code >= 500:
+                keep.append(data)
+        except (OSError, ValueError):
+            keep.append(data)
+    if keep:
+        save(RESULTS, {"results": keep})
+    else:
+        try:
+            os.unlink(RESULTS)
+        except OSError:
+            pass
+    return [d["id"] for d in keep if isinstance(d.get("id"), int)]
+
+
+def action_started(cmd_id, action):
+    try:
+        save(CURRENT, {"id": cmd_id, "action": action, "started": time.time(), "boot": boot_time(), "agent": VERSION})
+    except OSError:
+        pass
+
+
+def action_done(cmd_id):
+    current = load(CURRENT)
+    if current.get("id") == cmd_id:
+        try:
+            os.unlink(CURRENT)
+        except OSError:
+            pass
+
+
+def report_interrupted(conf):
+    """Action restée « en cours » sur le disque au début d'un contact : l'agent ou le poste s'est arrêté pendant qu'elle
+    tournait (un seul agent tourne à la fois). loco reçoit la cause trouvée ; une mise à jour coupée par la mise à jour
+    de l'agent repart seule."""
+    current = load(CURRENT)
+    if not isinstance(current.get("id"), int):
+        return
+    before, now_boot = current.get("boot") or 0, boot_time()
+    planned = False
+    if before and now_boot and abs(now_boot - before) > 90:
+        when = time.strftime("%H:%M", time.localtime(now_boot))
+        why = t(f"Le poste a redémarré pendant l'action (démarrage à {when}).", f"The machine restarted during the action (booted at {when}).",
+                f"El equipo se reinició durante la acción (arranque a las {when}).")
+    elif current.get("agent") and current["agent"] != VERSION:
+        planned = True
+        why = t(f"L'agent s'est mis à jour pendant l'action ({current['agent']} → {VERSION}).",
+                f"The agent updated itself during the action ({current['agent']} → {VERSION}).",
+                f"El agente se actualizó durante la acción ({current['agent']} → {VERSION}).")
+    else:
+        why = t("L'agent s'est arrêté pendant l'action (service arrêté ou plantage) : journalctl -u loco-client.",
+                "The agent stopped during the action (service stopped or crash): journalctl -u loco-client.",
+                "El agente se detuvo durante la acción (servicio detenido o fallo): journalctl -u loco-client.")
+    data = {"id": current["id"], "state": "interrupted", "output": why, "exit_code": None, "planned": planned}
+    log(f"action {current['id']} : {why}")
+    try:
+        call(conf["server"], "/agent/api/result", data, conf["token"])
+    except urllib.error.HTTPError as e:
+        if e.code >= 500:
+            keep_result(data)
+    except (OSError, ValueError):
+        keep_result(data)
+    try:
+        os.unlink(CURRENT)
+    except OSError:
+        pass
 
 
 def run_script(cmd):
@@ -2910,6 +3034,8 @@ def _run_commands(conf, answer, state):
         action = cmd.get("action")
         log(t(f"action {cmd.get('id')} : {action}", f"action {cmd.get('id')}: {action}", f"acción {cmd.get('id')}: {action}"))
         report(conf, cmd["id"], "running")
+        if action != "os-upgrade":              # la mise à niveau du système suit son cours hors de l'agent
+            action_started(cmd["id"], action)
         if action in UPGRADE_EXCLUSIVE and upgrade_job():
             # Le serveur n'en transmet pas pendant une mise à niveau du système ; si cela arrive, rien ne la dérange.
             report(conf, cmd["id"], "failed", t("Mise à niveau du système en cours sur ce poste : action non lancée.", "System upgrade running on this machine: action not started.", "Actualización del sistema en curso en este equipo: acción no iniciada."), 1)
@@ -3020,8 +3146,11 @@ def service():
     data["wake_error"] = state.get("wake_error", "")
     data["metrics"] = metrics(state)
     # Mise à niveau du système en cours (hors de l'agent) : déclarée tenue ; ni inventaire ni travail d'APT d'ici là.
+    # Avant : l'action coupée par un arrêt (dite avec sa cause) et les comptes rendus restés sur le disque, rendus ;
+    # ceux qui attendent encore sont tenus.
+    report_interrupted(conf)
     upgrading = os_upgrade_poll(conf)
-    data["holding"] = [upgrading] if upgrading else []
+    data["holding"] = ([upgrading] if upgrading else []) + flush_results(conf)
     last = state.get("last_scan", 0)
     # Inventaire refait après un redémarrage (celui d'avant ne reflète plus les mises à jour installées) et après une
     # mise à jour de l'agent (une nouvelle version peut remonter des informations de plus, comme les paquets installés).
@@ -3071,7 +3200,7 @@ def service():
         data["wake_error"] = state.get("wake_error", "")
         data["metrics"] = metrics(state)
         upgrading = os_upgrade_poll(conf)
-        data["holding"] = [upgrading] if upgrading else []
+        data["holding"] = ([upgrading] if upgrading else []) + flush_results(conf)
         try:
             answer = checkin(conf, data)
         except (urllib.error.HTTPError, OSError, ValueError):

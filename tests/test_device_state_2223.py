@@ -23,7 +23,9 @@ class TestWindowsRelease(unittest.TestCase):
             "Microsoft Windows 11 Professionnel (10.0.26300)": "Windows 11 Professionnel 26H2",
             "Microsoft Windows 10 Professionnel (10.0.19045)": "Windows 10 Professionnel 22H2",
             "Microsoft Windows 10 Entreprise LTSC 2021 (10.0.19044)": "Windows 10 Entreprise LTSC 2021",   # déjà daté
-            "Microsoft Windows Server 2025 Standard (10.0.26100)": "Windows Server 2025 Standard",        # nommé par année
+            "Microsoft Windows Server 2025 Standard (10.0.26100)": "Windows Server 2025 Standard · 26100",     # nommé par année : le build
+            "Microsoft Windows Server 2025 Standard (10.0.26100.4349)": "Windows Server 2025 Standard · 26100.4349",  # agent 2.225 : révision
+            "Microsoft Windows 11 Professionnel 25H2 (10.0.26200.7462)": "Windows 11 Professionnel 25H2",
             "Microsoft Windows 11 Famille (10.0.99999)": "Windows 11 Famille",                            # build inconnu
             "Debian GNU/Linux 13 (trixie)": "Debian 13 (trixie)",
             "Android 16 · Honor 400": "Android 16 · Honor 400",
@@ -68,7 +70,8 @@ class TestAndroidResources(AndroidStateTest):
         self.assertIn("62 %", row)                                       # 5 Gio sur 8
         self.assertIn("Disque", row)
         self.assertIn("25 %", row)                                       # 64 Gio sur 256
-        self.assertNotIn("CPU", row)                                     # illisible par une application Android
+        self.assertIn('<span class="res-v na">n/d</span>', row)        # illisible par une application Android (2.225 : dit)
+        self.assertIn("depuis Android 8", row)
         sheet = self.admin.c.get(f"/fleet/{dev['id']}").get_data(as_text=True)
         self.assertIn("non lisible sur Android", sheet)
         self.assertIn("Stockage interne", sheet)

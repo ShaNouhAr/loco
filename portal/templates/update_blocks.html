@@ -22,6 +22,7 @@
       <div class="block-fields">
         <label class="f"><span>{{ _("Mise à jour") }}</span><input type="text" name="pattern" value="{{ pattern }}" required maxlength="200" spellcheck="false" autocomplete="off" class="mono"{% if pattern %} autofocus{% endif %}></label>
         <label class="f"><span>{{ _("Où") }}</span><select name="group">
+          {% if device %}<option value="device:{{ device.id }}" selected>{{ _("Ce poste : %(name)s", name=device.label or device.hostname) }}</option>{% endif %}
           <option value="">{{ _("Tout le parc") }}</option>
           {% for id, name in groups.items() %}<option value="{{ id }}">{{ name }}</option>{% endfor %}
         </select></label>

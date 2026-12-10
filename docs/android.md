@@ -150,9 +150,10 @@ Each capability is turned on from the app, on the device, and can be seen:
 - **Remote screen**: *Turn on the remote screen* starts Android's screen sharing, smoother (Android shows
   its sharing indicator while it is active). Android asks again after each restart of
   the app; this button is therefore optional once control is on.
-- **Allow everything once, through adb**: pair the device with loco (see *adb terminal* below). loco
-  then grants screen sharing itself with no consent window, turns on control, allows access to files, lifts the
-  block on restricted settings, and the app turns wireless debugging back on by itself when Android turns it off.
+- **Allow everything once, through adb**: pair the device with loco (see *adb terminal* below), then
+  *Configure permissions*. loco then grants screen sharing itself with no consent window, turns on control, allows
+  access to files, lifts the block on restricted settings, and the app turns wireless debugging back on by itself when
+  Android turns it off.
   It also turns **control** back on by itself when Android or the manufacturer's battery optimizer (Honor, Huawei,
   Xiaomi…) turns it off — no app can do that without this pairing, Android forbids it.
 
@@ -255,11 +256,30 @@ restart or when the device changes network: the loco app (2.145.0 and later) tur
 the right loco gives it through adb at pairing. On a new Wi-Fi network, Android still asks for
 confirmation on the device.
 
-At the first contact after pairing, loco sets once and for all, through adb, what avoids any gesture
+**Configure permissions** (adb debugging window, once paired) sets through adb what avoids any gesture
 afterwards: screen sharing with no consent window, control (accessibility) turned on, access to all files,
-restricted settings lifted, app exempted from sleep. The *Audit log* notes it ("parc.adb.autorisations"). As long
-as the device stays paired, the app turns control back on by itself if Android turns it off. *Forget* on adb
-debugging stops both: wireless debugging is no longer kept on, and control is no longer turned back on.
+restricted settings lifted, app exempted from sleep. Only at an administrator's request, never on its own (since
+2.225.0: before, loco did it at the first contact after pairing). The *Audit log* notes it
+("parc.adb.autorisations") with the result of each permission, and the window lists them, with Android's reason when
+it refuses one (restricted settings before Android 13, older app…). When a new version of the app needs more,
+the window says so. As long as the device stays paired, the app turns control back on by itself if Android turns it
+off. *Forget* on adb debugging stops both: wireless debugging is no longer kept on, and control is no longer turned
+back on.
+
+When Android turns wireless debugging off (network change, restart) and the app cannot turn it back on, the window
+says so, with how to turn it back on; if loco no longer appears among the device's paired devices, pair it again.
+
+**Processor**: Android no longer lets an app read the processor load (since Android 8): My fleet shows "n/a" for an
+Android device, with the reason. Once the device is paired and reachable through adb, loco reads it through adb
+(`dumpsys cpuinfo`) at each contact of the app.
+
+**Remote access followed apart from presence**: the app picks up its sessions (terminal, screen, files) in its own
+channel, next to its regular contact. When that channel stays silent while the contact gets through — app frozen by
+the phone's power management, typically with the screen locked —, My fleet and the device page say *remote access
+cut off* next to *online*, loco asks the app to restart its channel, and the app (2.225.0 and later) also restarts by
+itself a channel that stopped. A session the device does not take within 30 seconds closes with the reason (offline,
+channel silent since 20:24…); the session page says it at once when it is already known. On Honor and Huawei, also set
+*Background launch* in the app.
 
 ### Classic adb port
 

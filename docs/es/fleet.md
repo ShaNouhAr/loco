@@ -68,7 +68,12 @@ distribuidos; eliminar el grupo también.
   El total suma sistema, Flatpak y programas (catálogo de loco, y winget en Windows). El umbral rojo se
   ajusta en Mi parque, así como lo que cuenta la pastilla: *Solo el sistema* mantiene en verde un equipo al día con
   Windows Update (o sus paquetes) aunque un programa no se actualice; los programas atrasados siguen señalados aparte
-  (pastilla Programas de la lista, ficha del equipo).
+  (pastilla Programas de la lista, ficha del equipo). La misma elección existe por equipo (*Indicador de estado*,
+  pestaña *Actualizaciones*) y por grupo (menú del grupo): el ajuste del equipo prevalece, luego el de sus grupos (si
+  se contradicen: sistema y programas), luego el del parque. Cuando solo hay programas atrasados, la lista indica
+  *sistema al día* al lado; el filtro *Situación* propone *Sistema por actualizar* y *Programas por actualizar*. Un
+  programa que la red del equipo no deja descargar (ver más abajo) se muestra *a la espera de la red* y no cuenta en
+  el indicador.
   Un inventario ausente o incompleto, o un equipo sin contacto reciente, aparece en gris, sin falsear el recuento.
 - **Acciones**: *Actualizar* (un equipo) o *Actualizar todo* (todo el parque, todos los sistemas), con reinicio
   opcional; instalar o actualizar un programa del catálogo; inventario; reinicio; retirada del agente. Una acción ya
@@ -128,6 +133,14 @@ distribuidos; eliminar el grupo también.
   mantienen al día (App Installer, Edge, WebView2, Teams, OneDrive, Terminal) nunca se proponen. Límites: los
   programas instalados para un solo usuario (en su perfil) no los ve la cuenta SYSTEM; sin App Installer (algunas ediciones de Windows Server), la ficha
   lo indica y solo quedan las actualizaciones de Windows. Agentes 2.175.0 y posteriores.
+- **Programas que no se descargan (Windows)**: loco lee cada fallo de programa en el informe del agente y lo
+  clasifica: red (descarga rechazada, nombre no encontrado, conexión restablecida), permisos o equipo ocupado (acceso
+  denegado, archivo bloqueado, Windows Installer ocupado), instalador. Un fallo de red se reintenta cada vez menos
+  (1 h, luego 2, 4… hasta 24 h; la ficha del equipo indica cuándo), deja de contar en el indicador del equipo, y loco
+  obtiene él mismo el instalador del manifiesto winget (suma SHA-256 del manifiesto comprobada), lo guarda en su caché
+  (6 GB como máximo, 30 días sin uso) y lo sirve al equipo: el agente 2.225.0 y posteriores lo descarga desde loco,
+  con la autoridad de loco, comprueba la misma suma y lo instala en silencio, sin salir a Internet. Marcado a mano en
+  la ficha del equipo, el programa siempre se intenta.
 - **Google Play Games (Windows)**: el catálogo de winget lleva la versión del instalador de Google (159.x), no la de
   la aplicación (26.x), y su instalador solo reinstala la versión base: winget lo cree siempre desactualizado y nunca
   lo actualiza. El agente consulta a **Google Updater**, presente en el equipo, que conoce el canal y la cohorte del
@@ -160,7 +173,12 @@ distribuidos; eliminar el grupo también.
     para instalarla sin conexión, y loco comprueba la versión a su vuelta.
   - **Windows**: la nueva versión que propone Windows Update (Windows 11 desde Windows 10, 24H2 → 25H2…). Ya no
     sale con *Actualizar*: solo con este botón, y Windows la termina en el reinicio. Mi parque muestra la
-    versión actual junto al sistema («Windows 11 Pro 25H2»): se ve desde dónde parte el equipo.
+    versión actual junto al sistema («Windows 11 Pro 25H2»): se ve desde dónde parte el equipo. Windows Server,
+    nombrado por su año, muestra su compilación y su revisión («Windows Server 2025 Standard · 26100.4349»), Debian
+    su versión menor (13.2); el filtro *Sistema* propone cada versión (Windows 11 25H2 y 26H2, Debian 12 y 13,
+    Android 16 y 17). En la columna *Recursos*, un equipo sin conexión muestra su última lectura en gris, con su
+    fecha; el procesador de un dispositivo Android es «n/d» (Android ya no deja que una aplicación lo lea), o se lee
+    por adb cuando el dispositivo está vinculado.
   - Rocky Linux, AlmaLinux y RHEL no están afectados: pasar de una versión principal a otra requiere allí Leapp
     o ELevate y comprobaciones a mano.
 
@@ -279,11 +297,25 @@ se abre sin pregunta. En Linux, hace falta zenity o kdialog. El terminal y los a
 ![Actualizaciones bloqueadas, en todo el parque o en un grupo](../media/es/blocages.webp)
 
 **Bloquear una actualización**: pestaña *Bloqueos* de Mi parque, o *Bloquear* en su fila en la ficha de un equipo. Un paquete (Linux)
-o un KB o un título (Windows), con «*» como comodín, en todo el parque o en un grupo. loco ya no lo instala, sea cual sea el
+o un KB o un título (Windows), con «*» como comodín, en todo el parque, en un grupo o en un solo equipo. *Ignorar aquí*, en
+un programa de la ficha de un equipo, lo bloquea solo en ese equipo (como un winget pin): deja de contar en su indicador. loco ya no lo instala, sea cual sea el
 camino: equipo, todo el parque, oleadas, programaciones, asistentes de IA. En el equipo, Debian y Ubuntu retienen el paquete
 (`apt-mark hold`), lo que vale también para sus actualizaciones automáticas, y Windows oculta la actualización, salvo las que
 impone. Con DNF, solo se ven afectadas las actualizaciones lanzadas por loco. Un programa actualizado por winget (Windows) se bloquea
 por su nombre o su identificador winget («VLC*», «7zip.*»). Flatpak y los programas del catálogo de loco no están afectados.
+
+**Solo el sistema**: *Actualizar todo* y el menú *Más* de una selección pueden actualizar solo el sistema (Windows
+Update, APT, DNF, Flatpak), sin los programas; los equipos que solo tienen programas atrasados no se incluyen.
+
+**Acciones interrumpidas**: los agentes (2.225.0 y posteriores) guardan en el disco la acción en curso y sus informes
+(`%ProgramData%\loco-client\current.json` y `results.json` en Windows, `/var/lib/loco-client/` en Linux). Un informe
+que no pudo enviarse (red cortada en ese momento) se entrega en el contacto siguiente. Una acción cortada por un
+reinicio del equipo o del agente se informa con su causa —en Windows, el registro del sistema indica quién pidió el
+reinicio (Windows Update, alguien: evento 1074) o que el apagado fue brusco (6008, 41)—, y una actualización, una
+instalación o un inventario cortados por un reinicio previsto o por una actualización del agente se reanudan solos,
+una vez. Con un agente más antiguo, una acción que había llegado a su última etapa indica *Resultado perdido* (el
+equipo la terminó, su informe nunca llegó; el inventario que sigue indica lo que queda). Una instalación larga indica
+desde cuándo se ejecuta; el agente detiene un instalador a los 30 minutos.
 
 **Despertar un equipo apagado** (Wake-on-LAN): botón *Despertar* en Mi parque y en la ficha del equipo. Solo aparece si
 el equipo tenía una tarjeta Ethernet conectada en su último contacto, nunca por Wi-Fi, y si el servidor o un equipo encendido está en la

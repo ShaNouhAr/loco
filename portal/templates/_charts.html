@@ -93,10 +93,11 @@
    des seuils), grisées si le dernier relevé est ancien. #}
 {% macro resources(m) -%}
 {% if m %}
-<div class="res{{ ' stale' if m.stale }}" title="{{ _('Relevé : %(age)s', age=m.age_text) }}{% if m.disk_mount %} · {{ _('disque le plus rempli : %(mount)s', mount=m.disk_mount) }}{% endif %}">
-  {% for key, label in (('cpu', _('CPU')), ('mem', _('RAM')), ('disk', _('Disque'))) if key in (m.only or ('cpu', 'mem', 'disk')) %}{% set v = m[key] %}
-  <span class="res-row"><span class="res-k">{{ label }}</span><svg class="res-bar" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect class="track" width="100" height="6" rx="3"/>{% if v %}<rect class="fill lvl-{{ m.levels[key] }}" width="{{ [v, 3]|max }}" height="6" rx="3"/>{% endif %}</svg><span class="res-v{{ ' lvl-' ~ m.levels[key] if m.levels[key] in ('warn', 'err') }}">{{ '%d %%'|format(v|round) if v is not none else '—' }}</span></span>
+<div class="res{{ ' stale' if m.stale }}" title="{% if m.stale %}{{ _('Dernier relevé %(when)s : le poste ne répond plus, ces valeurs ne sont pas actuelles', when=m.when) }}{% else %}{{ _('Relevé : %(age)s', age=m.age_text) }}{% endif %}{% if m.disk_mount %} · {{ _('disque le plus rempli : %(mount)s', mount=m.disk_mount) }}{% endif %}">
+  {% for key, label in (('cpu', _('CPU')), ('mem', _('RAM')), ('disk', _('Disque'))) %}{% set v = m[key] %}{% set na = (m.na or {}).get(key) %}
+  <span class="res-row"{% if na %} title="{{ na }}"{% elif key == 'cpu' and m.cpu_via %} title="{{ _('Lu par adb (débogage sans fil)') }}"{% endif %}><span class="res-k">{{ label }}</span><svg class="res-bar" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect class="track" width="100" height="6" rx="3"/>{% if v %}<rect class="fill lvl-{{ m.levels[key] }}" width="{{ [v, 3]|max }}" height="6" rx="3"/>{% endif %}</svg><span class="res-v{{ ' lvl-' ~ m.levels[key] if m.levels[key] in ('warn', 'err') }}{{ ' na' if na }}">{{ '%d %%'|format(v|round) if v is not none else (_('n/d') if na else '—') }}</span></span>
   {% endfor %}
+  {% if m.stale %}<span class="res-when">{{ _("relevé %(when)s", when=m.when) }}</span>{% endif %}
 </div>
 {% else %}<span class="faint">—</span>{% endif %}
 {%- endmacro %}

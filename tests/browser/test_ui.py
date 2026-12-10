@@ -494,6 +494,42 @@ class TestFleet(BrowserTest):
         self.assertEqual(commands(), 4)
 
 
+class TestFleetFitsItsFrame(BrowserTest):
+    """Retour de Thomas (2.225.0) : de longs noms d'appareil et « Mettre à jour vers Windows 11, version 26H2 » élargissaient
+    le tableau au-delà de son cadre ; la colonne d'actions finissait coupée (« Me… »), à toutes les largeurs."""
+    def setUp(self):
+        super().setUp()
+        release = {"kind": "windows", "id": "ece31378-7abf-486e-8e0a-22629c1b9982", "name": "Windows 11, version 26H2", "version": "26H2"}
+        with_release = json.dumps({"updates": [{"name": "2026-12 Correctif cumulatif", "version": "", "security": True}], "release": release})
+        metrics = json.dumps({"at": int(time.time()), "cpu": 3, "mem_total": 100, "mem_used": 16,
+                              "disks": [{"mount": "C:", "fs": "NTFS", "total": 100, "used": 37}]})
+        add_devices(1, prefix="pandora", software_updates=1, os_name="Microsoft Windows Server 2025 Standard (10.0.26100)", metrics=metrics)
+        add_devices(1, prefix="thomas-voyage", updates=1, software_updates=1, inventory=with_release, metrics=metrics,
+                    os_name="Microsoft Windows 11 Professionnel 25H2 (10.0.26200)")
+        for name in ("Honor 400 5G de voyage de Thomas", "HONOR 400 Lite de Thomas"):
+            dev_id = add_devices(1, prefix="phone", family="android", os_name="Android 16 · ABR-NX1", metrics=metrics)[0]
+            with transaction() as conn:
+                conn.execute("UPDATE devices SET hostname=? WHERE id=?", (name, dev_id))
+                conn.execute("INSERT INTO device_commands (device_id, action, state, created_at, created_by, sent_at) VALUES (?,?,?,?,?,?)",
+                             (dev_id, "agent-update", "running", stamp(), "admin", stamp()))
+
+    def test_the_row_actions_stay_inside_the_table_at_every_width(self):
+        for width in (1600, 1366, 1280, 1024, 900, 760):
+            with self.subTest(width=width):
+                self.page.set_viewport_size({"width": width, "height": 900})
+                self.page.goto("/fleet")
+                expect(self.page.locator("#fleet-table .row-acts button").first).to_be_visible()
+                cut = self.page.evaluate("""() => {
+                    const wrap = document.querySelector('#fleet-table').closest('.table-wrap').getBoundingClientRect();
+                    return [...document.querySelectorAll('#fleet-table .row-acts > *')]
+                        .filter(e => { const r = e.getBoundingClientRect(); return r.right > wrap.right + 0.5 || r.left < wrap.left - 0.5; })
+                        .map(e => e.textContent.trim());
+                }""")
+                self.assertEqual(cut, [])
+                self.assertEqual(self.page.evaluate("(w => w.scrollWidth - w.clientWidth)(document.querySelector('#fleet-table').closest('.table-wrap'))"), 0)
+                self.assertLessEqual(self.overflow(), 0)
+
+
 class TestRefreshInPlace(BrowserTest):
     """Mon parc suit le parc sans se recharger : seules les zones marquées [data-refresh] sont remplacées."""
 
@@ -855,6 +891,9 @@ class TestOverview(BrowserTest):
         self.page.route("**/api/network", lambda route: route.abort())      # plus aucune nouvelle mesure après le rechargement
         self.page.reload()
         expect(curve).to_have_attribute("d", re.compile("L"))
+        # La page redemande ses mesures toutes les quelques secondes : la quitter avant de trier les erreurs voulues,
+        # sinon une requête coupée juste après le tri faisait échouer le test une fois sur deux.
+        self.page.goto("about:blank")
         self.problems[:] = [p for p in self.problems if "api/network" not in p and "ERR_FAILED" not in p]
 
     def test_fleet_states_lead_to_the_filtered_list(self):

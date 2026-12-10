@@ -124,7 +124,28 @@ object Inventory {
         return if (!n.isNullOrBlank()) n else "${Build.MANUFACTURER} ${Build.MODEL}".trim()
     }
 
-    fun osName(): String = "Android ${Build.VERSION.RELEASE} · ${Build.MODEL}"
+    fun osName(): String = "Android ${Build.VERSION.RELEASE} · ${modelName()}"
+
+    /** Propriétés où les constructeurs publient le nom commercial de l'appareil (Xiaomi, Honor et Huawei, OnePlus et Oppo,
+     *  Vivo…). Build.MODEL n'en donne que le code (« ABR-NX1 » pour le HONOR 400 Lite), le même pour toute une gamme. */
+    private val MARKETING_KEYS = listOf("ro.product.marketname", "ro.config.marketing_name", "ro.product.vendor.marketname",
+        "ro.product.odm.marketname", "ro.vendor.oplus.market.name", "ro.oppo.market.name", "ro.vivo.market.name")
+
+    /** Nom commercial quand l'appareil le publie et qu'Android le laisse lire, sinon le code du modèle (Build.MODEL). */
+    fun modelName(): String {
+        for (key in MARKETING_KEYS) {
+            val value = systemProperty(key).trim()
+            if (value.isNotEmpty() && value.length <= 60 && value.all { it >= ' ' }) return value
+        }
+        return Build.MODEL
+    }
+
+    private fun systemProperty(key: String): String = try {
+        val get = Class.forName("android.os.SystemProperties").getMethod("get", String::class.java)
+        (get.invoke(null, key) as? String).orEmpty()
+    } catch (e: Throwable) {
+        ""
+    }
 
     private fun addresses(): List<String> {
         val out = ArrayList<String>()

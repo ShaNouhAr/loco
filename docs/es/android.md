@@ -151,10 +151,10 @@ Cada capacidad se activa desde la aplicación, en el dispositivo, y se ve:
 - **Pantalla remota**: *Activar la pantalla remota* lanza la función de compartir pantalla de Android, más fluida (Android muestra
   su indicador de compartición mientras está activa). Android la vuelve a pedir tras cada reinicio de
   la aplicación; este botón es por tanto opcional en cuanto el control está activado.
-- **Autorizarlo todo una sola vez, por adb**: empareje el dispositivo con loco (vea *Terminal adb* más abajo). loco
-  autoriza entonces él mismo la compartición de pantalla sin ventana de consentimiento, activa el control, permite el acceso
-  a los archivos, levanta el bloqueo de los ajustes restringidos, y la aplicación vuelve a encender sola la depuración
-  inalámbrica cuando Android la apaga. También vuelve a activar sola el **control** cuando Android o el optimizador de
+- **Autorizarlo todo una sola vez, por adb**: empareje el dispositivo con loco (vea *Terminal adb* más abajo) y luego
+  *Configurar los permisos*. loco autoriza entonces él mismo la compartición de pantalla sin ventana de consentimiento,
+  activa el control, permite el acceso a los archivos, levanta el bloqueo de los ajustes restringidos, y la aplicación
+  vuelve a encender sola la depuración inalámbrica cuando Android la apaga. También vuelve a activar sola el **control** cuando Android o el optimizador de
   batería del fabricante (Honor, Huawei, Xiaomi…) lo desactiva — ninguna aplicación puede hacerlo sin este
   emparejamiento, Android lo prohíbe.
 
@@ -258,11 +258,31 @@ reiniciar o cuando el dispositivo cambia de red: la aplicación loco (2.145.0 y 
 el permiso que loco le da por adb en el emparejamiento. En una red Wi-Fi nueva, Android todavía pide
 confirmar en el dispositivo.
 
-En el primer contacto tras el emparejamiento, loco deja configurado de una vez por todas, por adb, lo que evita cualquier gesto
-después: compartición de pantalla sin ventana de consentimiento, control (accesibilidad) activado, acceso a todos los archivos,
-ajustes restringidos levantados, aplicación exenta del reposo. El *Diario* lo anota («parc.adb.autorisations»). Mientras el
-dispositivo siga emparejado, la aplicación vuelve a activar sola el control si Android lo desactiva. *Olvidar* en la
-depuración adb detiene ambas cosas: la depuración inalámbrica ya no se mantiene encendida y el control ya no se reactiva.
+**Configurar los permisos** (ventana Depuración adb, una vez emparejado) deja configurado por adb lo que evita cualquier
+gesto después: compartición de pantalla sin ventana de consentimiento, control (accesibilidad) activado, acceso a todos
+los archivos, ajustes restringidos levantados, aplicación exenta del reposo. Solo a petición de un administrador, nunca
+solo (desde la 2.225.0: antes, loco lo hacía en el primer contacto tras el emparejamiento). El *Diario* lo anota
+(«parc.adb.autorisations») con el resultado de cada permiso, y la ventana los enumera, con el motivo de Android cuando
+rechaza alguno (ajustes restringidos antes de Android 13, aplicación más antigua…). Cuando una nueva versión de la
+aplicación necesita más, la ventana lo indica. Mientras el dispositivo siga emparejado, la aplicación vuelve a activar
+sola el control si Android lo desactiva. *Olvidar* en la depuración adb detiene ambas cosas: la depuración inalámbrica ya
+no se mantiene encendida y el control ya no se reactiva.
+
+Cuando Android apaga la depuración inalámbrica (cambio de red, reinicio) y la aplicación no puede volver a encenderla, la
+ventana lo indica, con cómo volver a encenderla; si loco ya no aparece entre los dispositivos vinculados del dispositivo,
+vuelva a emparejarlo.
+
+**Procesador**: Android ya no deja que una aplicación lea la carga del procesador (desde Android 8): Mi parque muestra
+«n/d» para un dispositivo Android, con el motivo. Una vez emparejado y accesible por adb, loco la lee por adb
+(`dumpsys cpuinfo`) en cada contacto de la aplicación.
+
+**El acceso remoto, seguido aparte de la presencia**: la aplicación recoge sus sesiones (terminal, pantalla, archivos) en
+su propio canal, junto a su contacto regular. Cuando ese canal queda en silencio aunque el contacto sí llega —aplicación
+congelada por la gestión de energía del teléfono, normalmente con la pantalla bloqueada—, Mi parque y la ficha indican
+*acceso remoto cortado* junto a *en línea*, loco pide a la aplicación que reinicie su canal, y la aplicación (2.225.0 y
+posteriores) también reinicia por sí sola un canal detenido. Una sesión que el dispositivo no toma en 30 segundos se
+cierra con el motivo (sin conexión, canal en silencio desde las 20:24…); la página de sesión lo indica de inmediato cuando
+ya se conoce. En Honor y Huawei, ajuste también *Inicio en segundo plano* en la aplicación.
 
 ### Puerto adb clásico
 

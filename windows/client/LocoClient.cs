@@ -131,6 +131,11 @@ namespace Loco
         static readonly string StatePath = Path.Combine(Root, "state.json");
         static readonly string CaPath = Path.Combine(Root, "ca.crt");
         static readonly string LogStatePath = Path.Combine(Root, "logs.json");
+        // Action en cours (reprise du compte rendu si l'agent ou le poste s'arrête pendant qu'elle tourne) et comptes
+        // rendus pas encore remis à loco (réseau coupé au moment de les rendre) : sur le disque, rendus au contact suivant.
+        static readonly string CurrentPath = Path.Combine(Root, "current.json");
+        static readonly string ResultsPath = Path.Combine(Root, "results.json");
+        static readonly object resultsLock = new object();
         static readonly string LogPath = Path.Combine(Root, "loco-client.log");
         const string SecurityCategory = "0fa1201d-4330-4fa8-8ae9-b877473b6441";   // Windows Update : Security Updates
         // Windows Update : « Upgrades », les nouvelles versions de Windows (Windows 11 depuis Windows 10, 24H2 → 25H2…).
@@ -577,6 +582,18 @@ namespace Loco
                         ulong total = kernel.Value + user.Value;       // le temps noyau inclut le temps inactif
                         if (recent && total > lastTotal)
                             m["cpu"] = Math.Round(100.0 * (1 - (double)(idle.Value - lastIdle) / (total - lastTotal)), 1);
+                        else
+                        {
+                            // Pas de mesure précédente utilisable (agent ou poste qui vient de démarrer, longue action) :
+                            // mesure sur une demi-seconde plutôt qu'un « — » dans loco jusqu'au contact suivant.
+                            ulong idle0 = idle.Value, total0 = total;
+                            Thread.Sleep(500);
+                            if (GetSystemTimes(out idle, out kernel, out user))
+                            {
+                                total = kernel.Value + user.Value;
+                                if (total > total0) m["cpu"] = Math.Round(100.0 * (1 - (double)(idle.Value - idle0) / (total - total0)), 1);
+                            }
+                        }
                         lastIdle = idle.Value; lastTotal = total;
                     }
                 }
@@ -744,6 +761,22 @@ namespace Loco
             catch (Exception) { return ""; }
         }
 
+        // Révision du build (UBR : 26100.4349), qui avance avec chaque mise à jour cumulative : la liste du parc la montre
+        // pour Windows Server, nommé par son année, et le nom complet du système la garde pour tous.
+        static string BuildRevision()
+        {
+            try
+            {
+                using (var root = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
+                using (var k = root.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion"))
+                {
+                    object v = k == null ? null : k.GetValue("UBR");
+                    return v is int && (int)v > 0 ? "." + ((int)v).ToString(System.Globalization.CultureInfo.InvariantCulture) : "";
+                }
+            }
+            catch (Exception) { return ""; }
+        }
+
         static Dictionary<string, object> Identity()
         {
             string caption = "Windows";
@@ -753,7 +786,7 @@ namespace Loco
                     foreach (ManagementObject o in s.Get())
                     {
                         string name = Convert.ToString(o["Caption"]).Trim(), release = ReleaseName(name);
-                        caption = name + (release.Length > 0 ? " " + release : "") + " (" + Convert.ToString(o["Version"]) + ")";
+                        caption = name + (release.Length > 0 ? " " + release : "") + " (" + Convert.ToString(o["Version"]) + BuildRevision() + ")";
                     }
             }
             catch (Exception) { }
@@ -2724,35 +2757,60 @@ namespace Loco
             { "inno", "/SP- /VERYSILENT /SUPPRESSMSGBOXES /NORESTART" }, { "nullsoft", "/S" },
             { "msi", "/qn /norestart" }, { "wix", "/qn /norestart" }, { "burn", "/quiet /norestart" } };
 
+        static readonly Regex Sha256Hex = new Regex("^[0-9a-f]{64}$");
+
         static bool DirectInstall(string pid, Dictionary<string, object> desc, List<string> lines, Action<string, string> markPkg)
         {
             string url = Str(desc, "url"), type = Str(desc, "type"), args = Str(desc, "args"), signer = Str(desc, "signer");
-            if (!(url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)))
+            string sha = Str(desc, "sha256").ToLowerInvariant();
+            // Installeur gardé par loco (le poste ne peut pas le télécharger lui-même : réseau filtré) : pris sur loco, avec
+            // l'autorité de loco, et vérifié par la somme SHA-256 du manifeste winget — comme winget l'aurait vérifié.
+            bool fromLoco = url.StartsWith("/win/files/", StringComparison.Ordinal) && url.IndexOf("..", StringComparison.Ordinal) < 0
+                            && Sha256Hex.IsMatch(sha) && agentServer != "";
+            if (!fromLoco && !(url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)))
             {
                 lines.Add(Lang.T("ÉCHEC : ", "FAILED: ", "FALLO: ") + pid + Lang.T(" : source de repli invalide", " : invalid fallback source", " : origen de reserva no válido"));
                 if (markPkg != null) markPkg(pid, "failed");
                 return false;
             }
-            string ext = Path.GetExtension(new Uri(url).AbsolutePath);
+            string ext = Path.GetExtension(url.Split('?')[0]);
             if (ext == "" || ext.Length > 5) ext = ".exe";
             string file = Path.Combine(Path.GetTempPath(), "loco-dl-" + Guid.NewGuid().ToString("N") + ext);
+            string source = fromLoco ? Lang.T(" (installeur servi par loco)", " (installer served by loco)", " (instalador servido por loco)")
+                                     : Lang.T(" (installeur de l'éditeur)", " (publisher installer)", " (instalador del editor)");
             try
             {
-                Download(url, file, (s, cert, chain, errors) => errors == SslPolicyErrors.None);   // éditeur tiers : racines du système
-                if (!PublisherTrusted(file, signer))
+                if (fromLoco)
                 {
-                    lines.Add(Lang.T("ÉCHEC : ", "FAILED: ", "FALLO: ") + pid + Lang.T(" : signature de l'éditeur non vérifiée (installeur ignoré)",
-                        " : publisher signature not verified (installer skipped)", " : firma del editor no verificada (instalador ignorado)"));
-                    if (markPkg != null) markPkg(pid, "failed");
-                    return false;
+                    Download(agentServer.TrimEnd('/') + url, file);
+                    if (Sha256File(file) != sha)
+                    {
+                        lines.Add(Lang.T("ÉCHEC : ", "FAILED: ", "FALLO: ") + pid + Lang.T(" : somme SHA-256 de l'installeur servi par loco invalide (installeur ignoré)",
+                            " : invalid SHA-256 checksum of the installer served by loco (installer skipped)", " : suma SHA-256 del instalador servido por loco no válida (instalador ignorado)"));
+                        if (markPkg != null) markPkg(pid, "failed");
+                        return false;
+                    }
+                }
+                else
+                {
+                    Download(url, file, (s, cert, chain, errors) => errors == SslPolicyErrors.None);   // éditeur tiers : racines du système
+                    if (!PublisherTrusted(file, signer))
+                    {
+                        lines.Add(Lang.T("ÉCHEC : ", "FAILED: ", "FALLO: ") + pid + Lang.T(" : signature de l'éditeur non vérifiée (installeur ignoré)",
+                            " : publisher signature not verified (installer skipped)", " : firma del editor no verificada (instalador ignorado)"));
+                        if (markPkg != null) markPkg(pid, "failed");
+                        return false;
+                    }
                 }
                 if (args == "") { string d; args = DirectSilent.TryGetValue(type ?? "", out d) ? d : "/S"; }
                 string output;
-                int code = RunCapture(file, args, InstallerTimeout, out output, null);
+                bool msi = ext.Equals(".msi", StringComparison.OrdinalIgnoreCase) || type == "msi" || type == "wix";
+                int code = msi ? RunCapture("msiexec.exe", "/i \"" + file + "\" " + args, InstallerTimeout, out output, null)
+                               : RunCapture(file, args, InstallerTimeout, out output, null);
                 uint r = unchecked((uint)code);
                 if (code == 0 || r == 0x8A15010D || r == 0x8A150109 || r == 0x8A15010B || code == 3010)   // 3010 : redémarrage MSI
                 {
-                    lines.Add(Lang.T("OK : ", "OK: ", "OK: ") + pid + Lang.T(" (installeur de l'éditeur)", " (publisher installer)", " (instalador del editor)"));
+                    lines.Add(Lang.T("OK : ", "OK: ", "OK: ") + pid + source);
                     if (markPkg != null) markPkg(pid, "ok");
                     return true;
                 }
@@ -4003,13 +4061,186 @@ namespace Loco
             var data = new Dictionary<string, object> { { "id", id }, { "state", state }, { "output", output }, { "exit_code", code } };
             if (inventory != null) data["inventory"] = inventory;
             if (wazuh != null) data["wazuh"] = wazuh;
+            bool final = state != "running";
             try
             {
                 var answer = Post(Str(conf, "server"), "/agent/api/result", data, Str(conf, "token"));
                 NoteOffer(answer);
                 PublishIndicator(answer);
             }
-            catch (Exception e) { Log(Lang.T("résultat non transmis : ", "result not sent: ", "resultado no transmitido: ") + e.Message); }
+            catch (Exception e)
+            {
+                Log(Lang.T("résultat non transmis : ", "result not sent: ", "resultado no transmitido: ") + e.Message);
+                // Compte rendu final gardé et rendu au contact suivant : sans lui, loco concluait à une action « interrompue »
+                // alors qu'elle avait abouti (vu chez un collègue : réseau coupé juste à la fin d'une mise à jour).
+                var refused = e as LocoHttpException;
+                if (final && (refused == null || refused.Status >= 500)) KeepResult(data);
+            }
+            if (final) ActionDone(id);
+        }
+
+        static ArrayList SavedResults()
+        {
+            var saved = ReadJson(ResultsPath);
+            object list;
+            return saved != null && saved.TryGetValue("results", out list) && list is ArrayList ? (ArrayList)list : new ArrayList();
+        }
+
+        static void KeepResult(Dictionary<string, object> data)
+        {
+            lock (resultsLock)
+            {
+                try
+                {
+                    var list = SavedResults();
+                    string id = Convert.ToString(data["id"]);
+                    for (int i = list.Count - 1; i >= 0; i--)
+                    {
+                        var one = list[i] as Dictionary<string, object>;
+                        if (one == null || Convert.ToString(one["id"]) == id) list.RemoveAt(i);
+                    }
+                    list.Add(data);
+                    while (list.Count > 20) list.RemoveAt(0);
+                    SaveJson(ResultsPath, new Dictionary<string, object> { { "results", list } });
+                }
+                catch (Exception e) { Log(Lang.T("compte rendu non gardé : ", "result not kept: ", "resultado no guardado: ") + e.Message); }
+            }
+        }
+
+        // Comptes rendus restés sur le disque : remis à loco avant le contact. Rend les actions dont le compte rendu attend
+        // encore (déclarées tenues, pour que loco ne les prenne pas pour des actions perdues).
+        static ArrayList FlushResults(Dictionary<string, object> conf)
+        {
+            var still = new ArrayList();
+            lock (resultsLock)
+            {
+                var list = SavedResults();
+                if (list.Count == 0) return still;
+                var keep = new ArrayList();
+                foreach (object item in list)
+                {
+                    var data = item as Dictionary<string, object>;
+                    if (data == null) continue;
+                    try
+                    {
+                        Post(Str(conf, "server"), "/agent/api/result", data, Str(conf, "token"));
+                        Log(Lang.T("compte rendu remis : action ", "result delivered: action ", "resultado entregado: acción ") + Convert.ToString(data["id"]));
+                    }
+                    catch (LocoHttpException e) when (e.Status < 500) { }      // action inconnue ou refusée : rien à rendre
+                    catch (Exception) { keep.Add(data); still.Add(data["id"]); }
+                }
+                try
+                {
+                    if (keep.Count == 0) File.Delete(ResultsPath);
+                    else SaveJson(ResultsPath, new Dictionary<string, object> { { "results", keep } });
+                }
+                catch (Exception) { }
+            }
+            return still;
+        }
+
+        static long UnixNow() { return (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds; }
+
+        static void ActionStarted(object id, string action)
+        {
+            try
+            {
+                SaveJson(CurrentPath, new Dictionary<string, object> { { "id", id }, { "action", action }, { "started", UnixNow() },
+                    { "boot", BootTime() }, { "agent", Version } });
+            }
+            catch (Exception) { }
+        }
+
+        static void ActionDone(object id)
+        {
+            try
+            {
+                var current = ReadJson(CurrentPath);
+                if (current != null && Convert.ToString(current["id"]) == Convert.ToString(id)) File.Delete(CurrentPath);
+            }
+            catch (Exception) { }
+        }
+
+        // Action restée « en cours » sur le disque au début d'un contact : ce processus ne l'a pas finie (les actions
+        // tournent sous runLock), l'agent ou le poste s'est donc arrêté pendant qu'elle tournait. loco reçoit la cause
+        // trouvée — redémarrage prévu (Windows Update, quelqu'un) ou brutal (journal Système), mise à jour ou arrêt de
+        // l'agent — et relance seul une mise à jour coupée par une cause prévue.
+        static void ReportInterrupted(Dictionary<string, object> conf)
+        {
+            var current = ReadJson(CurrentPath);
+            if (current == null) return;
+            long started = 0, bootThen = 0;
+            object v;
+            if (current.TryGetValue("started", out v)) long.TryParse(Convert.ToString(v), out started);
+            if (current.TryGetValue("boot", out v)) long.TryParse(Convert.ToString(v), out bootThen);
+            long bootNow = BootTime();
+            string before = Str(current, "agent"), why;
+            bool planned;
+            if (bootThen > 0 && Math.Abs(bootNow - bootThen) > 90)
+                why = Lang.T("Le poste a redémarré pendant l'action", "The machine restarted during the action", "El equipo se reinició durante la acción")
+                      + ShutdownCause(started, out planned) + ".";
+            else if (before != "" && before != Version)
+            {
+                why = Lang.T("L'agent s'est mis à jour pendant l'action (" + before + " → " + Version + ").",
+                             "The agent updated itself during the action (" + before + " → " + Version + ").",
+                             "El agente se actualizó durante la acción (" + before + " → " + Version + ").");
+                planned = true;
+            }
+            else
+            {
+                why = Lang.T("L'agent s'est arrêté pendant l'action (service arrêté ou plantage) : voir loco-client.log.",
+                             "The agent stopped during the action (service stopped or crash): see loco-client.log.",
+                             "El agente se detuvo durante la acción (servicio detenido o fallo): ver loco-client.log.");
+                planned = false;
+            }
+            var data = new Dictionary<string, object> { { "id", current["id"] }, { "state", "interrupted" }, { "output", why },
+                { "exit_code", null }, { "planned", planned } };
+            Log("action " + Convert.ToString(current["id"]) + " : " + why);
+            try { Post(Str(conf, "server"), "/agent/api/result", data, Str(conf, "token")); }
+            catch (LocoHttpException e) when (e.Status < 500) { }
+            catch (Exception) { KeepResult(data); }
+            try { File.Delete(CurrentPath); } catch (Exception) { }
+        }
+
+        // Ce que dit le journal Système de l'arrêt du poste depuis le début de l'action : 1074 (arrêt demandé, par quel
+        // programme et pourquoi), 6008 et 41 (arrêt brutal : coupure de courant, plantage).
+        static string ShutdownCause(long since, out bool planned)
+        {
+            planned = false;
+            try
+            {
+                string from = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(since - 60).ToString("yyyy-MM-ddTHH:mm:ss.000Z");
+                string xpath = "*[System[(EventID=1074 or EventID=6008 or EventID=41) and TimeCreated[@SystemTime>='" + from + "']]]";
+                string cause = "";
+                using (var reader = new EventLogReader(new EventLogQuery("System", PathType.LogName, xpath)))
+                {
+                    for (EventRecord e = reader.ReadEvent(); e != null; e = reader.ReadEvent())
+                        using (e)
+                        {
+                            string at = e.TimeCreated.HasValue ? e.TimeCreated.Value.ToString("HH:mm") : "";
+                            if (e.Id == 1074 && e.Properties.Count > 0)
+                            {
+                                // « C:\Windows\uus\AMD64\MoUsoCoreWorker.exe (PC-COMPTA) » : le programme, sans le nom du poste.
+                                string program = Path.GetFileName(Regex.Replace(Convert.ToString(e.Properties[0].Value), @"\s*\([^)]*\)\s*$", ""));
+                                string user = e.Properties.Count > 6 ? Convert.ToString(e.Properties[6].Value) : "";
+                                bool update = Regex.IsMatch(program, "^(MoUsoCoreWorker|UsoClient|TrustedInstaller|wuauclt)\\.exe$", RegexOptions.IgnoreCase);
+                                planned = true;
+                                cause = Lang.T(" (redémarrage demandé à " + at + " par " + (update ? "Windows Update, " : "") + program + (user != "" && !update ? ", " + user : "") + ")",
+                                               " (restart requested at " + at + " by " + (update ? "Windows Update, " : "") + program + (user != "" && !update ? ", " + user : "") + ")",
+                                               " (reinicio solicitado a las " + at + " por " + (update ? "Windows Update, " : "") + program + (user != "" && !update ? ", " + user : "") + ")");
+                            }
+                            else if (e.Id == 6008 || e.Id == 41)
+                            {
+                                planned = false;
+                                return Lang.T(" : arrêt brutal (coupure de courant ou plantage, journal Système à " + at + ")",
+                                              ": abrupt shutdown (power cut or crash, System log at " + at + ")",
+                                              ": apagado brusco (corte de corriente o fallo, registro del sistema a las " + at + ")");
+                            }
+                        }
+                }
+                return cause;
+            }
+            catch (Exception) { return ""; }
         }
 
         // Série arrêtée pour laisser l'agent se mettre à jour : le serveur remet l'action en file (« deferred ») et la
@@ -4055,7 +4286,7 @@ namespace Loco
             try { File.Delete(DesktopStatus.FilePath); } catch (Exception) { }
             try { if (File.Exists(WuProxyMarker)) { string o; RunCapture("netsh", "winhttp reset proxy", 20, out o); File.Delete(WuProxyMarker); } } catch (Exception) { }
             try { if (File.Exists(WuBlockMarker)) { using (var k = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64).OpenSubKey(WuPolicyKey, true)) if (k != null && k.GetValue("NoAutoUpdate") != null) k.DeleteValue("NoAutoUpdate", false); File.Delete(WuBlockMarker); } } catch (Exception) { }
-            foreach (var f in new[] { ConfigPath, StatePath, CaPath }) try { File.Delete(f); } catch (Exception) { }
+            foreach (var f in new[] { ConfigPath, StatePath, CaPath, CurrentPath, ResultsPath }) try { File.Delete(f); } catch (Exception) { }
             string code = ProductCode();
             if (code != "") Detached("msiexec.exe", "/x " + code + " /qn /norestart");
             else Log(Lang.T("produit loco-client introuvable : désinstallation à faire à la main", "loco-client product not found: uninstall manually", "producto loco-client no encontrado: desinstalación manual necesaria"));
@@ -4623,8 +4854,11 @@ namespace Loco
                 data["metrics"] = Metrics();
                 // Actions reçues que l'agent traite encore : aucune. Il exécute toutes les actions d'une réponse avant le
                 // contact suivant (runLock). Le serveur sait ainsi qu'une action notée « transmise » n'a jamais démarré
-                // (réponse perdue, service ou poste arrêté avant de la lire) et la transmet de nouveau.
-                data["holding"] = new ArrayList();
+                // (réponse perdue, service ou poste arrêté avant de la lire) et la transmet de nouveau. D'abord : l'action
+                // coupée par un arrêt (dite avec sa cause) et les comptes rendus restés sur le disque, rendus avant ; ceux qui
+                // attendent encore sont déclarés tenus.
+                ReportInterrupted(conf);
+                data["holding"] = FlushResults(conf);
                 string selfUpdateFailed = SelfUpdateFailure();
                 if (selfUpdateFailed != "") data["agent_update"] = selfUpdateFailed;   // serveurs 2.212.0 et plus
                 if (rescan || firstRun || now - lastScan > scanHours * 3600)
@@ -4713,6 +4947,7 @@ namespace Loco
                     yieldingCommand = null;
                     yielded = false;
                     Report(conf, id, "running", "", null, null);
+                    ActionStarted(id, action);
                     if (action == "scan")
                     {
                         var inv = Inventory();

@@ -27,7 +27,7 @@
 <div class="device-head" data-refresh="head">
   <div class="device-id">
     <p class="small"><a href="{{ url_for('fleet') }}">{{ _("Mon parc") }}</a></p>
-    <h1><span class="device-name">{{ device_icon(dev) }}{{ devname }}</span> <span class="pill {{ 'ok' if presence.online else 'err' }} device-availability" title="{{ presence.detail }}">{{ presence.label }}</span></h1>
+    <h1><span class="device-name">{{ device_icon(dev) }}{{ devname }}</span> <span class="pill {{ 'ok' if presence.online else 'err' }} device-availability" title="{{ presence.detail }}">{{ presence.label }}</span>{% if remote_channel and remote_channel.state == 'silent' %} <span class="pill warn" title="{{ _('Contact régulier reçu, mais l’application loco de l’appareil ne relève plus ses sessions : terminal, écran et fichiers ne s’ouvriraient pas.') }}">{{ _("accès à distance coupé") }}</span>{% endif %}</h1>
     {% if dev.label and dev.hostname and dev.label != dev.hostname %}<p class="small muted mono device-hostname">{{ dev.hostname }}</p>{% endif %}
     <p class="device-meta">
       <span>{{ dev.os_name or families.get(dev.os_family, '—') }}</span>
@@ -151,6 +151,7 @@
   </div>{% endif %}
   {% if inv.error %}<p class="note err">{{ inv.error }}</p>{% endif %}
   {% if android_view and android_view.ready and android_view.control == false %}<p class="note warn">{{ _("Contrôle à distance inactif sur cet appareil : sans lui, son écran ne se voit qu'après un accord donné sur l'appareil déverrouillé, et rien ne peut y être touché. Sur l'appareil : application loco › « Ouvrir les réglages d'accessibilité » (Android 13 et plus : d'abord Paramètres › Applications › Agent loco › ⋮ › « Autoriser les paramètres restreints »). Ou appairez-le une fois (Plus › Débogage adb…) : loco l'active alors seul, et le rallume si Android le coupe.") }}</p>{% endif %}
+  {% if remote_channel and remote_channel.state == 'silent' %}<p class="note warn">{{ _("L’appareil répond à ses contacts réguliers, mais son application loco ne relève plus ses sessions%(since)s : terminal, écran et fichiers ne s’ouvriraient pas pour l’instant. Cause habituelle : la gestion d’énergie du téléphone a gelé l’application (écran verrouillé). L’application 2.225 et plus relance son canal à son contact suivant ; sur un Honor ou un Huawei, réglez aussi « Lancement en arrière-plan » dans l’application loco.", since=(' ' ~ _('depuis %(t)s', t=channel_since(remote_channel))) if remote_channel.since else '') }}</p>{% endif %}
   {% if android_view and android_view.ready and android_view.can_install == false %}<p class="note warn">{{ _("L'application loco n'a pas encore le droit d'installer des applications sur cet appareil : touchez « Autoriser les installations » dans l'application loco. Sans lui, Android le demande à la première installation.") }}</p>{% endif %}
   {% if inv.warning %}<p class="note warn">{{ inv.warning }}</p>{% endif %}
 
@@ -247,7 +248,7 @@
             <tr data-update-row="{{ u.name }}"{% if u.blocked %} class="upd-blocked"{% endif %}>{% if sel %}<td class="check">{% if not u.blocked %}<input type="checkbox" name="only" value="{{ u.id if windows else u.name }}" aria-label="{{ u.name }}">{% endif %}</td>{% endif %}<td class="upd-name">{{ u.name }}{% if u.security %} <span class="tag">{{ _("sécurité") }}</span>{% endif %}{% if u.driver %} <span class="tag">{{ _("pilote") }}</span>{% endif %}{% if u.blocked %} <span class="tag">{{ _("bloquée") }}</span>{% if u.blocked.reason %}<span class="sub">{{ u.blocked.reason }}</span>{% endif %}{% endif %}</td><td class="mono muted right">{{ u.version }}</td>{% if can('fleet.block') %}<td class="right nowrap small">{% if u.blocked %}<a href="{{ url_for('update_blocks') }}">{{ _("Voir le blocage") }}</a>{% else %}<a href="{{ url_for('update_blocks', family='windows' if windows else 'linux', pattern=block_target) }}#bloquer">{{ _("Bloquer") }}</a>{% endif %}</td>{% endif %}</tr>
           {% endfor %}
           {% for s in soft_list %}
-            <tr data-update-row="{{ s.id }}"{% if s.blocked %} class="upd-blocked"{% endif %}>{% if sel %}<td class="check">{% if not s.blocked %}<input type="checkbox" name="only_software" value="{{ s.id }}" aria-label="{{ s.name }}">{% endif %}</td>{% endif %}<td class="upd-name">{{ s.name }} <span class="tag">{{ _("logiciel") }}</span>{% if s.blocked %} <span class="tag">{{ _("bloquée") }}</span>{% if s.blocked.reason %}<span class="sub">{{ s.blocked.reason }}</span>{% endif %}{% endif %}<span class="sub mono">{{ s.id }}</span></td><td class="mono muted right">{{ s.version }} → {{ s.latest }}</td>{% if can('fleet.block') %}<td class="right nowrap small">{% if s.blocked %}<a href="{{ url_for('update_blocks') }}">{{ _("Voir le blocage") }}</a>{% else %}<a href="{{ url_for('update_blocks', family='windows', pattern=s.name) }}#bloquer">{{ _("Bloquer") }}</a>{% endif %}</td>{% endif %}</tr>
+            <tr data-update-row="{{ s.id }}"{% if s.blocked %} class="upd-blocked"{% endif %}>{% if sel %}<td class="check">{% if not s.blocked %}<input type="checkbox" name="only_software" value="{{ s.id }}" aria-label="{{ s.name }}">{% endif %}</td>{% endif %}<td class="upd-name">{{ s.name }} <span class="tag">{{ _("logiciel") }}</span>{% if s.blocked %} <span class="tag">{{ _("bloquée") }}</span>{% if s.blocked.reason %}<span class="sub">{{ s.blocked.reason }}</span>{% endif %}{% endif %}<span class="sub mono">{{ s.id }}</span>{% set f = soft_failures.get(s.id) %}{% if f and not s.blocked %}<span class="sub {{ 'warn-text' if f.kind != 'network' }}" title="{{ f.message }}">{% if f.kind == 'network' %}{{ _("%(host)s injoignable depuis le poste (réseau)", host=f.host) if f.host else _("Téléchargement impossible depuis le poste (réseau)") }} · {% if f.served %}{{ _("loco sert son installeur : posé à la prochaine mise à jour") }}{% elif f.due %}{{ _("nouvel essai à la prochaine mise à jour") }}{% else %}{{ _("nouvel essai après %(at)s", at=f.retry_at[11:16] if f.retry_at[:10] == today else f.retry_at[:16]|date_fr) }}{% endif %}{% elif f.kind == 'rights' %}{{ _("Échec : droits ou poste occupé (%(n)s fois)", n=f.count) }}{% else %}{{ _("Échec de l'installeur (%(n)s fois)", n=f.count) }}{% endif %}</span>{% endif %}</td><td class="mono muted right">{{ s.version }} → {{ s.latest }}</td>{% if can('fleet.block') %}<td class="right nowrap small">{% if s.blocked %}<a href="{{ url_for('update_blocks') }}">{{ _("Voir le blocage") }}</a>{% else %}<form method="post" action="{{ url_for('update_block_add') }}" class="inline" data-confirm="{{ _('Ignorer %(name)s sur ce poste ?', name=s.name) }}" data-confirm-text="{{ _('loco ne le met plus à jour ici et il ne compte plus dans la pastille du poste, comme un « winget pin ». Le blocage se lève dans Mon parc › Blocages.') }}" data-confirm-ok="{{ _('Ignorer ici') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="family" value="windows"><input type="hidden" name="pattern" value="{{ s.id }}"><input type="hidden" name="device" value="device:{{ dev.id }}"><input type="hidden" name="return_device" value="{{ dev.id }}"><input type="hidden" name="reason" value="{{ _('ignoré sur ce poste') }}"><button class="linkbtn">{{ _("Ignorer ici") }}</button></form> · <a href="{{ url_for('update_blocks', family='windows', pattern=s.name, device=dev.id) }}#bloquer">{{ _("Bloquer…") }}</a>{% endif %}</td>{% endif %}</tr>
           {% endfor %}
           {% if sel and inv.flatpak and not windows %}
             <tr data-update-row=""><td class="check"><input type="checkbox" name="only_flatpak" value="1" aria-label="{{ _('Applications Flatpak') }}"></td><td class="upd-name">{{ _("Applications Flatpak") }}</td><td class="muted right">{{ ngettext("%(num)s mise à jour", "%(num)s mises à jour", inv.flatpak) }}</td>{% if can('fleet.block') %}<td></td>{% endif %}</tr>
@@ -341,6 +342,22 @@
       {% endif %}
       {% endif %}
 
+      {% if can('fleet.settings') %}
+      {# Ce que veut dire « à jour » pour ce poste : un serveur suivi pour son système seul reste vert quand Windows
+         Update est à jour, même si un logiciel ne se met pas à jour (le retard des logiciels reste signalé à part). #}
+      <div class="panel-h sub"><h2>{{ _("Pastille d'état") }}</h2></div>
+      <form method="post" data-ajax action="{{ url_for('fleet_status_scope', dev_id=dev.id) }}" class="panel-b fleet-scope-form">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <div class="seg" role="radiogroup" aria-label="{{ _('Ce que compte la pastille de ce poste') }}">
+          <label><input type="radio" name="scope" value="" data-autosubmit{{ ' checked' if not dev.status_scope }}><span>{{ _("Comme ses groupes ou le parc") }}</span></label>
+          <label><input type="radio" name="scope" value="all" data-autosubmit{{ ' checked' if dev.status_scope == 'all' }}><span>{{ _("Système et logiciels") }}</span></label>
+          <label><input type="radio" name="scope" value="system" data-autosubmit{{ ' checked' if dev.status_scope == 'system' }}><span>{{ _("Système seulement") }}</span></label>
+        </div>
+        <p class="hint">{% if not dev.status_scope %}{{ _("Aujourd'hui : %(scope)s.", scope=_('système seulement') if inherited_scope == 'system' else _('système et logiciels')) }} {% endif %}{{ _("« Système seulement » : à jour de Windows Update ou de ses paquets, le poste reste vert même si un logiciel ne se met pas à jour ; les logiciels en retard restent signalés à part.") }}</p>
+        <noscript><button class="btn sm">{{ _("Appliquer") }}</button></noscript>
+      </form>
+      {% endif %}
+
       {% if windows and can('fleet.update') %}
       <div class="panel-h sub"><h2>{{ _("Mises à jour Windows") }}</h2>{% if dev.block_windows_update %}<div class="aside"><span class="st warn">{{ _("pilotées par loco") }}</span></div>{% endif %}</div>
       <form method="post" data-ajax action="{{ url_for('fleet_windows_update', dev_id=dev.id) }}" class="panel-b wu-block">
@@ -370,8 +387,8 @@
       {% if m.stale %}<p class="note warn">{{ _("Poste hors contact : valeurs du dernier relevé, il y a %(age)s.", age=m.age_text) }}</p>{% endif %}
       <div class="metrics mon-tiles{{ ' stale' if m.stale }}">
         <div class="metric"><div class="k">{{ titled('cpu', _("Processeur")) }}</div>
-          <div class="v" data-live-v="cpu">{{ '%d'|format(m.cpu|round) if m.cpu is not none else '—' }}{% if m.cpu is not none %}<small> %</small>{% endif %}</div>
-          <div class="s">{% if android and m.cpu is none %}{{ _("non lisible sur Android") }} · {% endif %}{% if m.levels.cpu in ('warn', 'err') %}<span class="st {{ m.levels.cpu }}">{{ _("élevé") }}</span> {% endif %}{{ _("%(n)s cœurs", n=m.raw.cores) if m.raw.cores }}{% if m.raw.load %} · {{ _("charge %(l)s", l=m.raw.load[0]) }}{% endif %}</div></div>
+          <div class="v" data-live-v="cpu"{% if m.na and m.na.cpu %} title="{{ m.na.cpu }}"{% endif %}>{{ '%d'|format(m.cpu|round) if m.cpu is not none else (_('n/d') if m.na and m.na.cpu else '—') }}{% if m.cpu is not none %}<small> %</small>{% endif %}</div>
+          <div class="s">{% if android and m.cpu is none %}<span title="{{ m.na.cpu if m.na }}">{{ _("non lisible sur Android") }}</span> · {% elif m.cpu_via %}{{ _("lu par adb") }} · {% endif %}{% if m.levels.cpu in ('warn', 'err') %}<span class="st {{ m.levels.cpu }}">{{ _("élevé") }}</span> {% endif %}{{ _("%(n)s cœurs", n=m.raw.cores) if m.raw.cores }}{% if m.raw.load %} · {{ _("charge %(l)s", l=m.raw.load[0]) }}{% endif %}</div></div>
         <div class="metric"><div class="k">{{ titled('memory', _("Mémoire")) }}</div>
           <div class="v" data-live-v="mem">{{ '%d'|format(m.mem|round) if m.mem is not none else '—' }}{% if m.mem is not none %}<small> %</small>{% endif %}</div>
           <div class="s">{% if m.levels.mem in ('warn', 'err') %}<span class="st {{ m.levels.mem }}">{{ _("saturée") if m.levels.mem == 'err' else _("élevée") }}</span> {% endif %}{{ _("%(used)s sur %(total)s", used=m.raw.mem_used|human, total=m.raw.mem_total|human) if m.raw.mem_total }}</div></div>
@@ -724,7 +741,25 @@
   </div>
   <div class="dlg-b">
     <section class="dlg-sec"><p><span class="st {{ 'ok' if adb_view.state == 'ready' else 'err' if adb_view.state == 'missing' else 'warn' }}">{{ adb_view.text|capitalize }}</span>{% if adb_view.paired_at %} <span class="small muted">· {{ _("appairé le %(date)s", date=adb_view.paired_at|date_fr) }}</span>{% endif %}</p>
-      {% if adb_view.prepared.done %}<p class="hint">{{ _("Écran distant autorisé une fois pour toutes sur l'appareil le %(date)s : il ne demande plus aucun geste, et l'application loco rallume seule le débogage sans fil.", date=adb_view.prepared.at|date_fr) }}</p>{% endif %}</section>
+      {% if adb_view.state == 'off' %}<p class="note warn">{{ _("Le débogage sans fil s'est coupé sur l'appareil : Android le coupe en changeant de réseau Wi-Fi et à chaque redémarrage. Rallumez-le dans Options pour les développeurs › Débogage sans fil (sur un réseau nouveau, Android demande une confirmation). Si loco n'apparaît plus parmi les appareils associés, refaites l'appairage ci-dessous.") }}</p>{% endif %}</section>
+    {% if adb_view.configured %}{% set prep = adb_view.prepared %}
+    <section class="dlg-sec">
+      <h3>{{ _("Autorisations de l'application loco") }}</h3>
+      {% if prep.results %}
+      <p class="small muted">{{ _("Configurées le %(date)s par %(who)s :", date=prep.at|date_fr, who=prep.by) }}</p>
+      <ul class="perm-list">{% for r in prep.results %}<li><span class="st {{ 'ok' if r.ok else 'err' }}">{{ adb_view.permission_labels.get(r.key, r.key) }}</span>{% if not r.ok %}<span class="sub">{{ r.detail }}</span>{% endif %}</li>{% endfor %}</ul>
+      {% elif prep.done %}
+      <p class="hint">{{ _("Posées le %(date)s (%(n)s autorisations), avant que loco ne note le détail de chacune.", date=prep.at|date_fr, n=prep.done|length) }}</p>
+      {% else %}
+      <p class="hint">{{ _("Pas encore configurées : loco ne pose rien sur l'appareil sans votre demande.") }}</p>
+      {% endif %}
+      {% if adb_view.permissions_due and (prep.done or prep.results) %}<p class="note warn">{{ _("De nouvelles autorisations existent pour cette version de l'application loco : configurez-les de nouveau.") }}</p>{% endif %}
+      {% if adb_view.available %}<form method="post" action="{{ url_for('fleet_adb_permissions', dev_id=dev.id) }}" data-ajax data-confirm="{{ _('Configurer les autorisations de l’application loco sur %(name)s ?', name=devname) }}" data-confirm-text="{{ _('Par adb : écran distant sans fenêtre d’accord, accès à tous les fichiers, contrôle à distance (accessibilité) rallumé seul, pas de mise en veille de l’application. Noté au journal, avec le résultat de chaque autorisation.') }}" data-confirm-ok="{{ _('Configurer') }}">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="btn{{ ' primary' if not (prep.done or prep.results) or adb_view.permissions_due }}"><span class="spin"></span>{{ _("Configurer les autorisations") }}</button>
+      </form>{% endif %}
+    </section>
+    {% endif %}
     {% if not adb_view.available %}
     <p class="note warn">{{ _("Installez adb sur le serveur loco : il est inclus dans l'appliance à partir de cette version (après la mise à jour) ; sous Debian ou Ubuntu, %(cmd)s.", cmd='<code>sudo apt install adb</code>'|safe) }}</p>
     {% else %}

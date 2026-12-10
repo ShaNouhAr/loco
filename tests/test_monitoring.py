@@ -92,7 +92,9 @@ class AgentReadingTest(unittest.TestCase):
         spec.loader.exec_module(agent)
         state = {}
         first = agent.metrics(state)
-        self.assertNotIn("cpu", first)                                    # pas de relevé précédent
+        # Pas de relevé précédent (premier contact, poste redémarré) : mesure sur une demi-seconde plutôt qu'un « — »
+        # dans loco jusqu'au contact suivant (2.225.0, vu sur un serveur de Thomas après la mise à jour de son agent).
+        self.assertTrue(0 <= first["cpu"] <= 100)
         self.assertIn("metrics_sample", state)
         state["metrics_sample"]["at"] -= 120
         state["metrics_sample"]["cpu_total"] -= 1000

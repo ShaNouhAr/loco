@@ -25,7 +25,7 @@ import time
 from flask import Response, abort, flash, g, request
 
 from . import app, config
-from .i18n import _
+from .i18n import L_, _
 from .auth import audit, lock_access, login_required
 from .db import connect, db
 from .util import back
@@ -273,7 +273,7 @@ def status(dev):
         return "ready", _("connecté")
     seen = report(dev)
     if row["mode"] != "tcp" and not seen.get("wireless"):
-        return "off", _("débogage sans fil désactivé sur l'appareil")
+        return "off", _("débogage sans fil coupé sur l'appareil (changement de réseau ou redémarrage)")
     return "idle", row["error"] or _("prêt à se connecter")
 
 
@@ -286,7 +286,8 @@ def view(dev):
                ("Xiaomi / Redmi / Poco", PATTERN_PROFILES["xiaomi"]), ("OnePlus / Oppo / Realme", PATTERN_PROFILES["oneplus"]),
                ("Vivo", PATTERN_PROFILES["vivo"]), ("Motorola", PATTERN_PROFILES["motorola"])]
     return {"state": state, "text": text, "available": available(), "pair": can_pair(), "report": seen,
-            "prepared": prepared(row),
+            "prepared": prepared(row), "permissions_due": _prepare_due(dev, row),
+            "permission_labels": {key: str(label) for key, label in PERMISSION_LABELS.items()},
             "configured": bool(row and (row["paired_at"] or row["mode"] == "tcp")), "mode": row["mode"] if row else "",
             "paired_at": row["paired_at"] if row else "", "host": host, "port": port, "error": row["error"] if row else "",
             "calibrated": bool(row and row["unlock"]), "geometry": geometry(dev),
@@ -318,14 +319,27 @@ def _sh(serial, *command, timeout=20):
     return run(["-s", serial, "shell", *command], timeout=timeout)
 
 
+# Ce que chaque autorisation permet, pour la fiche de l'appareil (« Configurer les autorisations » et son résultat).
+PERMISSION_LABELS = {
+    "screen": L_("Écran distant sans fenêtre d'accord (PROJECT_MEDIA)"),
+    "launch": L_("Partage d'écran lancé depuis l'arrière-plan (SYSTEM_ALERT_WINDOW)"),
+    "adb": L_("Rallumer le débogage sans fil et le contrôle à distance (WRITE_SECURE_SETTINGS)"),
+    "restricted": L_("Paramètres restreints levés : accessibilité permise (Android 13 et plus)"),
+    "files": L_("Accès à tous les fichiers (MANAGE_EXTERNAL_STORAGE)"),
+    "battery": L_("Pas de mise en veille de l'application (liste blanche de Doze)"),
+    "control": L_("Contrôle à distance actif (service d'accessibilité de l'application)"),
+}
+REFUSED_RE = re.compile(r"(?i)\b(error|exception|unknown|not requested|no such|security|denied|not allowed)\b")
+
+
 def prepare(serial):
-    """Pose sur l'appareil, par adb, les autorisations de l'application loco. Renvoie les clés posées : « control » en
-    plus quand son service d'accessibilité (écran et contrôle à chaque session) est activé."""
-    done = []
+    """Pose sur l'appareil, par adb, les autorisations de l'application loco : [(clé, posée, motif)] dans l'ordre de
+    PREPARE, puis « control » (son service d'accessibilité : écran et contrôle à chaque session)."""
+    results = []
     for key, command in PREPARE:
         rc, out = _sh(serial, *command)
-        if rc == 0 and not re.search(r"(?i)\b(error|exception|unknown|not requested|no such)\b", out):
-            done.append(key)
+        ok = rc == 0 and not REFUSED_RE.search(out)
+        results.append((key, ok, "" if ok else (_clean(out) or _("refusée par Android (code %(rc)s)", rc=rc))))
     rc, out = _sh(serial, "settings", "get", "secure", "enabled_accessibility_services")
     if rc == 0:
         services = [v for v in out.strip().splitlines()[-1].strip().split(":") if v and v != "null"] if out.strip() else []
@@ -334,9 +348,11 @@ def prepare(serial):
             _sh(serial, "settings", "put", "secure", "accessibility_enabled", "1")
             rc, out = _sh(serial, "settings", "get", "secure", "enabled_accessibility_services")
             services = out.strip().split(":") if rc == 0 else []
-        if INPUT_SERVICE in services or AGENT + "/.InputService" in services:
-            done.append("control")
-    return done
+        ok = INPUT_SERVICE in services or AGENT + "/.InputService" in services
+        results.append(("control", ok, "" if ok else _("Android a refusé d'activer le service (paramètres restreints ?)")))
+    else:
+        results.append(("control", False, _clean(out) or _("réglages illisibles")))
+    return results
 
 
 def prepared(row):
@@ -349,7 +365,8 @@ def prepared(row):
 
 
 def _prepare_due(dev, row):
-    """À (re)faire : jamais fait, ou fait pour une application d'avant ces autorisations, mise à jour depuis."""
+    """Autorisations à (re)configurer : jamais faites, ou faites pour une application d'avant les autorisations
+    d'aujourd'hui. Jamais posées sans qu'on le demande (« Configurer les autorisations ») : la fiche le dit."""
     from .fleet import version_key
     if row is None or not (row["paired_at"] or row["mode"] == "tcp") or version_key(dev["agent_version"]) < AGENT_PREPARED:
         return False
@@ -359,47 +376,19 @@ def _prepare_due(dev, row):
 _PREP_LOCK = threading.Lock()
 
 
-def _prepare(dev, serial):
-    """Après une connexion adb réussie : autorisations posées une fois, notées et journalisées. Sous verrou : la
-    préparation et la mise à jour par adb peuvent se connecter en même temps, une seule pose les autorisations."""
+def configure(dev, username):
+    """« Configurer les autorisations » (demandé par un administrateur depuis la fiche, jamais en silence) : connexion
+    adb, autorisations posées une à une, résultat de chacune noté (fiche) et journalisé. Sous verrou : une seule pose
+    à la fois. ValueError (motif lisible) si l'appareil n'est pas joignable."""
+    serial = ensure(dev)
     with _PREP_LOCK:
-        _prepare_locked(dev, serial)
-
-
-def _prepare_locked(dev, serial):
-    row = link(dev)
-    if not _prepare_due(dev, row):
-        return
-    done = prepare(serial)
+        results = prepare(serial)
+    done = [key for key, ok, _detail in results if ok]
+    record = {"at": time.strftime("%Y-%m-%d %H:%M"), "agent": dev["agent_version"], "by": username, "done": done,
+              "results": [{"key": key, "ok": ok, "detail": detail[:200]} for key, ok, detail in results]}
     with connect() as conn:
-        conn.execute("UPDATE android_adb SET prepared=? WHERE device_id=?",
-                     (json.dumps({"at": time.strftime("%Y-%m-%d %H:%M"), "agent": dev["agent_version"], "done": done}), dev["id"]))
-        conn.execute("INSERT INTO audit (at, username, ip, action, detail) VALUES (?, ?, '', 'parc.adb.autorisations', ?)",
-                     (time.strftime("%Y-%m-%d %H:%M:%S"), row["paired_by"] or "loco",
-                      f"{dev['hostname']} : {', '.join(done) or 'aucune'}"))
-
-
-def prepare_soon(dev, row):
-    """Contact de l'application : si l'appareil est appairé, joignable et pas encore préparé, le faire en arrière-plan
-    (sans faire attendre le contact), au plus une fois toutes les dix minutes par appareil."""
-    seen = report(dev)
-    if not _prepare_due(dev, row) or not (row["mode"] == "tcp" or seen.get("wireless") and seen.get("port")):
-        return
-    now = time.time()
-    with _GUARD:
-        if now - _PREPARING.get(dev["id"], 0) < PREPARE_EVERY:
-            return
-        _PREPARING[dev["id"]] = now
-    dev_id = dev["id"]
-
-    def work():
-        with app.app_context():
-            try:
-                ensure(db().execute("SELECT * FROM devices WHERE id=?", (dev_id,)).fetchone())
-            except (ValueError, TypeError, sqlite3.Error):
-                pass
-
-    threading.Thread(target=work, name="loco-adb-prepare", daemon=True).start()
+        conn.execute("UPDATE android_adb SET prepared=? WHERE device_id=?", (json.dumps(record), dev["id"]))
+    return results
 
 
 # Veille : l'application dit qu'Android peut la mettre en veille (optimisation de la batterie active — réglage remis à
@@ -412,9 +401,12 @@ _BATTERY = {}
 
 
 def battery_soon(dev, row):
-    """En arrière-plan, au plus une fois par demi-heure et par appareil, sans faire attendre le contact."""
+    """En arrière-plan, au plus une fois par demi-heure et par appareil, sans faire attendre le contact. Seulement si
+    les autorisations ont été configurées (dont celle-ci) : loco maintient ce qu'un administrateur a demandé."""
     seen = report(dev)
     if row is None or not (row["paired_at"] or row["mode"] == "tcp") or not (row["mode"] == "tcp" or seen.get("wireless") and seen.get("port")):
+        return
+    if "battery" not in (prepared(row).get("done") or []):
         return
     now = time.time()
     with _GUARD:
@@ -436,6 +428,68 @@ def battery_soon(dev, row):
                 pass
 
     threading.Thread(target=work, name="loco-adb-battery", daemon=True).start()
+
+
+# --------------------------------------------------------------------------- processeur lu par adb
+
+# Android ne laisse plus une application lire l'occupation du processeur (depuis Android 8, /proc/stat lui est fermé) ;
+# l'utilisateur « shell » d'adb, lui, la lit. Appareil appairé et joignable : lue en arrière-plan au contact de
+# l'application (au plus une fois toutes les CPU_EVERY secondes), gardée en mémoire tant qu'elle est fraîche.
+CPU_EVERY = 100
+CPU_FRESH = 330
+CPU_RE = re.compile(r"(\d+(?:\.\d+)?)%\s+TOTAL")
+_CPU = {}               # appareil -> (pourcentage, instant de la lecture)
+_CPU_TRIED = {}
+
+
+def parse_cpuinfo(text):
+    """Occupation totale du processeur dans la sortie de « dumpsys cpuinfo » (ligne « 27% TOTAL: … »), ou None."""
+    found = CPU_RE.search(text or "")
+    return round(min(100.0, float(found.group(1))), 1) if found else None
+
+
+def cpu_reading(dev_id):
+    """Dernière occupation du processeur lue par adb, si elle est fraîche ; None sinon."""
+    found = _CPU.get(dev_id)
+    return found[0] if found and time.time() - found[1] < CPU_FRESH else None
+
+
+def reachable(dev, row):
+    """Appareil appairé (ou adb sur le réseau) dont le port adb est connu : de quoi tenter une connexion."""
+    if not available() or row is None or not (row["paired_at"] or row["mode"] == "tcp"):
+        return False
+    seen = report(dev)
+    return row["mode"] == "tcp" or bool(seen.get("wireless") and seen.get("port"))
+
+
+def cpu_soon(dev, row):
+    """Contact de l'application d'un appareil appairé : occupation du processeur lue par adb, sans faire attendre le
+    contact ; elle complète le relevé de l'application (mémoire, stockage), dans la liste et l'historique."""
+    if not reachable(dev, row):
+        return
+    now = time.time()
+    with _GUARD:
+        if now - _CPU_TRIED.get(dev["id"], 0) < CPU_EVERY:
+            return
+        _CPU_TRIED[dev["id"]] = now
+    dev_id = dev["id"]
+
+    def work():
+        with app.app_context():
+            try:
+                serial = ensure(db().execute("SELECT * FROM devices WHERE id=?", (dev_id,)).fetchone())
+                rc, out = _sh(serial, "dumpsys", "cpuinfo", timeout=15)
+                value = parse_cpuinfo(out) if rc == 0 else None
+                if value is None:
+                    return
+                _CPU[dev_id] = (value, time.time())
+                with connect() as conn:         # courbe de la fiche : la mesure du contact qui vient d'arriver
+                    conn.execute("UPDATE device_metrics SET cpu=? WHERE device_id=? AND cpu IS NULL AND "
+                                 "at=(SELECT MAX(at) FROM device_metrics WHERE device_id=?)", (value, dev_id, dev_id))
+            except (ValueError, TypeError, sqlite3.Error):
+                pass
+
+    threading.Thread(target=work, name="loco-adb-cpu", daemon=True).start()
 
 
 # --------------------------------------------------------------------------- mise à jour de l'application par adb
@@ -523,7 +577,6 @@ def ensure(dev):
                          (error, "" if error else time.strftime("%Y-%m-%d %H:%M"), dev["id"]))
         if error:
             raise ValueError(_("Connexion adb impossible : %(e)s.", e=error))
-    _prepare(dev, serial)
     return serial
 
 
@@ -849,6 +902,32 @@ def fleet_adb_connect(dev_id):
         flash(_("Connexion adb impossible : %(e)s.", e=error), "error")
     else:
         flash(_("%(name)s est joignable par adb : ouvrez le terminal adb.", name=dev["hostname"]), "ok")
+    return back("fleet_device", dev_id=dev_id, _anchor="details")
+
+
+@app.route("/fleet/<int:dev_id>/adb/permissions", methods=["POST"])
+@login_required
+def fleet_adb_permissions(dev_id):
+    """« Configurer les autorisations » : par adb, ce qu'une application ne peut pas s'accorder seule (écran sans fenêtre
+    d'accord, accès aux fichiers, contrôle à distance, veille). Toujours à la demande d'un administrateur, noté au
+    journal avec le résultat de chaque autorisation, montré sur la fiche."""
+    dev = _device(dev_id)
+    conn = lock_access("remote.adb")
+    conn.rollback()
+    try:
+        results = configure(dev, g.user["username"])
+    except ValueError as e:
+        flash(str(e), "error")
+        return back("fleet_device", dev_id=dev_id, _anchor="details")
+    ok = [key for key, done, _detail in results if done]
+    refused = [f"{key} ({detail})" for key, done, detail in results if not done]
+    audit("parc.adb.autorisations", f"{dev['hostname']} : posées {', '.join(ok) or 'aucune'}"
+                                   + (f" ; refusées {', '.join(refused)}" if refused else ""))
+    if refused:
+        flash(_("%(ok)s autorisations sur %(total)s posées sur %(name)s : le détail est dans la fenêtre Terminal adb de la fiche.",
+                ok=len(ok), total=len(results), name=dev["hostname"]), "error")
+    else:
+        flash(_("Les %(total)s autorisations sont posées sur %(name)s.", total=len(results), name=dev["hostname"]), "ok")
     return back("fleet_device", dev_id=dev_id, _anchor="details")
 
 

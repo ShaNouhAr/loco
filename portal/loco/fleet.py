@@ -43,6 +43,7 @@ SCAN_HOURS = 6                  # inventaire complet des mises à jour (et aprè
 STALE_DAYS = 1                  # sans contact depuis : orange
 SENT_TIMEOUT_HOURS = 6          # action transmise sans résultat : échec
 MAX_ATTEMPTS = 3                # transmissions d'une action que le poste n'a jamais démarrée, avant de la dire en échec
+RESUMABLE = ("update", "install-app", "scan", "software-repair")   # reprises sans risque après une coupure prévue
 REBOOT_HOLD = 300               # redémarrage annoncé par l'agent : rien d'autre ne lui est transmis avant son retour, ou ce délai
 AGENT_UPDATE_MINUTES = 15       # mise à jour de l'agent demandée : échec si, prévenu, il n'annonce pas la version du serveur dans ce délai
 EVENTS_AGENT = (2, 217)         # agents Windows qui servent l'observateur d'événements (session « events »)
@@ -197,6 +198,38 @@ def status_scope():
 def _status_scope():
     value = setting("fleet_status_scope", "all")
     return value if value in STATUS_SCOPES else "all"
+
+
+def device_scope(dev):
+    """Ce que compte la pastille de CE poste : son propre réglage, sinon celui de ses groupes (s'ils se contredisent,
+    système et logiciels : rien n'est caché), sinon celui du parc. Réglage par poste ou par groupe : un groupe de
+    serveurs suivi « système seulement » à côté de postes de travail suivis en entier."""
+    own = dev["status_scope"] if "status_scope" in dev.keys() else ""
+    if own in STATUS_SCOPES:
+        return own
+    found = _group_scopes().get(dev["id"])
+    if found:
+        return "all" if len(found) > 1 else next(iter(found))
+    return status_scope()
+
+
+def _group_scopes():
+    """{poste: {réglages de ses groupes}}, une requête par requête HTTP (vide si aucun groupe n'a de réglage)."""
+    try:
+        if "group_scopes" in g:
+            return g.group_scopes
+    except RuntimeError:
+        return _read_group_scopes()
+    g.group_scopes = _read_group_scopes()
+    return g.group_scopes
+
+
+def _read_group_scopes():
+    found = {}
+    for device_id, value in db().execute("SELECT m.device_id, g.status_scope FROM device_group_members m JOIN device_groups g "
+                                         "ON g.id=m.group_id WHERE g.status_scope IN ('all', 'system')"):
+        found.setdefault(device_id, set()).add(value)
+    return found
 
 
 def enroll_key():
@@ -524,7 +557,8 @@ def status(dev, apps=None):
     if dev["state"] == "removing":
         return "grey", _("retrait de l'agent demandé")
     seen = _ago(dev["last_seen"])
-    pending_apps = len(app_updates(dev, apps)) + software_count(dev)
+    held = software_held(dev)
+    pending_apps = len(app_updates(dev, apps)) + software_count(dev) - len(held)
     reasons = []
     if dev["security_updates"]:
         reasons.append(n_("%(num)s mise à jour de sécurité en attente", "%(num)s mises à jour de sécurité en attente", dev["security_updates"]))
@@ -534,6 +568,9 @@ def status(dev, apps=None):
                        else n_("%(num)s mise à jour du système", "%(num)s mises à jour du système", other))
     if pending_apps:
         reasons.append(n_("%(num)s logiciel à mettre à jour", "%(num)s logiciels à mettre à jour", pending_apps))
+    if held:
+        reasons.append(n_("%(num)s logiciel en attente du réseau (téléchargement impossible depuis le poste)",
+                          "%(num)s logiciels en attente du réseau (téléchargement impossible depuis le poste)", len(held)))
     if reboot_needed(dev, seen):
         reasons.append(_("redémarrage nécessaire"))
     if dev["blocked_updates"]:
@@ -560,7 +597,7 @@ def _colour(dev, seen, error, pending_apps):
     """Couleur du voyant : gris sans inventaire exploitable, sinon d'après le nombre de mises à jour en attente."""
     if error or not dev["last_scan"] or seen is None or seen > datetime.timedelta(days=STALE_DAYS):
         return "grey"
-    total = dev["updates"] + (0 if status_scope() == "system" else pending_apps)
+    total = dev["updates"] + (0 if device_scope(dev) == "system" else pending_apps)
     return "green" if total == 0 else "red" if total >= red_threshold() else "orange"
 
 
@@ -569,7 +606,7 @@ def status_color(dev, apps=None):
     l'explication ni relire la dernière action du poste — une requête de moins par poste."""
     if dev["state"] == "removing":
         return "grey"
-    return _colour(dev, _ago(dev["last_seen"]), inventory_error(dev), len(app_updates(dev, apps)) + software_count(dev))
+    return _colour(dev, _ago(dev["last_seen"]), inventory_error(dev), len(app_updates(dev, apps)) + software_open(dev))
 
 
 def status_label(dev, color):
@@ -669,8 +706,28 @@ def software_count(dev):
     return dev["software_updates"] if "software_updates" in dev.keys() else 0
 
 
+def software_held(dev):
+    """Logiciels de ce poste retenus par un téléchargement impossible (voir software_failures.held) : montrés, mais ni
+    comptés dans sa pastille ni redemandés avant leur nouvel essai. Lus une fois par requête pour toute la liste."""
+    if dev["os_family"] != "windows" or not software_count(dev):
+        return set()
+    from . import software_failures
+    try:
+        if "software_held" not in g:
+            g.software_held = software_failures.held(db())
+        found = g.software_held
+    except RuntimeError:                                         # hors requête
+        found = software_failures.held(db(), dev["id"])
+    return found.get(dev["id"], set())
+
+
+def software_open(dev):
+    """Logiciels hors catalogue à mettre à jour, sans ceux que le réseau retient."""
+    return max(0, software_count(dev) - len(software_held(dev)))
+
+
 def needs_update(dev, apps=None):
-    return dev["state"] == "active" and bool(dev["updates"] or dev["security_updates"] or software_count(dev)
+    return dev["state"] == "active" and bool(dev["updates"] or dev["security_updates"] or software_open(dev)
                                              or app_updates(dev, apps))
 
 
@@ -881,6 +938,8 @@ def _store_inventory(dev, inv):
         from . import winget
         skip = {r[0].lower() for r in db().execute("SELECT winget_id FROM win_apps WHERE winget_id != ''")}
         clean["software"] = winget.upgrades(inv["software"][:3000], skip)[:300]
+        from . import software_failures
+        software_failures.forget_resolved(db(), dev, clean["software"])
     if dev["os_family"] == "windows" and isinstance(inv.get("software_aside"), list):
         # Logiciels que l'agent a mis de côté, avec la raison (agents 2.214.0 et plus) : ils ne comptent pas comme
         # « à mettre à jour », mais la fiche du poste les montre et propose de les réparer.
@@ -1168,7 +1227,7 @@ def settle_lost(conn, dev, holding):
     repart tout de suite au lieu d'échouer après SENT_TIMEOUT_HOURS. Une action « en cours » que l'agent ne tient plus
     a été interrompue : elle est soldée sans attendre. Un résultat qui arriverait quand même reste pris en compte."""
     held = {h for h in holding[:500] if isinstance(h, int) and not isinstance(h, bool)}
-    for c in conn.execute("SELECT id, state, attempts FROM device_commands WHERE device_id=? AND state IN ('sent', 'running') "
+    for c in conn.execute("SELECT id, state, attempts, progress FROM device_commands WHERE device_id=? AND state IN ('sent', 'running') "
                           "AND action NOT IN ('wake', 'agent-update')", (dev["id"],)).fetchall():
         if c["id"] in held:
             continue
@@ -1177,8 +1236,22 @@ def settle_lost(conn, dev, holding):
         else:
             conn.execute("UPDATE device_commands SET state='failed', finished_at=?, output=? WHERE id=?",
                          (_now(), f"Le poste a reçu cette action {c['attempts']} fois sans jamais la démarrer." if c["state"] == "sent" else
-                          "Action interrompue : le poste a repris contact sans en rendre le résultat (poste ou agent "
-                          "arrêté ou redémarré pendant l'action).", c["id"]))
+                          lost_text(c["progress"]), c["id"]))
+
+
+def lost_text(progress):
+    """Action « en cours » dont le poste ne rend pas le résultat. Arrivée à sa dernière étape, elle a fini sur le poste
+    et c'est son compte rendu qui s'est perdu (réseau coupé à ce moment-là) — l'inventaire qui suit dit ce qui reste ;
+    sinon elle a été coupée en route. Les agents 2.225.0 et plus gardent l'action et son compte rendu sur le disque."""
+    try:
+        step = (json.loads(progress or "{}") or {}).get("step", "")
+    except (ValueError, AttributeError):
+        step = ""
+    if step == "finish":
+        return ("Résultat perdu : le poste a terminé l'action, mais son compte rendu n'est pas arrivé à loco (réseau coupé "
+                "à ce moment-là, ou agent arrêté juste après). Son inventaire dit ce qui reste à installer.")
+    return ("Action interrompue : le poste a repris contact sans en rendre le résultat (poste ou agent arrêté ou redémarré "
+            "pendant l'action, ou réseau coupé au moment de le rendre)" + (f" ; dernière étape vue : {PROGRESS_STEPS[step]}" if step in PROGRESS_STEPS else "") + ".")
 
 
 def reboot_held(dev, boot=0):
@@ -1221,6 +1294,11 @@ def _ends_batch(cmd):
 WAIT = object()        # commande pas encore prête (fichier en cours de téléchargement sur loco) : elle attend
 
 
+def update_params(reboot, system_only=False):
+    """Paramètres d'une mise à jour demandée : redémarrage si nécessaire, et « système seulement » (sans les logiciels)."""
+    return {"reboot": reboot, **({"system_only": True} if system_only else {})}
+
+
 def _payload(dev, cmd):
     """Action transmise à l'agent, avec ce qu'il lui faut (fichiers du catalogue vérifiés par SHA-256)."""
     params = json.loads(cmd["params"] or "{}")
@@ -1228,20 +1306,28 @@ def _payload(dev, cmd):
     if cmd["action"] == "update":
         from . import update_blocks                 # à l'envoi : un blocage posé depuis la demande s'applique
         out["blocks"] = update_blocks.patterns_for(db(), dev)
+    served = {}
     if cmd["action"] == "update" and isinstance(params.get("only"), dict):
         out["only"] = update_blocks.trim(db(), dev, params["only"])   # mises à jour choisies une par une (agents 2.120.0 et plus)
         if dev["os_family"] == "windows":
-            out["software"] = out["only"].get("software") or []
+            from . import software_failures
+            out["software"], served = software_failures.plan(db(), dev, out["only"].get("software") or [], chosen=True)
+    elif cmd["action"] == "update" and dev["os_family"] == "windows" and params.get("system_only"):
+        out["apps"], out["software"] = [], []        # système seulement : Windows Update, rien d'autre
     elif cmd["action"] == "update" and dev["os_family"] == "windows":
         out["apps"] = [app_payload(a) for a in app_updates(dev)]
         # Logiciels hors catalogue : mis à jour par winget sur le poste (agents 2.175.0 et plus ; les autres l'ignorent).
         out["software"] = [s["id"] for s in update_blocks.annotate_software(db(), dev, inventory(dev).get("software") or [])
                            if not s.get("blocked")]
+        # Téléchargement impossible depuis le poste : essais espacés, ou installeur servi par loco (agents 2.225.0 et plus).
+        from . import software_failures
+        out["software"], served = software_failures.plan(db(), dev, out["software"])
     if cmd["action"] == "update" and dev["os_family"] == "windows" and out.get("software"):
         # Repli à winget : pour les logiciels dont l'installeur du manifeste a été retiré par l'éditeur (HWiNFO), loco
         # résout l'installeur officiel courant ; l'agent le pose après vérification de signature (agents 2.180.0 et plus).
+        # Celui que loco garde lui-même (téléchargement impossible depuis le poste) passe avant.
         from . import winget_fallback
-        fallback = winget_fallback.descriptors(out["software"])
+        fallback = dict(winget_fallback.descriptors(out["software"]), **served)
         if fallback:
             out["software_fallback"] = fallback
     if cmd["action"] == "software-repair":
@@ -1457,7 +1543,14 @@ def agent_checkin():
             answer["control"] = False
         link = adb.link(dev, conn)
         answer["adb"] = adb.directive(dev, link)        # applications 2.145.0 et plus : garder adb joignable si appairé
-        adb.prepare_soon(dev, link)
+        from . import remote
+        state = remote.channel(dev)
+        if state and state["state"] == "silent":
+            # Contact régulier reçu mais canal des sessions muet (fil arrêté, application gelée puis réveillée) : les
+            # applications 2.225.0 et plus le relancent tout de suite, au lieu d'ignorer les sessions jusqu'au
+            # redémarrage de leur service.
+            answer["remote"] = "restart"
+        adb.cpu_soon(dev, link)                          # processeur illisible pour l'application : lu par adb si appairé
     if dev["os_family"] == "android" and features.enabled("android") and version_key(dev["agent_version"]) < version_key(config.VERSION):
         path, sha = agent_apk()
         from . import adb
@@ -1565,6 +1658,9 @@ def progress_view(raw):
         label += f" · {p['percent']} %"
     if total > 1 and p["step"] != "windows_update":
         label += f" · logiciel {index}/{total}"
+    if p["step"] == "install" and isinstance(p.get("since"), int) and time.time() - p["since"] >= 120:
+        # Installation longue : depuis quand, et la limite (l'agent arrête un installeur au bout de 30 min).
+        label += f" · depuis {int((time.time() - p['since']) // 60)} min (arrêt au bout de 30)"
     return {"label": label, "percent": max(1, min(99, overall)), "step": p["step"]}
 
 
@@ -1759,7 +1855,7 @@ def agent_result():
     except (TypeError, ValueError):
         abort(400)
     state = data.get("state")
-    if state not in ("running", "success", "failed", "deferred"):
+    if state not in ("running", "success", "failed", "deferred", "interrupted"):
         abort(400)
     conn = db()
     cmd = conn.execute("SELECT * FROM device_commands WHERE id=? AND device_id=?", (cmd_id, dev["id"])).fetchone()
@@ -1771,7 +1867,27 @@ def agent_result():
         conn.execute("UPDATE device_commands SET state='running' WHERE id=? AND state='sent'", (cmd_id,))
         progress = _progress(data.get("progress"))
         if progress:
+            # Début de l'étape en cours (même étape, même logiciel : on garde son début) : une installation longue dit
+            # depuis quand elle tourne.
+            try:
+                before = json.loads(cmd["progress"] or "{}")
+            except ValueError:
+                before = {}
+            same = all(before.get(k) == progress.get(k) for k in ("step", "app", "index"))
+            progress["since"] = before.get("since") if same and isinstance(before.get("since"), int) else int(time.time())
             conn.execute("UPDATE device_commands SET progress=? WHERE id=? AND state='running'", (json.dumps(progress), cmd_id))
+    elif state == "interrupted":
+        # Agents 2.225.0 et plus : l'action notée « en cours » sur le disque n'a pas fini — poste redémarré (Windows Update,
+        # quelqu'un, coupure), agent mis à jour ou arrêté. L'agent le dit à son retour, avec la cause qu'il a trouvée.
+        # Coupure prévue (redémarrage demandé, mise à jour de l'agent) : une mise à jour ou une installation repart seule,
+        # une fois ; sinon (plantage, coupure de courant), elle est en échec, avec la cause.
+        note = _text(data.get("output"), 2000) or "Action interrompue."
+        if data.get("planned") is True and cmd["action"] in RESUMABLE and cmd["state"] in ("sent", "running") and cmd["attempts"] < MAX_ATTEMPTS:
+            conn.execute("UPDATE device_commands SET state='queued', sent_at='', progress='', output=? WHERE id=?",
+                         ((cmd["output"] + "\n" if cmd["output"] else "") + note + " Reprise automatique.", cmd_id))
+        elif cmd["state"] in ("sent", "running", "failed"):
+            conn.execute("UPDATE device_commands SET state='failed', finished_at=?, output=? WHERE id=?",
+                         (_now(), (cmd["output"] + "\n" if cmd["output"] else "") + note, cmd_id))
     elif state == "deferred":
         # Agents 2.216.0 et plus : une série d'installations s'est arrêtée entre deux éléments parce qu'une nouvelle
         # version de l'agent est proposée. L'action repart en file (sans compter cet envoi) et attend le nouvel agent.
@@ -1785,6 +1901,11 @@ def agent_result():
             output = (cmd["output"][:max(0, 65535 - len(output))] + "\n" + output)[:65536]
         conn.execute("UPDATE device_commands SET state=?, finished_at=?, output=?, exit_code=? WHERE id=?",
                      (state, _now(), output, code, cmd_id))
+        if cmd["action"] == "update" and dev["os_family"] == "windows":
+            # Échecs des logiciels hors catalogue : classés (réseau, droits, paquet) ; un téléchargement impossible
+            # espace les essais et fait récupérer l'installeur par loco (voir software_failures).
+            from . import software_failures
+            software_failures.record(conn, dev, output)
     if isinstance(data.get("inventory"), dict):
         _store_inventory(dev, data["inventory"])
     if state == "success" and (cmd["action"] in ("reboot", "os-upgrade") or cmd["action"] == "update" and json.loads(cmd["params"] or "{}").get("reboot")
@@ -2412,8 +2533,9 @@ def _rows(apps=None):
         color, reason = status(d, apps)
         cmds = waiting.get(d["id"], [])
         # Mise à jour ou redémarrage déjà lancés : montrés comme tels, et plus proposés tant qu'ils ne sont pas finis.
-        out.append(dict({"d": d, "color": color, "reason": reason, "apps": len(app_updates(d, apps)) + software_count(d),
-                         "pending": cmds, "needs_update": needs_update(d, apps)}, **in_progress(d, cmds)))
+        out.append(dict({"d": d, "color": color, "reason": reason, "apps": len(app_updates(d, apps)) + software_open(d),
+                         "apps_held": len(software_held(d)), "pending": cmds, "needs_update": needs_update(d, apps)},
+                        **in_progress(d, cmds)))
     return out
 
 
@@ -2467,17 +2589,43 @@ WINDOWS_RELEASES = {19041: "2004", 19042: "20H2", 19043: "21H1", 19044: "21H2", 
 
 
 def short_os(name):
-    """Système sans l'éditeur ni le numéro de build, pour la liste du parc : « Windows 11 Professionnel 25H2 »,
-    « Windows Server 2025 Standard », « Debian 13 (trixie) » (le nom complet reste en infobulle). La version de Windows
-    (25H2…) y reste : sans elle, « Mettre à jour vers 26H2 » ne disait pas d'où le poste partait."""
+    """Système sans l'éditeur, pour la liste du parc : « Windows 11 Professionnel 25H2 », « Windows Server 2025 Standard
+    · 26100.4349 », « Debian 13.2 (trixie) » (le nom complet reste en infobulle). La version de Windows (25H2…) y reste :
+    sans elle, « Mettre à jour vers 26H2 » ne disait pas d'où le poste partait ; Windows Server, nommé par son année,
+    garde son build et sa révision (le mois de ses correctifs)."""
     name = re.sub(r"^Microsoft\s+", "", name or "")
-    build = re.search(r"\(\d+\.\d+\.(\d+)(?:\.\d+)?\)$", name)
+    build = re.search(r"\(\d+\.\d+\.(\d+)(?:\.(\d+))?\)$", name)
     name = re.sub(r"\s*\(\d+(\.\d+){1,3}\)$", "", name)
-    if build and name.startswith("Windows") and "Server" not in name and not re.search(r"\b(\d{2}H\d|\d{4})$", name):
-        release = WINDOWS_RELEASES.get(int(build.group(1)))
-        if release:
-            name += " " + release
+    if build and name.startswith("Windows"):
+        if "Server" in name:
+            name += " · " + build.group(1) + ("." + build.group(2) if build.group(2) and build.group(2) != "0" else "")
+        elif not re.search(r"\b(\d{2}H\d|\d{4})$", name):
+            release = WINDOWS_RELEASES.get(int(build.group(1)))
+            if release:
+                name += " " + release
     return name.replace(" GNU/Linux", "").strip()
+
+
+def os_version(dev):
+    """Version du système pour le filtre « Système » : « 25H2 » (Windows 10 et 11), « 13 » (Debian), « 24.04 »
+    (Ubuntu), « 16 » (Android) ; "" quand il n'y en a pas (Windows Server, nommé par son année)."""
+    return _os_version(dev["os_family"], dev["os_name"])
+
+
+@functools.lru_cache(maxsize=512)
+def _os_version(family, name):
+    if family == "windows":
+        found = re.search(r"\b(\d{2}H\d)$", short_os(name))
+        return found.group(1) if found else ""
+    if family == "android":
+        found = re.match(r"Android (\d+)", name or "")
+        return found.group(1) if found else ""
+    found = re.search(r"(?:^|\s)(\d+(?:\.\d+)?)", (name or "").replace(" GNU/Linux", ""))
+    if not found:
+        return ""
+    version = found.group(1)
+    # Ubuntu se désigne par année et mois (24.04) ; les autres par leur version majeure (Debian 13, Rocky 9).
+    return version if re.match(r"(?i)ubuntu\b", name or "") else version.split(".")[0]
 
 
 # Filtre « Système » de la liste : la famille, puis la distribution — pas la version.
@@ -2515,19 +2663,31 @@ def _slug(label):
 
 
 def _systems(rows):
-    """Familles et distributions présentes dans ces lignes, avec le nombre de postes de chacune. Windows et Linux sont
-    toujours proposés ; Android seulement s'il y en a."""
+    """Familles et distributions présentes dans ces lignes, avec le nombre de postes de chacune, et pour chaque
+    distribution ses versions (« Windows 11 » : 25H2, 26H2). Windows et Linux sont toujours proposés ; Android seulement
+    s'il y en a."""
     found = {}
     for r in rows:
         label = distribution(r["d"])
-        item = found.setdefault(system_family(r["d"]), {}).setdefault(_slug(label), {"key": _slug(label), "label": label, "count": 0})
+        item = found.setdefault(system_family(r["d"]), {}).setdefault(_slug(label), {"key": _slug(label), "label": label, "count": 0, "versions": {}})
         item["count"] += 1
+        version = os_version(r["d"])
+        if version:
+            slot = item["versions"].setdefault(version, {"key": item["key"] + "--" + _slug(version), "label": version, "count": 0})
+            slot["count"] += 1
     out = []
     for key, label in SYSTEM_FAMILIES:
         dists = sorted(found.get(key, {}).values(), key=lambda d: d["label"].lower())
+        for d in dists:
+            d["versions"] = sorted(d["versions"].values(), key=lambda v: _version_order(v["label"]))
         if dists or key != "android":
             out.append({"key": key, "label": str(label), "count": sum(d["count"] for d in dists), "dists": dists})
     return out
+
+
+def _version_order(label):
+    """25H2 après 24H2, 13 après 12, 24.04 après 22.04."""
+    return [int(part) if part.isdigit() else part for part in re.split(r"(\d+)", label.lower())]
 
 
 def _group_names():
@@ -2544,6 +2704,7 @@ def _urgency(row):
 
 def _enrich(rows, names=None):
     """Colonnes de la liste : adresse du poste, compteurs, groupes, contact en clair ; postes à traiter d'abord."""
+    from . import remote
     names = _group_names() if names is None else names
     relays = ipam.routers() if rows else {}
     for r in rows:
@@ -2555,7 +2716,7 @@ def _enrich(rows, names=None):
                  via=f"Tailscale · {relays[via]}" if via in relays else via,
                  system=d["updates"], security=d["security_updates"],
                  linux=d["os_family"] != "windows", seen=ago_text(d["last_seen"]), groups=names.get(d["id"], []),
-                 release=release_offer(d))
+                 release=release_offer(d), channel=remote.channel(d) if d["os_family"] == "android" else None)
     rows.sort(key=_urgency)
     return rows
 
@@ -2564,7 +2725,10 @@ def _fleet_view(rows, view):
     """Filtre « Hors ligne », « Redémarrage nécessaire » ou « Mise à jour vers une nouvelle version » : (lignes gardées,
     filtre reconnu, nombre de postes de chacun)."""
     tests = {"hors-ligne": lambda r: not is_online(r["d"]), "redemarrage": lambda r: reboot_needed(r["d"]),
-             "nouvelle-version": lambda r: bool(release_offer(r["d"]))}
+             "nouvelle-version": lambda r: bool(release_offer(r["d"])),
+             # Système et logiciels, chacun de son côté (un serveur à jour de Windows Update dont un logiciel traîne).
+             "systeme": lambda r: r["d"]["state"] == "active" and r["d"]["updates"] > 0,
+             "logiciels": lambda r: r["d"]["state"] == "active" and (r["apps"] > 0 or r.get("apps_held", 0) > 0)}
     extras = {key: sum(1 for r in rows if test(r)) for key, test in tests.items()}
     if view not in tests:
         return rows, "", extras
@@ -2616,7 +2780,7 @@ def _extra_count(extras, test=lambda family, x: True):
 
 
 EXTRA_VIEWS = {"hors-ligne": lambda x: not x["online"], "redemarrage": lambda x: bool(x.get("reboot_required")) and x["online"],
-               "nouvelle-version": lambda x: False}
+               "nouvelle-version": lambda x: False, "systeme": lambda x: bool(x.get("updates")), "logiciels": lambda x: False}
 
 
 def _ha_fleet_rows():
@@ -2689,9 +2853,17 @@ def fleet():
     if state in counts:
         rows = [r for r in rows if r["color"] == state]
         others = _keep_extras(others, lambda family, x, text: x["color"] == state)
-    # Une distribution choisie l'emporte sur la famille (et dit laquelle c'est) ; une valeur inconnue ne filtre rien.
+    # Une distribution (ou une de ses versions) choisie l'emporte sur la famille (et dit laquelle c'est) ; une valeur
+    # inconnue ne filtre rien.
     families = {d["key"]: f["key"] for f in systems for d in f["dists"]}
-    if dist in families:
+    versions = {v["key"]: (f["key"], d, v) for f in systems for d in f["dists"] for v in d["versions"]}
+    dist_choice = None
+    if dist in versions:
+        system, chosen_dist, chosen = versions[dist]
+        dist_choice = {"label": f"{chosen_dist['label']} {chosen['label']}", "count": chosen["count"]}
+        rows = [r for r in rows if _slug(distribution(r["d"])) == chosen_dist["key"] and os_version(r["d"]) == chosen["label"]]
+        others = _keep_extras(others, lambda family, x, text: False)
+    elif dist in families:
         system = families[dist]
         rows = [r for r in rows if _slug(distribution(r["d"])) == dist]
         others = _keep_extras(others, lambda family, x, text: False)
@@ -2717,9 +2889,12 @@ def fleet():
     rows = rows[(page - 1) * PAGE_SIZE:page * PAGE_SIZE]
     # Sans l'heure du dernier contact : elle changeait à chaque minute et refaisait toute la liste pour rien (« vu il y a »
     # avance seul dans le navigateur) ; les jauges de ressources suivent au plus toutes les QUIET_EVERY secondes.
+    from . import remote
     signature = hashlib.sha256(json.dumps([int(time.time() // QUIET_EVERY), [[r["d"]["id"], r["color"], r["reason"],
-                                             is_online(r["d"]), [c["state"] for c in r["pending"]], r["rebooting"]] for r in rows],
-                                           counts, [[f["key"], f["count"], [[d["key"], d["count"]] for d in f["dists"]]] for f in systems],
+                                             is_online(r["d"]), [c["state"] for c in r["pending"]], r["rebooting"],
+                                             (remote.channel(r["d"]) or {}).get("state") if r["d"]["os_family"] == "android" else None]
+                                            for r in rows],
+                                           counts, [[f["key"], f["count"], [[d["key"], d["count"], [[v["key"], v["count"]] for v in d["versions"]]] for d in f["dists"]]] for f in systems],
                                            extras, shown, to_update, updating,
                                            [[k, x["id"], x["color"], x["label"], x["busy"], x["online"], x.get("updates"),
                                              x.get("reboot_required")] for k in ("ha", "px", "nd") for x in others[k]]]).encode()).hexdigest()[:16]
@@ -2739,7 +2914,7 @@ def fleet():
     return render_template("fleet.html", device_groups=groups.listing("device", include_hosts=True), selected_group=selected_group, rows=rows,
                            scan_hours=SCAN_HOURS,
                            fleet_limit=limit, query=query, page=page, pages=pages, shown=shown, view=view, extras=extras,
-                           counts=counts, systems=systems, total=total, state=state, system=system, dist_key=dist,
+                           counts=counts, systems=systems, total=total, state=state, system=system, dist_key=dist, dist_choice=dist_choice, fleet_scope=status_scope(),
                            signature=signature, families=FAMILIES, actions=ACTIONS, to_update=to_update, updating=updating,
                            to_update_devices=to_update_devices, devices_total=devices_total, managed=managed,
                            checkin=CHECKIN, online_minutes=ONLINE_SECONDS // 60, red_threshold=red_threshold(),
@@ -2812,6 +2987,59 @@ def fleet_threshold():
     flash(_('Pastille rouge à partir de %(value)s mises à jour du système.', value=value) if scope == "system"
           else _('Pastille rouge à partir de %(value)s mises à jour (système et logiciels).', value=value), "ok")
     return back("fleet_settings")
+
+
+def _failures_view(dev):
+    """Échecs des logiciels hors catalogue de ce poste, pour sa fiche : classe, serveur en cause, nouvel essai, installeur
+    servi par loco."""
+    if dev["os_family"] != "windows":
+        return {}
+    from . import software_failures
+    now, out = _now(), {}
+    for pid, row in software_failures.failures(db(), dev).items():
+        view = dict(row)
+        view["due"] = not row["retry_at"] or row["retry_at"] <= now
+        view["served"] = (row["kind"] == "network" and version_key(dev["agent_version"]) >= software_failures.CACHE_AGENT
+                          and software_failures.descriptor(pid, row["version"]) is not None)
+        out[pid] = view
+    return out
+
+
+SCOPE_WORDS = {"all": "système et logiciels", "system": "système seulement", "": "comme le parc"}
+
+
+@app.route("/fleet/<int:dev_id>/status-scope", methods=["POST"])
+@login_required
+def fleet_status_scope(dev_id):
+    """Ce que veut dire « à jour » pour ce poste : comme ses groupes ou le parc (vide), système et logiciels, ou le
+    système seul (serveur dont un logiciel bloqué ne doit pas faire croire que Windows Update est en retard)."""
+    dev = _get(dev_id)
+    scope = request.form.get("scope", "")
+    if scope not in STATUS_SCOPES:
+        scope = ""
+    db().execute("UPDATE devices SET status_scope=? WHERE id=?", (scope, dev_id))
+    audit("parc.pastille", f"{dev['hostname']} : {SCOPE_WORDS[scope]}", commit=False)
+    db().commit()
+    flash(_("Pastille de %(name)s : %(scope)s.", name=dev["label"] or dev["hostname"],
+            scope={"all": _("système et logiciels"), "system": _("système seulement"), "": _("comme ses groupes ou le parc")}[scope]), "ok")
+    return _back_to_origin(dev_id)
+
+
+@app.route("/fleet/groups/<int:group_id>/status-scope", methods=["POST"])
+@login_required
+def fleet_group_status_scope(group_id):
+    """Même réglage pour tous les postes d'un groupe (un poste réglé lui-même garde son réglage)."""
+    from . import groups
+    group = groups._group("device", group_id)
+    scope = request.form.get("scope", "")
+    if scope not in STATUS_SCOPES:
+        scope = ""
+    db().execute("UPDATE device_groups SET status_scope=? WHERE id=?", (scope, group_id))
+    audit("parc.pastille", f"groupe {group['name']} : {SCOPE_WORDS[scope]}", commit=False)
+    db().commit()
+    flash(_("Pastille des postes du groupe %(name)s : %(scope)s.", name=group["name"],
+            scope={"all": _("système et logiciels"), "system": _("système seulement"), "": _("comme le parc")}[scope]), "ok")
+    return back("fleet_groups")
 
 
 QUIET_EVERY = 300               # secondes : jauges et chiffres qui bougent sans cesse, relus au plus à ce rythme
@@ -2950,7 +3178,10 @@ def fleet_device(dev_id):
     seen_at = epoch(dev["last_seen"])
     if availability["online"] and not relayed and seen_at and seen_at + CHECKIN > time.time():
         next_contact = time.strftime("%H:%M", time.localtime(seen_at + CHECKIN))
+    from . import remote
     return render_template("fleet_device.html", software_aside=_aside_view(dev, inv), android_view=android_view, adb_view=adb_view, address=ipv["main"], ipv=ipv, mon=mon,
+                           remote_channel=remote.channel(dev), inherited_scope=device_scope(dict(dev, status_scope="")),
+                           soft_failures=_failures_view(dev), today=time.strftime("%Y-%m-%d"),
                            lazy_tabs=lazy_tabs, relayed=relayed, next_contact=next_contact,
                            reservation=reservations.view(dev), min_password=config.MIN_PASSWORD, device_groups=groups.listing("device"), memberships=groups.memberships("device", dev_id), dev=dev, inv=inv, color=color, reason=reason, history=history,
                            wake_offer=wake.offer(dev, wake.context()), net=wake.info(dev), wake_controls=wake.controls(dev),
@@ -3231,16 +3462,20 @@ def fleet_update_all():
     reboot = request.form.get("reboot") == "1"
     if reboot:
         require("fleet.reboot")
+    # « Système seulement » : Windows Update, APT, DNF et Flatpak, sans les logiciels (catalogue de loco, winget) ; les
+    # postes qui n'ont que des logiciels en retard ne sont pas concernés.
+    system_only = request.form.get("system_only") == "1"
+    wanted = (lambda r: r["d"]["updates"] > 0) if system_only else (lambda r: r["needs_update"])
     from . import reservations
     if request.form.get("mode") == "waves":
         from .deployments import start_update_rollout
-        devices = [r["d"] for r in _rows(apps) if r["needs_update"] and not r["updating"]
+        devices = [r["d"] for r in _rows(apps) if wanted(r) and r["d"]["state"] == "active" and not r["updating"]
                    and (member_ids is None or r["d"]["id"] in member_ids)]
         if not devices:
             flash(_("Aucun poste à mettre à jour."), "ok")
             return back("fleet", **({"group": group_id} if group_id else {}))
         try:
-            deployment_id = start_update_rollout(db(), devices, request.form, reboot, group["name"] if group_id else "")
+            deployment_id = start_update_rollout(db(), devices, request.form, reboot, group["name"] if group_id else "", system_only)
         except ValueError as e:
             db().rollback()
             flash(str(e), "error")
@@ -3256,14 +3491,15 @@ def fleet_update_all():
     for r in _rows(apps):
         if member_ids is not None and r["d"]["id"] not in member_ids:
             continue
-        if r["needs_update"] and not r["updating"] and queue(r["d"], "update", {"reboot": reboot}):
+        if wanted(r) and r["d"]["state"] == "active" and not r["updating"] and queue(r["d"], "update", update_params(reboot, system_only)):
             count += 1
             kept += r["d"]["id"] in blocked
     db().commit()
     _report_reserved(kept)
     if member_ids is None:
         count += _extras_to_update(reboot=reboot)
-    audit("parc.tout-mettre-a-jour", f"{counted(count, 'poste')}{', avec redémarrage' if reboot else ''}{_kept_text(kept)}")
+    audit("parc.tout-mettre-a-jour", f"{counted(count, 'poste')}{', système seulement' if system_only else ''}"
+                                     f"{', avec redémarrage' if reboot else ''}{_kept_text(kept)}")
     flash((n_('Mise à jour demandée sur %(num)s poste.', 'Mise à jour demandée sur %(num)s postes.', count) if count else _('Aucun poste à mettre à jour.')), "ok")
     # S'il y a quelque chose à suivre, aller au déroulé des mises à jour ; sinon rester sur la liste.
     return back("fleet_updates") if count else back("fleet", **({"group": group_id} if group_id else {}))
@@ -3376,19 +3612,22 @@ def fleet_update_selected():
     reboot = request.form.get("reboot") == "1"
     if reboot:
         require("fleet.reboot")
+    system_only = request.form.get("system_only") == "1"
     rows = {r["d"]["id"]: r for r in _rows() if r["d"]["id"] in ids}
     count, kept = 0, 0
     from . import reservations
     blocked = reservations.blocked_ids() if reboot else set()
     for dev_id in ids:
         r = rows.get(dev_id)
-        if r and r["d"]["state"] == "active" and not r["updating"] and queue(r["d"], "update", {"reboot": reboot}):
+        if (r and r["d"]["state"] == "active" and not r["updating"] and (not system_only or r["d"]["updates"])
+                and queue(r["d"], "update", update_params(reboot, system_only))):
             count += 1
             kept += dev_id in blocked
     _report_reserved(kept)
     ha_count = _ha_bulk(ha_ids, "update") + _px_bulk(px_ids, "update", reboot)
     db().commit()
-    audit("parc.mise-a-jour-selection", f"{counted(count + ha_count, 'poste')}{', avec redémarrage' if reboot else ''}{_kept_text(kept)}")
+    audit("parc.mise-a-jour-selection", f"{counted(count + ha_count, 'poste')}{', système seulement' if system_only else ''}"
+                                        f"{', avec redémarrage' if reboot else ''}{_kept_text(kept)}")
     return {"ok": True, "count": count + ha_count}
 
 

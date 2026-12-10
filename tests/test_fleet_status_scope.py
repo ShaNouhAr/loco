@@ -109,7 +109,8 @@ class TestSlowSessionHint(RowTest):
         self.assertIn("data-slow-hint=", page)
         self.assertIn("il est peut-être éteint, en veille ou hors réseau", page)
         script = (ROOT / "portal/static/remote.js").read_text(encoding="utf-8")
-        self.assertRegex(script, r"root\.dataset\.slowHint\) setTimeout\(")
+        self.assertIn("const hint = root.dataset.hintNow || root.dataset.slowHint;", script)
+        self.assertRegex(script, r"if \(hint\) setTimeout\(")
 
 
 class TestVendorLaunchGuidance(unittest.TestCase):

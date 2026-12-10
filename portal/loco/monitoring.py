@@ -141,9 +141,21 @@ def latest(dev):
     s["uptime_text"] = duration(m["uptime"]) if m.get("uptime") else ""
     s["age_text"] = duration(s["age"]) if s["age"] >= 60 else _("à l'instant")
     s["stale"] = s["age"] > STALE
-    # Android ne laisse plus lire l'occupation du processeur à une application (depuis Android 8) : mémoire et stockage.
+    if s["stale"]:
+        # Poste hors contact : la liste dit de quand datent les valeurs, au lieu de les montrer comme actuelles.
+        from .fleet import ago_text
+        s["when"] = ago_text(time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(m["at"])))
+    # Android ne laisse plus lire l'occupation du processeur à une application (depuis Android 8) : lue par adb quand
+    # l'appareil est appairé, sinon « n/d » avec la raison.
     if "os_family" in dev.keys() and dev["os_family"] == "android":
-        s["only"] = ("mem", "disk")
+        from . import adb
+        cpu = adb.cpu_reading(dev["id"]) if s["cpu"] is None else s["cpu"]
+        if cpu is not None:
+            s["cpu"], s["cpu_via"] = cpu, "adb"
+            s["levels"]["cpu"] = level("cpu", cpu)
+        else:
+            s["na"] = {"cpu": _("Android ne laisse plus une application lire l'occupation du processeur (depuis Android 8). "
+                                "Appairé en débogage sans fil (Plus › Débogage adb), l'appareil la donne à loco par adb.")}
     return s
 
 

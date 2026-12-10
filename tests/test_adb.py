@@ -300,8 +300,9 @@ class TestUpdateThroughAdb(AdbTest):
 
 
 class TestPermanentScreen(AdbTest):
-    """Appairage adb = autorisation donnée une fois : loco pose sur l'application loco de quoi montrer et piloter
-    l'écran sans geste, et lui demande de garder le débogage sans fil joignable."""
+    """Appairage adb, puis « Configurer les autorisations » (2.225.0 : à la demande d'un administrateur, jamais en
+    silence) : loco pose sur l'application loco de quoi montrer et piloter l'écran sans geste, et lui demande de garder
+    le débogage sans fil joignable. Le résultat de chaque autorisation est noté au journal et montré sur la fiche."""
 
     def ensure(self, dev):
         with fixture.loco.app.test_request_context():
@@ -310,16 +311,26 @@ class TestPermanentScreen(AdbTest):
     def prepared(self, dev):
         return json.loads(self.link(dev)["prepared"] or "{}")
 
-    def test_pairing_then_connecting_grants_everything_once(self):
+    def configure(self, dev):
+        return self.admin.post(f"/fleet/{dev['id']}/adb/permissions", {}, page=f"/fleet/{dev['id']}")
+
+    def test_nothing_is_granted_until_an_administrator_asks(self):
         with open(self.state + ".a11y", "w") as f:
             f.write("com.exemple/.Lecteur\n")                             # un service déjà activé par la personne
-        _a, dev = self.phone(version="2.223.0")
+        a, dev = self.phone(version="2.223.0")
         self.pair(dev)
-        self.assertEqual(self.prepared(dev), {})                           # rien tant que loco n'a pas joint l'appareil
-        self.assertEqual(self.ensure(dev), "192.168.43.71:41235")
+        self.assertEqual(self.ensure(dev), "192.168.43.71:41235")          # joint par adb…
+        a.post("/agent/api/checkin", dict(a.ident, adb={"developer": True, "wireless": True, "port": 41235, "ip": "192.168.43.71"}), a.token)
+        time.sleep(0.3)
+        self.assertEqual(self.prepared(dev), {})                           # … mais rien de posé sans qu'on le demande
+        self.assertNotIn("PROJECT_MEDIA", self.args())
+        page = self.admin.c.get(f"/fleet/{dev['id']}").get_data(as_text=True)
+        self.assertIn("Configurer les autorisations", page)
+        self.assertEqual(self.configure(dev).status_code, 302)
         done = self.prepared(dev)
         self.assertEqual(done["done"], ["screen", "launch", "adb", "restricted", "files", "battery", "control"])
-        self.assertEqual(done["agent"], "2.223.0")
+        self.assertEqual((done["agent"], done["by"]), ("2.223.0", "admin"))
+        self.assertTrue(all(r["ok"] for r in done["results"]))
         log = self.args()
         for command in ("appops set org.loco.agent PROJECT_MEDIA allow", "appops set org.loco.agent SYSTEM_ALERT_WINDOW allow",
                         "pm grant org.loco.agent android.permission.WRITE_SECURE_SETTINGS",
@@ -329,47 +340,43 @@ class TestPermanentScreen(AdbTest):
                         "settings put secure accessibility_enabled 1"):
             self.assertIn("-s 192.168.43.71:41235 shell " + command, log)
         with transaction() as conn:
-            detail = conn.execute("SELECT detail FROM audit WHERE action='parc.adb.autorisations'").fetchone()[0]
-        self.assertIn("screen, launch, adb, restricted, files, battery, control", detail)
-        self.assertIn("Écran distant autorisé une fois pour toutes", self.admin.c.get(f"/fleet/{dev['id']}").get_data(as_text=True))
-        self.ensure(dev)                                                   # déjà fait : rien n'est reposé
-        self.assertEqual(self.args().count("PROJECT_MEDIA"), 1)
+            detail = conn.execute("SELECT detail, username FROM audit WHERE action='parc.adb.autorisations' ORDER BY id DESC").fetchone()
+        self.assertIn("posées screen, launch, adb, restricted, files, battery, control", detail[0])
+        self.assertEqual(detail[1], "admin")
+        page = self.admin.c.get(f"/fleet/{dev['id']}").get_data(as_text=True)
+        self.assertIn("Accès à tous les fichiers (MANAGE_EXTERNAL_STORAGE)", page)
 
-    def test_what_android_or_the_app_refuses_is_not_claimed(self):
+    def test_what_android_or_the_app_refuses_is_shown_with_its_reason(self):
         open(self.state + ".android12", "w").close()                       # pas de réglages restreints avant Android 13
         open(self.state + ".oldapp", "w").close()
         _a, dev = self.phone(version="2.223.0")
         self.pair(dev)
-        self.ensure(dev)
-        self.assertEqual(self.prepared(dev)["done"], ["screen", "launch", "files", "battery", "control"])
+        self.configure(dev)
+        done = self.prepared(dev)
+        self.assertEqual(done["done"], ["screen", "launch", "files", "battery", "control"])
+        refused = {r["key"]: r["detail"] for r in done["results"] if not r["ok"]}
+        self.assertEqual(set(refused), {"adb", "restricted"})
+        self.assertTrue(all(refused.values()))                            # chaque refus a son motif
+        with transaction() as conn:
+            detail = conn.execute("SELECT detail FROM audit WHERE action='parc.adb.autorisations' ORDER BY id DESC").fetchone()[0]
+        self.assertIn("refusées adb", detail)
 
-    def test_an_older_app_is_prepared_once_it_is_updated(self):
-        a, dev = self.phone()                                              # 2.139.0 : ne saurait rien en faire
-        self.pair(dev)
-        self.ensure(dev)
+    def test_an_unreachable_device_says_why(self):
+        _a, dev = self.phone(version="2.223.0")
+        r = self.configure(dev)                                            # jamais appairé
+        self.assertEqual(r.status_code, 302)
         self.assertEqual(self.prepared(dev), {})
-        self.assertNotIn("PROJECT_MEDIA", self.args())
-        a.ident["agent_version"] = "2.223.0"                               # l'application s'est mise à jour
-        a.post("/agent/api/checkin", dict(a.ident, adb={"developer": True, "wireless": True, "port": 41235, "ip": "192.168.43.71"}), a.token)
-        self.ensure(dev)
-        self.assertIn("screen", self.prepared(dev)["done"])
+        self.assertIn("le débogage adb de cet appareil", self.admin.c.get(f"/fleet/{dev['id']}").get_data(as_text=True))
 
-    def test_a_contact_of_a_paired_device_prepares_it_in_the_background(self):
-        a, dev = self.phone(version="2.223.0")
+    def test_a_device_configured_for_an_older_app_is_offered_the_new_grants(self):
+        _a, dev = self.phone(version="2.223.0")
         self.pair(dev)
-        adb._PREPARING.clear()
-        answer = a.post("/agent/api/checkin", dict(a.ident, adb={"developer": True, "wireless": True, "port": 41235, "ip": "192.168.43.71"}),
-                        a.token).get_json()
-        self.assertEqual(answer["adb"], {"keep": True, "managed": True})   # débogage sans fil gardé, contrôle rallumé par l'appli
-        for _ in range(100):
-            if self.prepared(dev):
-                break
-            time.sleep(0.05)
-        self.assertIn("screen", self.prepared(dev).get("done", []))
-        count = self.args().count("PROJECT_MEDIA")
-        a.post("/agent/api/checkin", dict(a.ident, adb={"developer": True, "wireless": True, "port": 41235, "ip": "192.168.43.71"}), a.token)
-        time.sleep(0.2)
-        self.assertEqual(self.args().count("PROJECT_MEDIA"), count)        # une fois suffit
+        with transaction() as conn:                                        # configuré pour l'application 2.145 : sans les fichiers
+            conn.execute("UPDATE android_adb SET prepared=? WHERE device_id=?",
+                         ('{"at": "2026-11-10 10:00", "agent": "2.145.0", "done": ["screen", "control"]}', dev["id"]))
+        self.ensure(dev)
+        self.assertNotIn("MANAGE_EXTERNAL_STORAGE", self.args())          # rien en silence
+        self.assertIn("De nouvelles autorisations", self.admin.c.get(f"/fleet/{dev['id']}").get_data(as_text=True))
 
     def test_keeping_adb_reachable_is_only_asked_while_paired(self):
         a, dev = self.phone(version="2.223.0")
@@ -381,16 +388,6 @@ class TestPermanentScreen(AdbTest):
         self.ensure_prepared_then_forget(dev)                              # oublié : l'application ne rallume plus rien
         self.assertEqual(contact(), {"keep": False, "managed": False})
         self.assertEqual(self.prepared(dev), {})
-
-    def test_a_device_prepared_by_an_older_loco_gets_the_new_grants(self):
-        a, dev = self.phone(version="2.223.0")
-        self.pair(dev)
-        with transaction() as conn:                                        # préparé par loco 2.145 : sans l'accès aux fichiers
-            conn.execute("UPDATE android_adb SET prepared=? WHERE device_id=?",
-                         ('{"at": "2026-11-10 10:00", "agent": "2.145.0", "done": ["screen", "control"]}', dev["id"]))
-        self.ensure(dev)
-        self.assertIn("files", self.prepared(dev)["done"])
-        self.assertIn("appops set --uid org.loco.agent MANAGE_EXTERNAL_STORAGE allow", self.args())
 
     def ensure_prepared_then_forget(self, dev):
         with transaction() as conn:
@@ -406,6 +403,13 @@ class TestSleep(AdbTest):
         self.pair(dev)
         report = {"developer": True, "wireless": True, "port": 41235, "ip": "192.168.43.71"}
         restricted = {"updates": [], "apps": [], "system": {"sdk": 34, "power": {"unrestricted": False, "awake": "charging"}}}
+        with mock.patch.dict(adb._BATTERY, clear=True):          # autorisations jamais configurées : rien n'est maintenu
+            agent.post("/agent/api/checkin", dict(agent.ident, adb=report, inventory=restricted), agent.token)
+            time.sleep(0.3)
+            self.assertNotIn("deviceidle", self.args() if os.path.exists(self.log) else "")
+        with transaction() as conn:                               # configurées par un administrateur (dont la veille)
+            conn.execute("UPDATE android_adb SET prepared=? WHERE device_id=?",
+                         ('{"at": "2026-12-10 10:00", "agent": "2.223.0", "done": ["screen", "battery"]}', dev["id"]))
         with mock.patch.dict(adb._BATTERY, clear=True):
             for _ in range(2):
                 agent.post("/agent/api/checkin", dict(agent.ident, adb=report, inventory=restricted), agent.token)

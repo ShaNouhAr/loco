@@ -1,8 +1,8 @@
 """Mises à jour bloquées : loco ne les installe plus, quel que soit le chemin (fiche du poste, tout le parc, vagues,
 planifications, assistants IA).
 
-Un blocage désigne un paquet (Linux) ou un KB ou un titre (Windows), avec « * » comme joker, sur tout le parc ou un
-groupe de machines. Le serveur retire ces mises à jour de ses comptes et de ce qu'il demande ; l'agent les écarte aussi
+Un blocage désigne un paquet (Linux) ou un KB ou un titre (Windows), avec « * » comme joker, sur tout le parc, un
+groupe de machines ou un seul poste (2.225.0 : « Ignorer ici » d'un logiciel bloqué, comme un « winget pin »). Le serveur retire ces mises à jour de ses comptes et de ce qu'il demande ; l'agent les écarte aussi
 de son côté, car son inventaire a pu changer : Debian et Ubuntu les retiennent (apt-mark hold), Windows les masque, DNF
 les exclut à chaque mise à jour. Flatpak et logiciels du catalogue de loco ne sont pas concernés ; sous Windows, les
 logiciels mis à jour par winget le sont, par leur nom ou leur identifiant winget."""
@@ -64,17 +64,18 @@ def rules(conn):
     return conn.execute("SELECT * FROM update_blocks ORDER BY id").fetchall()
 
 
-def _applicable(all_rules, family, groups):
-    return [r for r in all_rules if r["family"] == family and (r["group_id"] is None or r["group_id"] in groups)]
+def _applicable(all_rules, family, groups, device_id=None):
+    return [r for r in all_rules if r["family"] == family and (r["group_id"] is None or r["group_id"] in groups)
+            and (r["device_id"] is None or r["device_id"] == device_id)]
 
 
 def for_device(conn, dev):
-    """Blocages qui concernent ce poste."""
+    """Blocages qui concernent ce poste : ceux du parc, de ses groupes et les siens."""
     all_rules = rules(conn)
     groups = set()
     if any(r["group_id"] for r in all_rules):
         groups = {r[0] for r in conn.execute("SELECT group_id FROM device_group_members WHERE device_id=?", (dev["id"],))}
-    return _applicable(all_rules, family_of(dev), groups)
+    return _applicable(all_rules, family_of(dev), groups, dev["id"])
 
 
 def _counts(found, family, inv):
@@ -131,7 +132,7 @@ def recount(conn):
         members.setdefault(device_id, set()).add(group_id)
     for dev in conn.execute("SELECT id, os_family, inventory FROM devices WHERE state != 'removed'").fetchall():
         family = family_of(dev)
-        found, inv = _applicable(all_rules, family, members.get(dev["id"], set())), fleet.inventory(dev)
+        found, inv = _applicable(all_rules, family, members.get(dev["id"], set()), dev["id"]), fleet.inventory(dev)
         total, security, blocked = _counts(found, family, inv)
         soft, soft_blocked = _software_counts(found, family, inv)
         conn.execute("UPDATE devices SET updates=?, security_updates=?, blocked_updates=?, software_updates=? WHERE id=?",
@@ -175,19 +176,32 @@ def update_blocks():
         members.setdefault(group_id, set()).add(device_id)
     devices = [(d, fleet.inventory(d)) for d in conn.execute("SELECT id, hostname, os_family, inventory FROM devices "
                                                              "WHERE state != 'removed'" + scope.sql()).fetchall()]
+    host_names = {d["id"]: d["hostname"] for d, _inv in devices}
     rows = []
     for rule in all_rules:
+        if rule["device_id"] is not None and rule["device_id"] not in host_names:
+            continue                            # poste hors du parc de ce profil : son blocage ne le regarde pas
         hit, security = [], False
         for dev, inv in devices:
-            if family_of(dev) != rule["family"] or (rule["group_id"] is not None and dev["id"] not in members.get(rule["group_id"], ())):
+            if (family_of(dev) != rule["family"] or (rule["group_id"] is not None and dev["id"] not in members.get(rule["group_id"], ()))
+                    or (rule["device_id"] is not None and dev["id"] != rule["device_id"])):
                 continue
             matched = [u for u in inv.get("updates") or [] if isinstance(u, dict) and _hit(rule["family"], rule["pattern"], u)]
+            matched += [s for s in inv.get("software") or [] if isinstance(s, dict) and software_rule([rule], rule["family"], s)]
             if matched:
                 hit.append(dev["hostname"])
                 security = security or any(u.get("security") for u in matched)
-        rows.append({"rule": rule, "where": group_names.get(rule["group_id"], ""), "hosts": sorted(hit), "security": security})
+        where = (_("Poste %(name)s", name=host_names[rule["device_id"]]) if rule["device_id"] is not None
+                 else group_names.get(rule["group_id"], ""))
+        rows.append({"rule": rule, "where": where, "hosts": sorted(hit), "security": security})
     family = request.args.get("family") if request.args.get("family") in FAMILIES else "linux"
-    return render_template("update_blocks.html", rows=rows, groups=group_names, family=family, pattern=request.args.get("pattern", "")[:200])
+    device = None
+    if request.args.get("device", "").isdigit():
+        found = conn.execute("SELECT id, hostname, label FROM devices WHERE id=? AND state != 'removed'" + scope.sql(),
+                             (int(request.args["device"]),)).fetchone()
+        device = found
+    return render_template("update_blocks.html", rows=rows, groups=group_names, family=family, pattern=request.args.get("pattern", "")[:200],
+                           device=device)
 
 
 @app.route("/fleet/blocks", methods=["POST"])
@@ -195,33 +209,51 @@ def update_blocks():
 def update_block_add():
     conn, form = db(), request.form
     family = form.get("family")
-    group_id = None
+    group_id = device = None
     try:
         if family not in FAMILIES:
             raise ValueError(_("Choisissez le système concerné."))
         pattern = clean_pattern(family, form.get("pattern"))
-        if form.get("group"):
-            group_id = form["group"]
-            row = conn.execute("SELECT id FROM device_groups WHERE id=?", (group_id,)).fetchone()
+        where = form.get("device") or form.get("group") or ""
+        if where.startswith("device:") or form.get("device"):
+            # Un seul poste (« Ignorer ici » depuis sa fiche, ou « Ce poste » dans la liste) : du parc de ce profil.
+            ident = where.split(":", 1)[-1]
+            device = conn.execute("SELECT id, hostname, os_family FROM devices WHERE id=? AND state != 'removed'" + scope.sql(),
+                                  (int(ident) if ident.isdigit() else -1,)).fetchone()
+            if device is None:
+                raise ValueError(_("Ce poste n'existe plus."))
+            if family_of(device) != family:
+                raise ValueError(_("Ce poste n'est pas sous ce système."))
+        elif where:
+            row = conn.execute("SELECT id FROM device_groups WHERE id=?", (where,)).fetchone()
             if row is None:
                 raise ValueError(_("Ce groupe n'existe plus."))
             group_id = row["id"]
         if conn.execute("SELECT COUNT(*) FROM update_blocks").fetchone()[0] >= MAX_RULES:
             raise ValueError(_("Trop de blocages : levez-en d'abord."))
-        if conn.execute("SELECT 1 FROM update_blocks WHERE family=? AND pattern=? AND COALESCE(group_id, 0)=?",
-                        (family, pattern, group_id or 0)).fetchone():
+        if conn.execute("SELECT 1 FROM update_blocks WHERE family=? AND pattern=? AND COALESCE(group_id, 0)=? AND COALESCE(device_id, 0)=?",
+                        (family, pattern, group_id or 0, device["id"] if device else 0)).fetchone():
             raise ValueError(_("Cette mise à jour est déjà bloquée ici."))
     except ValueError as e:
         flash(str(e), "error")
+        if form.get("return_device", "").isdigit():
+            return redirect(url_for("fleet_device", dev_id=int(form["return_device"]), _anchor="maj"))
         return redirect(url_for("update_blocks", family=family if family in FAMILIES else "linux", pattern=form.get("pattern", "")[:200]))
     reason = " ".join(form.get("reason", "").split())[:300]
-    conn.execute("INSERT INTO update_blocks (family, pattern, reason, group_id, created_at, created_by) VALUES (?,?,?,?,?,?)",
-                 (family, pattern, reason, group_id, fleet._now(), g.user["username"]))
+    conn.execute("INSERT INTO update_blocks (family, pattern, reason, group_id, device_id, created_at, created_by) VALUES (?,?,?,?,?,?,?)",
+                 (family, pattern, reason, group_id, device["id"] if device else None, fleet._now(), g.user["username"]))
     recount(conn)
-    audit("parc.blocage", f"{family} : {pattern}{f', groupe {group_id}' if group_id else ''}{f' ({reason})' if reason else ''}", commit=False)
+    place = f", poste {device['hostname']}" if device else (f", groupe {group_id}" if group_id else "")
+    audit("parc.blocage", f"{family} : {pattern}{place}{f' ({reason})' if reason else ''}", commit=False)
     conn.commit()
-    flash(_("« %(pattern)s » est bloquée : loco ne l'installe plus. Les agents appliquent le blocage à leur prochain contact (moins de %(v)s min).",
-            pattern=pattern, v=fleet.CHECKIN // 60), "ok")
+    if device:
+        flash(_("« %(pattern)s » est ignorée sur %(name)s : loco ne l'y installe plus et elle ne compte plus dans sa pastille. "
+                "Levez le blocage dans Mon parc › Blocages pour la reprendre.", pattern=pattern, name=device["hostname"]), "ok")
+    else:
+        flash(_("« %(pattern)s » est bloquée : loco ne l'installe plus. Les agents appliquent le blocage à leur prochain contact (moins de %(v)s min).",
+                pattern=pattern, v=fleet.CHECKIN // 60), "ok")
+    if form.get("return_device", "").isdigit():
+        return redirect(url_for("fleet_device", dev_id=int(form["return_device"]), _anchor="maj"))
     return redirect(url_for("update_blocks"))
 
 

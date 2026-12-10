@@ -730,6 +730,7 @@
         data.set("csrf", selSubmit.dataset.csrf);
         ids.forEach(function (id) { data.append("ids", id); });
         if (selSubmit.hasAttribute("data-reboot")) data.set("reboot", "1");      // « Mettre à jour puis redémarrer si nécessaire »
+        if (selSubmit.hasAttribute("data-system-only")) data.set("system_only", "1");   // « Mettre à jour le système seulement »
         selSubmit.disabled = true; selSubmit.classList.add("loading");
         // En arrière-plan : la liste se met à jour en place (défilement gardé), les messages s'affichent en notifications.
         fetch(selSubmit.dataset.action, { method: "POST", body: data, credentials: "same-origin", headers: { "X-Loco-Toasts": "1" } })

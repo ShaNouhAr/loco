@@ -436,7 +436,9 @@ class TestServiceLoop(unittest.TestCase):
             calls.append(data)
             return next(seq)
         loads = iter([{"token": "t"}, dict(state)])
-        with mock.patch.object(agent, "load", lambda path: next(loads)), \
+        # Action en cours et comptes rendus gardés (2.225.0) : aucun sur ce poste.
+        fake_load = lambda path, default=None: (default if default is not None else {}) if path in (agent.CURRENT, agent.RESULTS) else next(loads)  # noqa: E731
+        with mock.patch.object(agent, "load", fake_load), \
              mock.patch.object(agent, "save", lambda *a: None), \
              mock.patch.object(agent, "ensure_remote_service", lambda: None), \
              mock.patch.object(agent, "reapply_wake", lambda s: None), \

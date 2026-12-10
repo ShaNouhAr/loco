@@ -34,7 +34,7 @@ def add_devices(count, start=0, prefix="pc", updates=0, family="windows", **extr
 
 
 def hosts(page):
-    return re.findall(r'class="host nowrap">([^<]+)<', page)
+    return re.findall(r'class="host">([^<]+)<', page)
 
 
 class FleetPagesTest(FleetTest):

@@ -326,6 +326,9 @@ dialog.cmdk { width: min(600px, calc(100vw - 32px)); margin-top: 12vh; overflow:
 .theme-toggle .nav-icon { width: 16px; height: 16px; }
 
 .linkbtn { border: 0; background: none; padding: 0; color: var(--text-2); font: inherit; cursor: pointer; }
+form.inline { display: inline; }
+.perm-list { display: grid; gap: 6px; margin: 8px 0 12px; padding: 0; list-style: none; font-size: 13px; }
+.perm-list .sub { display: block; margin: 2px 0 0 14px; font-size: 12px; color: var(--text-3); }
 .linkbtn:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
 
 .userbox { display: flex; align-items: center; gap: 2px; white-space: nowrap; font-size: 13.5px; }
@@ -685,6 +688,8 @@ pre.log { margin: 0; padding: 12px 16px; max-height: 440px; overflow: auto; bord
 .upd-pill svg { width: 13px; height: 13px; flex: none; stroke-linecap: round; stroke-linejoin: round; }
 .upd-pill.sys { color: var(--accent); background: color-mix(in srgb, var(--accent) 13%, transparent); }
 .upd-pill.sec { color: var(--err); background: color-mix(in srgb, var(--err) 13%, transparent); }
+.upd-pill.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
+.upd-pill.net { color: var(--text-3); }
 .reboot-note { flex-basis: 100%; display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 500; color: var(--warn); white-space: nowrap; }
 .reboot-note svg { width: 13px; height: 13px; flex: none; }
 /* Nouvelle version majeure du système : pastille de la liste, étiquette et bandeau de la fiche. */
@@ -715,7 +720,7 @@ a.release-note:hover { text-decoration: underline; }
 .row-acts.row-links { gap: 14px; }
 /* Mon parc : l'action déjà lancée se lit sur sa propre ligne, au-dessus des boutons qui restent (pas de colonne plus large). */
 .fleet-table .row-acts { flex-wrap: wrap; }
-.fleet-table .row-acts > .busy-note, .fleet-table .row-acts > .st { flex-basis: 100%; justify-content: flex-end; }
+.fleet-table .row-acts > .busy-note, .fleet-table .row-acts > .st { flex-basis: 100%; justify-content: flex-end; white-space: normal; text-align: right; }
 .os-tag { display: inline-block; padding: 0 7px; border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 1.6; color: var(--text-2); background: var(--bg-2); border: 1px solid var(--line); vertical-align: middle; white-space: nowrap; }
 .port-badge { display: inline-block; padding: 2px 9px; border-radius: var(--r-sm); font-size: 14px; font-weight: 600; color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .repo-form { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -1138,7 +1143,13 @@ details.hint[open] > summary { margin-bottom: 6px; }
 .live-state.off { color: var(--text-3); }
 @keyframes live-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .live-state.on::before { animation: none; } }
-.mon-tiles.stale, .res.stale { opacity: .55; }
+.mon-tiles.stale { opacity: .55; }
+/* Relevé ancien (poste hors contact) : barres et valeurs en gris, et la date du relevé en dessous. */
+.res.stale .res-row { opacity: .6; }
+.res.stale .res-bar .fill { fill: var(--text-3); }
+.res.stale .res-v { color: var(--text-3); font-weight: 400; }
+.res-when { font-size: 11.5px; color: var(--text-3); white-space: nowrap; }
+.res-v.na { color: var(--text-3); }
 .mon-tiles .v small { font-size: .55em; font-weight: 500; color: var(--text-2); }
 .mon-disks { border-top: 1px solid var(--line); }
 .seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: var(--r-sm); background: var(--bg-3); }
@@ -1321,6 +1332,7 @@ html.no-enter .usage-list .bar .fill { animation: none; }
 .filter .menu-item .st::before { width: 7px; height: 7px; }
 .menu-item.on { background: var(--bg-2); font-weight: 500; }
 .menu-item.sub { padding-left: 30px; color: var(--text-2); }
+.menu-item.sub.version { padding-left: 46px; font-size: 13px; }
 .menu-count { margin-left: auto; padding-left: 16px; color: var(--text-3); font-size: 12.5px; font-weight: 400; font-variant-numeric: tabular-nums; }
 .filter-clear { margin-left: 4px; font-size: 13px; color: var(--text-2); white-space: nowrap; }
 /* Écran étroit : la liste s'ouvre sur toute la largeur de la barre de filtres, sous elle — jamais hors de l'écran. */
@@ -1334,7 +1346,33 @@ html.no-enter .usage-list .bar .fill { animation: none; }
 .fleet-filters .search-sm { width: 240px; }
 .fleet-table td { vertical-align: top; }
 .fleet-table td:first-child .st { margin-right: 4px; }
-.fleet-table .host { font-weight: 500; color: var(--text); }
+.fleet-table .host { font-weight: 500; color: var(--text); overflow-wrap: anywhere; }
+/* Mon parc : aucun contenu ne doit élargir le tableau au-delà de son cadre (la colonne d'actions finissait coupée,
+   « Me… », sous un long nom d'appareil ou « Mettre à jour vers Windows 11, version 26H2 ») : les longs textes passent
+   à la ligne, les marges des cellules sont resserrées. */
+.fleet-table .release-note { white-space: normal; align-items: flex-start; }
+.fleet-table .release-note .ui-icon { margin-top: 3px; }
+@media (min-width: 901px) {
+  .fleet-table th, .fleet-table td { padding-left: 12px; padding-right: 12px; }
+  .fleet-table th:first-child, .fleet-table td:first-child { padding-left: 20px; }
+  .fleet-table th:last-child, .fleet-table td:last-child { padding-right: 20px; }
+}
+/* Tablette (721 à 900 px) : le tableau n'y tient plus sans serrer la colonne d'actions jusqu'à la couper ; Mon parc y
+   passe en cartes, comme sur un téléphone (ressources gardées). */
+@media (min-width: 721px) and (max-width: 900px) {
+  .fleet-table.table-cards thead { display: none; }
+  .fleet-table.table-cards, .fleet-table.table-cards tbody, .fleet-table.table-cards tr, .fleet-table.table-cards td { display: block; width: 100%; }
+  .fleet-table.table-cards tr { padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  .fleet-table.table-cards tbody tr:last-child { border-bottom: 0; }
+  .fleet-table.table-cards td { padding: 2px 0; border: 0; }
+  .fleet-table.table-cards td[data-label]::before { content: attr(data-label); display: inline-block; min-width: 92px; margin-right: 8px; color: var(--text-3); font-size: 13px; }
+  .fleet-table.table-cards td.right { text-align: left; }
+  .fleet-table.table-cards td.card-action { padding-top: 8px; }
+  .fleet-table.table-cards td:empty { display: none; }
+  .fleet-table.table-cards .row-acts { align-items: flex-start; justify-content: flex-start; }
+  .fleet-table.table-cards .row-acts > .busy-note, .fleet-table.table-cards .row-acts > .st { justify-content: flex-start; text-align: left; }
+  .fleet-table.table-cards .res { max-width: 360px; }
+}
 /* Type du poste devant son nom : ordinateur, téléphone, tablette, téléviseur. */
 .device-icon { flex: none; width: 16px; height: 16px; margin-right: 5px; color: var(--text-3); vertical-align: -3px; }
 .device-head h1 .device-icon { width: 21px; height: 21px; margin-right: 9px; vertical-align: -3px; color: var(--text-2); }
