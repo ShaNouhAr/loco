@@ -90,6 +90,14 @@
     <string name="apps_play_text">Requested from loco: tap “Install” in the Play Store.</string>
     <string name="apps_installed">%1$s %2$s: installed.</string>
     <string name="apps_failed">%1$s: failed, %2$s.</string>
+    <string name="apps_remove_confirm_title">Uninstall %1$s?</string>
+    <string name="apps_remove_confirm_text">Requested from loco: tap to confirm the uninstall.</string>
+    <string name="apps_removed">%1$s: uninstalled.</string>
+    <string name="apps_remove_absent">%1$s: already uninstalled.</string>
+    <string name="apps_remove_self">the loco agent is not uninstalled this way: use “Remove the agent”</string>
+    <string name="apps_remove_not_confirmed">nobody confirmed the uninstall on the device</string>
+    <string name="apps_remove_refused">uninstall refused on the device</string>
+    <string name="apps_remove_error">Android refused the uninstall (%1$s)</string>
     <string name="apps_play_opened">%1$s: Google Play page opened on the device, install it from the Play Store.</string>
     <string name="apps_store_opened">%1$s: page opened in the device\'s store (no Google Play).</string>
     <string name="apps_play_web">%1$s: no store on the device, Google Play page opened in the browser.</string>

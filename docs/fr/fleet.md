@@ -319,6 +319,24 @@ repartent seuls, une fois. Avec un agent plus ancien, une action arrivée à sa 
 poste l'a terminée, son compte rendu n'est jamais arrivé ; l'inventaire qui suit dit ce qui reste). Une installation
 longue dit depuis quand elle tourne ; l'agent arrête un installeur au bout de 30 minutes.
 
+**Désinstaller n'importe quel logiciel** : une corbeille sur chaque ligne des logiciels d'un poste, confirmée avant
+que rien ne parte :
+- **Linux** : tous les paquets (dépendances comprises), Flatpak et Snap. loco simule d'abord le retrait : si d'autres
+  paquets partiraient avec (ceux qui en dépendent), ou des paquets dont l'agent a besoin (python3, systemd), rien
+  n'est retiré et la fiche dit ce qui partirait, avec *Désinstaller quand même*. apt et dnf gardent leurs propres
+  protections (paquets essentiels).
+- **Windows** : tous les programmes des *Applications installées*, installés pour la machine ou pour un compte
+  connecté au poste (désinstallés dans la session de la personne), et les applications du Microsoft Store (pour tous
+  les comptes, et plus reposées pour les nouveaux). loco choisit une façon silencieuse : Windows Installer, la
+  commande silencieuse du programme, Inno Setup, NSIS, sinon winget ; un désinstalleur qui n'ouvrirait qu'une fenêtre
+  est marqué *à la main* (lancez-le depuis le bureau à distance). Un désinstalleur qui attend une fenêtre est arrêté
+  au bout de cinq minutes.
+- **Android** : toutes les applications installées par une personne (les applications système restent). Un appareil
+  appairé par adb est traité tout de suite, sans question sur l'appareil ; sinon l'application loco le demande à
+  Android, qui affiche sa confirmation sur l'appareil.
+
+L'agent loco lui-même se retire avec *Retirer l'agent*. L'outil MCP `uninstall_software` fait la même chose.
+
 **Réveiller un poste éteint** (Wake-on-LAN) : bouton *Réveiller* dans Mon parc et sur la fiche du poste. Il n'apparaît que si
 le poste a une carte Ethernet branchée à son dernier contact, jamais en Wi-Fi, et si le serveur ou un poste allumé est sur le
 même réseau : un paquet de réveil ne traverse pas les routeurs. La fiche indique les cartes du poste et, sinon, pourquoi le

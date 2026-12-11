@@ -2503,6 +2503,9 @@ details[open] > summary .more-open { display: inline; }
 /* ------------------------------------------------------------------ annuaires et SSO */
 .dir-table tr.off td:not(:nth-last-child(-n+2)) { color: var(--text-3); }
 .dir-table .switch-row { gap: 8px; font-size: 13.5px; }
+/* Logiciels d'un poste (programmes, applications du Store) : versions et corbeilles alignées d'une liste à l'autre. */
+.sw-table td:nth-child(2) { width: 9.5rem; }
+.sw-table td:nth-child(3) { width: 5.5rem; }
 
 .dir-acts { display: inline-flex; align-items: center; gap: 6px; }
 

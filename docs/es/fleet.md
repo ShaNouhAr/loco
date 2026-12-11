@@ -317,6 +317,24 @@ una vez. Con un agente más antiguo, una acción que había llegado a su última
 equipo la terminó, su informe nunca llegó; el inventario que sigue indica lo que queda). Una instalación larga indica
 desde cuándo se ejecuta; el agente detiene un instalador a los 30 minutos.
 
+**Desinstalar cualquier software**: una papelera en cada línea del software de un equipo, confirmada antes de que
+nada empiece:
+- **Linux**: todos los paquetes (dependencias incluidas), Flatpak y Snap. loco simula primero la desinstalación: si
+  otros paquetes se irían con él (los que dependen de él), o paquetes que necesita el agente (python3, systemd), no
+  se quita nada y la ficha dice qué se iría, con *Desinstalar de todos modos*. apt y dnf conservan sus propias
+  protecciones (paquetes esenciales).
+- **Windows**: todos los programas de *Aplicaciones instaladas*, instalados para el equipo o para una cuenta
+  conectada al equipo (se desinstalan en la sesión de esa persona), y las aplicaciones de Microsoft Store (para todas
+  las cuentas, y ya no se instalan para las nuevas). loco elige una vía silenciosa: Windows Installer, el comando
+  silencioso del programa, Inno Setup, NSIS o, si no, winget; un desinstalador que solo abriría una ventana se marca
+  *a mano* (láncelo desde el escritorio remoto). Un desinstalador que espera una ventana se detiene a los cinco
+  minutos.
+- **Android**: todas las aplicaciones instaladas por una persona (las del sistema se quedan). Un dispositivo
+  emparejado por adb se trata enseguida, sin preguntar en él; si no, la aplicación loco se lo pide a Android, que
+  muestra su confirmación en el dispositivo.
+
+El propio agente loco se quita con *Retirar el agente*. La herramienta MCP `uninstall_software` hace lo mismo.
+
 **Despertar un equipo apagado** (Wake-on-LAN): botón *Despertar* en Mi parque y en la ficha del equipo. Solo aparece si
 el equipo tenía una tarjeta Ethernet conectada en su último contacto, nunca por Wi-Fi, y si el servidor o un equipo encendido está en la
 misma red: un paquete de activación no atraviesa los routers. La ficha indica las tarjetas del equipo y, si no, por qué la

@@ -342,8 +342,10 @@ def _matcher(pattern):
 
 def catalog_state(inventory, apps=None):
     """Logiciels du catalogue sur un poste Windows : [(fiche, version installée, à mettre à jour)]."""
+    # Programmes installés pour un seul compte (agents 2.229 et plus) : le catalogue pose des installeurs pour toute la
+    # machine, il ne les prend pas pour les siens.
     installed = [((s.get("name") or "").strip().lower(), s.get("version", ""))
-                 for s in inventory.get("apps") or [] if isinstance(s, dict)]
+                 for s in inventory.get("apps") or [] if isinstance(s, dict) and not s.get("user")]
     installed = [(name, version) for name, version in installed if name]
     out = []
     for a in apps if apps is not None else catalog():
@@ -584,7 +586,9 @@ def status(dev, apps=None):
         reasons.append(_("mise à jour vers %(name)s possible", name=offer["name"]))     # information : le voyant ne change pas
     last = last_result(dev["id"])
     if last and last["state"] == "failed":
-        reasons.append(_("échec : %(action)s", action=ACTIONS.get(last["action"], last["action"]).lower()))
+        from . import removal               # désinstallation arrêtée avant de rien retirer : pas un échec, une question
+        reasons.append(_("désinstallation à confirmer") if removal.needs_confirmation(last)
+                       else _("échec : %(action)s", action=ACTIONS.get(last["action"], last["action"]).lower()))
     error = inventory_error(dev)
     if error:
         reasons.append(_("inventaire incomplet : %(error)s", error=error))
@@ -913,6 +917,7 @@ def agent_enroll():
 
 
 def _store_inventory(dev, inv):
+    from . import removal
     if inv.get("partial"):
         # Premier contact d'un poste : peupler tout de suite la fiche (paquets, caractéristiques) sans fixer last_scan
         # ni le comptage — le voyant reste « inventaire en cours » jusqu'à l'inventaire complet qui suit.
@@ -931,7 +936,8 @@ def _store_inventory(dev, inv):
                   "publisher": _text(a.get("publisher"), 120),
                   # Android : numéro de version et application qui l'a installée (mises à jour proposées par loco).
                   **({"code": a["code"]} if isinstance(a.get("code"), int) and not isinstance(a.get("code"), bool) and a["code"] >= 0 else {}),
-                  **({"installer": _text(a.get("installer"), 120)} if a.get("installer") else {})} for a in apps],
+                  **({"installer": _text(a.get("installer"), 120)} if a.get("installer") else {}),
+                  **removal.clean_app(dev, a, _text)} for a in apps],
         "flatpak": int(inv.get("flatpak") or 0) if str(inv.get("flatpak") or 0).isdigit() else 0,
         "error": _text(inv.get("error"), 500),
         "warning": _text(inv.get("warning"), 500),
@@ -939,6 +945,8 @@ def _store_inventory(dev, inv):
     release = _clean_release(inv.get("release"))
     if release:
         clean["release"] = release                  # nouvelle version majeure du système (agents 2.171.0 et plus)
+    if dev["os_family"] == "windows" and isinstance(inv.get("store_apps"), list):
+        clean["store_apps"] = removal.clean_store_apps(inv["store_apps"], _text)   # Microsoft Store (agents 2.229 et plus)
     if dev["os_family"] == "windows" and isinstance(inv.get("software"), list):
         # Logiciels hors catalogue (agents 2.175.0 et plus) : relevés par winget sur le poste, comparés ici à l'index
         # winget. Ceux du catalogue de loco suivent leur propre voie (app_updates).
@@ -973,7 +981,9 @@ def _store_software(dev, inv):
     packages = [p for p in (inv.get("packages") or []) if isinstance(p, dict)][:10000]
     flatpaks = [f for f in (inv.get("flatpaks") or []) if isinstance(f, dict)][:500]
     system = inv.get("system") if isinstance(inv.get("system"), dict) else {}
-    if not packages and not flatpaks and not system:
+    from . import removal
+    snaps = removal.clean_snaps(inv.get("snaps"), _text)
+    if not packages and not flatpaks and not snaps and not system:
         return
     clean = {
         "packages": [{"name": _text(p.get("name"), 120), "version": _text(p.get("version"), 80),
@@ -982,6 +992,7 @@ def _store_software(dev, inv):
         "flatpaks": [{"id": _text(f.get("id"), 200), "name": _text(f.get("name"), 120),
                       "version": _text(f.get("version"), 80), "branch": _text(f.get("branch"), 60),
                       "origin": _text(f.get("origin"), 60)} for f in flatpaks],
+        "snaps": snaps,
         "system": {
             "kernel": _text(system.get("kernel"), 120), "arch": _text(system.get("arch"), 30),
             "cpu": _text(system.get("cpu"), 120), "virtualization": _text(system.get("virtualization"), 40),
@@ -1402,12 +1413,8 @@ def _payload(dev, cmd):
             return None
         out.update(url=url, version=version, signer=nvidia.SIGNER, name=str(params.get("gpu", ""))[:120])
     if cmd["action"] == "remove-package":
-        packages = [p for p in params.get("packages", []) if isinstance(p, str) and p]
-        kind = params.get("kind", "")
-        linux = dev["os_family"] in ("debian", "rhel")
-        if not packages or not ((kind in ("pkg", "flatpak") and linux) or (kind == "winget" and dev["os_family"] == "windows")):
-            return None
-        out["packages"], out["kind"] = packages, kind
+        from . import removal
+        return removal.agent_command(dev, params, out)
     return out
 
 
@@ -3158,7 +3165,7 @@ def fleet_device(dev_id):
                            (dev_id,)).fetchall()
     waiting = pending(dev_id)
     busy = in_progress(dev, waiting)
-    from . import proxmox_system
+    from . import proxmox_system, removal
     lxc = proxmox_system.lxc_links({dev_id}).get(dev_id) if dev["lxc_vmid"] else None
     signature = hashlib.sha256(json.dumps([int(time.time() // QUIET_EVERY), dev["last_scan"], availability["online"], busy,
                                            [(c["id"], c["state"]) for c in history], lxc]).encode()).hexdigest()[:16]
@@ -3220,6 +3227,9 @@ def fleet_device(dev_id):
                            gpu_offers=gpu_driver_offers(dev), gpu_busy=any(c["action"] == "gpu-driver" for c in waiting),
                            repairing=any(c["action"] == "software-repair" for c in waiting),
                            remove_pkg=can("fleet.remove") and version_key(dev["agent_version"]) >= (2, 187) and dev["os_family"] in ("debian", "rhel"),
+                           removable=removal.capabilities(dev) if can("fleet.remove") else {}, removing=removal.in_progress(dev_id),
+                           followups=removal.followups(dev, history) if can("fleet.remove") else [],
+                           needs_confirmation=removal.needs_confirmation,
                            action_label=action_label, agent_outdated=agent_outdated(dev), server_version=config.VERSION,
                            held_for_agent=HELD_FOR_AGENT if agent_update_holding(dev) else (),
                            wazuh=_wazuh_panel(dev),
@@ -3380,17 +3390,24 @@ def fleet_action(dev_id):
         params["mode"] = "retry" if request.form.get("mode") == "retry" else "reinstall"
         params["label"] = pid
     if action == "remove-package":
-        name = request.form.get("package", "").strip()
-        kind = request.form.get("kind", "")
-        linux = dev["os_family"] in ("debian", "rhel")
-        # Nom borné à un jeu sûr (démarre par une lettre/chiffre : pas d'option « -… » ni d'injection d'arguments
-        # winget/apt) ; couvre un nom de paquet apt/dnf, un identifiant Flatpak et un identifiant winget.
-        if (not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+:-]{0,299}", name)
-                or not ((kind in ("pkg", "flatpak") and linux) or (kind == "winget" and dev["os_family"] == "windows"))):
-            abort(400)
-        params["packages"] = [name]
-        params["kind"] = kind
-        params["label"] = name
+        # N'importe quel logiciel de l'inventaire (paquet, programme, application) : voir removal.py.
+        from . import removal
+        try:
+            params = removal.request_params(dev, request.form)
+        except removal.Refused as e:
+            if e.malformed:
+                abort(400)
+            flash(str(e), "error")
+            return _back_to_origin(dev_id)
+        if removal.submit(dev, params):
+            db().commit()
+            audit("parc.remove-package", f"{dev['hostname']} : {params['label']}{' (avec ce qui en dépend)' if params.get('cascade') else ''}")
+            flash(_("Désinstallation de %(name)s demandée sur %(dev)s.", name=params["label"], dev=dev["hostname"])
+                  + (" " + _("Elle part au prochain contact de l'agent (moins de %(v)s min).", v=CHECKIN // 60)
+                     if not (params["kind"] == "app" and removal.adb_ready(dev)) else ""), "ok")
+        else:
+            flash(_("Cette désinstallation est déjà en attente sur ce poste."), "error")
+        return _back_to_origin(dev_id)
     # Déjà lancé sur ce poste (même demandé autrement : avec ou sans redémarrage, autre sélection) : pas de doublon.
     busy = in_progress(dev, pending(dev_id))
     if action == "update" and busy["updating"]:

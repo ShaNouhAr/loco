@@ -214,6 +214,8 @@ object Inventory {
             val app = JSONObject().put("name", label).put("version", p.versionName ?: "").put("publisher", p.packageName)
                 .put("code", Apps.code(p))
             installer(pm, p.packageName)?.let { app.put("installer", it) }
+            val flags = p.applicationInfo?.flags ?: 0
+            if (flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0) app.put("system", true)
             arr.put(app)
             if (arr.length() >= 2000) break
         }

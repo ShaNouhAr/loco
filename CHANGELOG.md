@@ -2,6 +2,11 @@
 
 # Changelog
 
+## 2.229.0 — 2026-12-11
+
+- **Uninstall any software, on any system.** A trash button on each line of a device's software, confirmed first. **Windows**: every program of *Installed apps* — for the machine or for an account signed in on the device, removed in that person's session — and Microsoft Store apps, for every account; loco picks a silent way (Windows Installer, the program's silent command, Inno Setup, NSIS, otherwise winget), marks *by hand* an uninstaller that would only open a window, and stops one that waits for a window after five minutes; the program's disappearance from *Installed apps* proves the removal, whatever code the uninstaller returns (Chromium browsers return 19 on success). **Linux**: every package, dependencies included, plus Flatpak and now Snap; loco first simulates the removal and, when other packages would go with it or the agent needs them, removes nothing and shows what would go, with *Uninstall anyway*. **Android**: apps installed by a person, at once through adb when the device is paired, otherwise confirmed on the device. The device page shows the uninstall waiting or in progress on its line; the loco agent itself still goes with *Remove the agent*. Requires agents 2.229.0 (they update themselves); the right becomes *Uninstall software and remove agents*.
+- **MCP**: `uninstall_software` uninstalls by name (Linux package, Flatpak, Snap, Windows program or Store app, Android app); `find_installed_software` also searches Store apps, Flatpak, Snap and Android apps, and gives each match's kind.
+
 ## 2.228.2 — 2026-12-11
 
 - **A Windows update waiting for the restart asks for a restart.** An update already installed that only waits for Windows to restart was still counted as an update to install: My fleet offered *Update* again, which installed it a second time, when only a restart was missing. The Windows agent now says which updates only wait for the restart — Windows tells it, and the agent also remembers those it has just installed, until the next restart —, loco no longer counts them, the device offers *Restart*, and its page shows them as *installed, waiting for the restart*. An update started anyway no longer installs them again.

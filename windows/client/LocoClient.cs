@@ -123,7 +123,7 @@ namespace Loco
         public LocoHttpException(int status) : base("HTTP " + status) { Status = status; }
     }
 
-    public static class Agent
+    public static partial class Agent
     {
         public static readonly string Version = typeof(Agent).Assembly.GetName().Version.ToString(3);
         static readonly string Root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "loco-client");
@@ -992,32 +992,6 @@ namespace Loco
             return true;
         }
 
-        static List<Dictionary<string, object>> InstalledApps()
-        {
-            var apps = new List<Dictionary<string, object>>();
-            var seen = new HashSet<string>();
-            foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
-            {
-                using (var root = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view).OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"))
-                {
-                    if (root == null) continue;
-                    foreach (string name in root.GetSubKeyNames())
-                    {
-                        using (var k = root.OpenSubKey(name))
-                        {
-                            var display = k == null ? null : k.GetValue("DisplayName") as string;
-                            if (string.IsNullOrEmpty(display) || Convert.ToString(k.GetValue("SystemComponent")) == "1" || k.GetValue("ParentKeyName") != null) continue;
-                            string version = Convert.ToString(k.GetValue("DisplayVersion") ?? "");
-                            if (!seen.Add(display + "|" + version)) continue;
-                            apps.Add(new Dictionary<string, object> { { "name", display }, { "version", version },
-                                { "publisher", Convert.ToString(k.GetValue("Publisher") ?? "") } });
-                        }
-                    }
-                }
-            }
-            return apps;
-        }
-
         static bool RebootRequired()
         {
             try
@@ -1695,7 +1669,7 @@ namespace Loco
                 Log(error);
             }
             var inv = new Dictionary<string, object> { { "updates", updates }, { "apps", InstalledApps() },
-                { "reboot_required", RebootRequired() }, { "error", error } };
+                { "store_apps", StoreApps(quick) }, { "reboot_required", RebootRequired() }, { "error", error } };
             if (release != null) inv["release"] = release;
             string bypass = WuProxyBypassNote();
             if (bypass != "") inv["warning"] = bypass;
@@ -5151,14 +5125,27 @@ namespace Loco
                     }
                     else if (action == "remove-package")
                     {
-                        // Désinstallation d'un logiciel suivi par winget (son identifiant winget), demandée depuis la fiche du poste.
+                        // Désinstallation demandée depuis la fiche du poste : programme (sa clé « Applications
+                        // installées »), application du Store, ou logiciel suivi par winget (son identifiant winget).
+                        string kind = Str(cmd, "kind");
                         var names = new List<string>();
                         object pkgs;
                         if (cmd.TryGetValue("packages", out pkgs) && pkgs is System.Collections.IEnumerable)
                             foreach (object one in (System.Collections.IEnumerable)pkgs) { string s = Convert.ToString(one); if (!string.IsNullOrEmpty(s)) names.Add(s); }
                         var lines = new List<string>();
-                        bool ok = names.Count > 0;
-                        if (names.Count == 0) lines.Add(Lang.T("Aucun logiciel indiqué.", "No software given.", "Ningún software indicado."));
+                        bool ok = names.Count > 0 || kind == "program";
+                        if (kind == "program") ok = RemoveProgram(cmd, lines);
+                        else if (kind == "appx")
+                        {
+                            if (names.Count == 0) lines.Add(Lang.T("Aucune application indiquée.", "No app given.", "Ninguna aplicación indicada."));
+                            foreach (string app in names) if (!RemoveStoreApp(app, lines)) ok = false;
+                        }
+                        else if (kind != "" && kind != "winget")
+                        {
+                            ok = false;
+                            lines.Add(Lang.T("Type de logiciel inconnu de cet agent.", "Software type unknown to this agent.", "Tipo de software desconocido para este agente."));
+                        }
+                        else if (names.Count == 0) lines.Add(Lang.T("Aucun logiciel indiqué.", "No software given.", "Ningún software indicado."));
                         else
                         {
                             string libraries;

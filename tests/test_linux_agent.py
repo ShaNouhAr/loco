@@ -92,6 +92,95 @@ class TestFlatpaks(unittest.TestCase):
             self.assertEqual(agent.installed_flatpaks(), [])
 
 
+DNF_REMOVAL = """Dependencies resolved.
+================================================================================
+ Package                         Arch       Version              Repository     Size
+================================================================================
+Removing:
+ vim-common                      x86_64     2:8.2.2637-44.el9    @appstream     30 M
+Removing dependent packages:
+ vim-enhanced                    x86_64     2:8.2.2637-44.el9    @appstream    4.1 M
+ python3-some-very-long-package-name-that-wraps
+                                 noarch     1.2-3.el9            @appstream    100 k
+Removing unused dependencies:
+ gpm-libs                        x86_64     1.20.7-29.el9        @appstream     26 k
+
+Transaction Summary
+================================================================================
+Remove  4 Packages
+
+Freed space: 35 M
+Operation aborted.
+"""
+
+
+class TestRemovePackage(unittest.TestCase):
+    """Désinstallation d'un paquet, n'importe lequel : simulation d'abord, rien retiré sans confirmation si d'autres
+    paquets partiraient avec ou si l'agent en a besoin (apt et dnf réels essayés dans des conteneurs Debian 13 et Rocky 9)."""
+
+    def remove(self, simulation, cmd, fam="debian"):
+        calls = []
+
+        def run(command, timeout=7200, env=None):
+            calls.append(command)
+            if "-s" in command or "--assumeno" in command:
+                return (1 if fam == "rhel" else 0), simulation
+            return 0, "Removing…"
+        with mock.patch.object(agent, "run", run), mock.patch.object(agent, "family", return_value=fam), \
+                mock.patch.object(agent, "shutil") as sh:
+            sh.which.return_value = "/usr/bin/" + ("dnf" if fam == "rhel" else "apt-get")
+            code, out = agent.remove_package(dict({"kind": "pkg"}, **cmd))
+        return code, out, [c for c in calls if "-s" not in c and "--assumeno" not in c]
+
+    def test_a_package_alone_goes_at_once(self):
+        code, _out, done = self.remove("Remv nano [7.2-1]\n", {"packages": ["nano"]})
+        self.assertEqual((code, done[0][-2:]), (0, ["remove", "nano"]))
+
+    def test_dependants_wait_for_a_confirmation_then_go_with_it(self):
+        sim = "Remv libcurl4t64:amd64 [8.14]\nRemv curl [8.14]\n"
+        code, out, done = self.remove(sim, {"packages": ["libcurl4t64"]})
+        self.assertEqual((code, done), (1, []))
+        self.assertIn("@@also curl", out)
+        code, _out, done = self.remove(sim, {"packages": ["libcurl4t64"], "cascade": True})
+        self.assertEqual((code, done[0][-2:]), (0, ["remove", "libcurl4t64"]))
+
+    def test_what_the_agent_needs_is_said_but_not_forbidden(self):
+        sim = "Remv python3 [3.13]\nRemv python3-apt [3.0]\n"
+        code, out, done = self.remove(sim, {"packages": ["python3"]})
+        self.assertEqual((code, done), (1, []))
+        self.assertIn("@@vital python3", out)
+        self.assertIn("@@also python3-apt", out)
+        code, _out, done = self.remove(sim, {"packages": ["python3"], "cascade": True})
+        self.assertEqual(code, 0)
+        self.assertTrue(done)
+
+    def test_nothing_installed_nothing_done(self):
+        code, _out, done = self.remove("Package 'nano' is not installed, so not removed\n", {"packages": ["nano"]})
+        self.assertEqual((code, done), (0, []))
+
+    def test_dnf_transaction_is_read(self):
+        plan, _out = agent.parse_dnf_removal(DNF_REMOVAL, 1)
+        self.assertEqual(plan, ["vim-common", "vim-enhanced", "python3-some-very-long-package-name-that-wraps"])
+        self.assertEqual(agent.parse_dnf_removal("No match for argument: x\nNothing to do.\n", 0), ([], "No match for argument: x\nNothing to do.\n"))
+        self.assertIsNone(agent.parse_dnf_removal("Problem: The operation would result in removing protected packages\n", 1)[0])
+        code, out, done = self.remove(DNF_REMOVAL, {"packages": ["vim-common"]}, fam="rhel")
+        self.assertEqual((code, done), (1, []))
+        self.assertIn("@@also python3-some-very-long-package-name-that-wraps vim-enhanced", out)
+
+    def test_snaps_are_listed_and_removed(self):
+        listing = ("Name      Version        Rev    Tracking                    Publisher   Notes\n"
+                   "core22    20251125       2216   latest/stable               canonical**  base\n"
+                   "firefox   146.0-1        7423   latest/stable/ubuntu-24.04  mozilla**    -\n")
+        with mock.patch.object(agent, "run", return_value=(0, listing)), mock.patch.object(agent.shutil, "which", return_value="/usr/bin/snap"):
+            snaps = agent.installed_snaps()
+        self.assertEqual([(s["name"], s["rev"], s["publisher"], s["notes"]) for s in snaps],
+                         [("core22", "2216", "canonical", "base"), ("firefox", "7423", "mozilla", "")])
+        with mock.patch.object(agent, "run", return_value=(0, "firefox removed")) as run, \
+                mock.patch.object(agent.shutil, "which", return_value="/usr/bin/snap"):
+            self.assertEqual(agent.remove_package({"kind": "snap", "packages": ["firefox"]})[0], 0)
+        self.assertEqual(run.call_args[0][0], ["snap", "remove", "firefox"])
+
+
 class TestSystemInfo(unittest.TestCase):
     def test_reports_kernel_cpu_and_virtualization(self):
         with mock.patch.object(agent, "run", fake_run({"systemd-detect-virt": (0, "kvm\n")})), \

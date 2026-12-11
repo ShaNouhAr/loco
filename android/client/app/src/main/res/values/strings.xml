@@ -110,6 +110,14 @@
     <string name="apps_play_text">Demandé depuis loco : touchez « Installer » dans le Play Store.</string>
     <string name="apps_installed">%1$s %2$s : installée.</string>
     <string name="apps_failed">%1$s : échec, %2$s.</string>
+    <string name="apps_remove_confirm_title">Désinstaller %1$s ?</string>
+    <string name="apps_remove_confirm_text">Demandé depuis loco : touchez pour confirmer la désinstallation.</string>
+    <string name="apps_removed">%1$s : désinstallée.</string>
+    <string name="apps_remove_absent">%1$s : déjà désinstallée.</string>
+    <string name="apps_remove_self">l\'agent loco ne se désinstalle pas ainsi : utilisez « Retirer l\'agent »</string>
+    <string name="apps_remove_not_confirmed">personne n\'a confirmé la désinstallation sur l\'appareil</string>
+    <string name="apps_remove_refused">désinstallation refusée sur l\'appareil</string>
+    <string name="apps_remove_error">Android a refusé la désinstallation (%1$s)</string>
     <string name="apps_play_opened">%1$s : fiche Google Play ouverte sur l\'appareil, à installer depuis le Play Store.</string>
     <string name="apps_store_opened">%1$s : fiche ouverte dans la boutique de l\'appareil (pas de Google Play).</string>
     <string name="apps_play_web">%1$s : aucune boutique sur l\'appareil, fiche Google Play ouverte dans le navigateur.</string>

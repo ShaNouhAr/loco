@@ -15,6 +15,15 @@
 </form>
 {% endif %}
 {%- endmacro %}
+{# Corbeille d'un logiciel de l'inventaire : n'importe lequel, sur n'importe quel système (voir removal.py). #}
+{% macro remove_button(kind, target, label, text, key=none) -%}
+{% set state = removing.get((kind, key or target)) %}
+{% if state %}<span class="busy-note small">{% if state != 'queued' %}<span class="spin"></span>{% endif %}{{ _("désinstallation en cours") if state != 'queued' else _("désinstallation en attente") }}</span>
+{% else %}<form method="post" action="{{ url_for('fleet_action', dev_id=dev.id) }}" data-ajax data-confirm="{{ _('Désinstaller %(name)s ?', name=label) }}" data-confirm-text="{{ text }}" data-confirm-ok="{{ _('Désinstaller') }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="remove-package"><input type="hidden" name="kind" value="{{ kind }}">{% if key %}<input type="hidden" name="key" value="{{ key }}">{% else %}<input type="hidden" name="package" value="{{ target }}">{% endif %}
+  <button class="btn sm icon-only danger" title="{{ _('Désinstaller') }}" aria-label="{{ _('Désinstaller %(name)s', name=label) }}"><span class="spin"></span>{{ ui_icon('trash') }}</button>
+</form>{% endif %}
+{%- endmacro %}
 {% block content %}
 {% include '_fleet_nav.html' %}
 {% set cls = {'green': 'ok', 'orange': 'warn', 'red': 'err'}.get(color, '') %}
@@ -200,11 +209,12 @@
   <section class="panel">
     {# Barre d'onglets actualisée en place (compteurs, voyant de la supervision) ; son nom porte la liste des onglets : un
        onglet qui apparaît ou disparaît (son panneau aussi) recharge la page. #}
-    <div class="tabs device-tabs" role="tablist" data-hash data-refresh="tabs-{{ 'm' if not android }}{{ 'l' if inv.apps }}{{ 'p' if soft.packages }}{{ 'f' if soft.flatpaks }}s{{ 'x' if files_ready and active }}{{ 'e' if events_ready }}">
+    <div class="tabs device-tabs" role="tablist" data-hash data-refresh="tabs-{{ 'm' if not android }}{{ 'l' if inv.apps }}{{ 'p' if soft.packages }}{{ 'f' if soft.flatpaks }}{{ 'n' if soft.snaps }}s{{ 'x' if files_ready and active }}{{ 'e' if events_ready }}">
       {% if not android %}<button type="button" data-tab="maj" aria-selected="true">{{ _("Mises à jour") }}{% if summary.updates or summary.apps %} <span class="h-count">{{ summary.updates + summary.apps }}</span>{% endif %}</button>{% endif %}
       {% if inv.apps %}<button type="button" data-tab="logiciels" aria-selected="{{ 'true' if android else 'false' }}">{{ _("Applications installées") if android else _("Logiciels installés") }} <span class="h-count">{{ inv.apps|length }}</span></button>{% endif %}
       {% if soft.packages %}<button type="button" data-tab="paquets" aria-selected="false">{{ _("Paquets installés") }} <span class="h-count">{{ soft.packages|length }}</span></button>{% endif %}
       {% if soft.flatpaks %}<button type="button" data-tab="flatpak" aria-selected="false">Flatpak <span class="h-count">{{ soft.flatpaks|length }}</span></button>{% endif %}
+      {% if soft.snaps %}<button type="button" data-tab="snap" aria-selected="false">Snap <span class="h-count">{{ soft.snaps|length }}</span></button>{% endif %}
       <button type="button" data-tab="supervision" aria-selected="false">{{ _("Supervision") }}{% if mon.now and not mon.now.stale and (mon.now.levels.values()|select('equalto', 'err')|list) %} <span class="st err" aria-label="{{ _('seuil dépassé') }}"></span>{% endif %}</button>
       <button type="button" data-tab="historique" aria-selected="false">{{ _("Historique") }}{% if history %} <span class="h-count">{{ history|length }}</span>{% endif %}</button>
       {% if files_ready and active %}<button type="button" data-tab="fichiers" aria-selected="false">{{ _("Fichiers") }}</button>{% endif %}
@@ -462,7 +472,7 @@
     <div class="tab-panel{{ ' on' if android }}" data-panel="logiciels">
       <div data-refresh="lazy-logiciels"{% if 'logiciels' in lazy_tabs %} data-lazy><p class="empty lazy-wait"><span class="spin"></span>{{ _("Chargement des logiciels…") }}</p></div>{% else %}>
       <div class="panel-h sub"><h2>{{ _("Applications installées") if android else _("Logiciels installés sur le poste") }}</h2>
-        <div class="aside"><input type="search" class="search-sm" placeholder="{{ _('Filtrer') }}" data-filter="#installed tbody tr" aria-label="{{ _('Filtrer les logiciels') }}"></div></div>
+        <div class="aside"><input type="search" class="search-sm" placeholder="{{ _('Filtrer') }}" data-filter="#installed tbody tr, #store-apps tbody tr" aria-label="{{ _('Filtrer les logiciels') }}"></div></div>
       {% if android_view and android_view.catalog %}
       <div class="table-wrap"><table class="table-cards">
         <thead><tr><th>{{ _("Catalogue loco") }}</th><th>{{ _("Installée") }}</th><th>{{ _("Disponible") }}</th><th></th></tr></thead>
@@ -482,9 +492,28 @@
         </tbody></table></div>
       <div class="panel-h sub"><h2>{{ _("Toutes les applications") }}</h2></div>
       {% endif %}
-      <div class="table-wrap"><table id="installed"><tbody>
-      {% for s in inv.apps|sort(attribute='name') %}<tr data-key="{{ s.name }}"><td>{{ s.name }}<span class="sub">{{ s.publisher }}{% if android and s.installer %} · {{ android_installer(s.installer) }}{% endif %}</span></td><td class="mono muted right">{{ s.version }}</td></tr>{% endfor %}
+      {% set rm_win = windows and removable.windows %}{% set rm_android = android and removable.android %}
+      <div class="table-wrap"><table id="installed" class="sw-table"><tbody>
+      {% for s in inv.apps|sort(attribute='name') %}<tr data-key="{{ s.key or s.publisher or s.name }}"><td>{{ s.name }}{% if s.user %} <span class="tag" title="{{ _('Installé pour ce compte seulement') }}">{{ _("pour %(user)s", user=s.user) }}</span>{% endif %}{% if android and s.system %} <span class="faint small">{{ _("système") }}</span>{% endif %}<span class="sub">{{ s.publisher }}{% if android and s.installer %} · {{ android_installer(s.installer) }}{% endif %}</span></td><td class="mono muted right">{{ s.version }}</td>
+        {% if rm_win or rm_android %}<td class="right nowrap">
+        {% if rm_win and s.key and s.name == 'loco-client' %}<span class="faint small" title="{{ _('L’agent loco se retire depuis le menu Plus › Retirer l’agent.') }}">{{ _("agent loco") }}</span>
+        {% elif rm_win and s.key %}
+          {% if s.how == 'none' %}<span class="faint small" title="{{ _('Pas de désinstallation silencieuse connue : son désinstalleur ouvre une fenêtre. Lancez-le depuis le bureau à distance (Paramètres › Applications).') }}">{{ _("à la main") }}</span>
+          {% else %}{% set how_text = _('Windows Installer le retire sans fenêtre, au prochain contact de l’agent.') if s.how == 'msi'
+              else _('loco le retire avec winget, au prochain contact de l’agent. S’il ouvre une fenêtre, la désinstallation s’arrête au bout de cinq minutes.') if s.how == 'winget'
+              else _('loco lance son désinstalleur en mode silencieux, au prochain contact de l’agent.') %}
+          {{ remove_button('program', s.name, s.name, (_('Installé pour %(user)s : désinstallé dans sa session, pendant qu’il est connecté.', user=s.user) ~ ' ' ~ how_text) if s.user else how_text, key=s.key) }}{% endif %}
+        {% elif rm_android and s.publisher and not s.system and s.publisher != 'org.loco.agent' %}
+          {{ remove_button('app', s.publisher, s.name, _('Retirée par adb, sans question sur l’appareil.') if removable.adb else _('L’appareil affiche la confirmation d’Android : la personne qui le tient, ou vous par l’écran distant, touche « OK ».')) }}
+        {% endif %}</td>{% endif %}</tr>{% endfor %}
       </tbody></table></div>
+      {% if windows and inv.store_apps %}
+      <div class="panel-h sub"><h2>{{ _("Applications du Microsoft Store") }} <span class="h-count">{{ inv.store_apps|length }}</span></h2></div>
+      <div class="table-wrap"><table id="store-apps" class="sw-table"><tbody>
+      {% for s in inv.store_apps|sort(attribute='name') %}<tr data-key="appx-{{ s.name }}"><td>{{ s.name }}<span class="sub">{{ s.publisher }}{% if s.signature == 'Developer' %} · {{ _("installée hors du Store") }}{% endif %}</span></td><td class="mono muted right">{{ s.version }}</td>
+        {% if rm_win %}<td class="right nowrap">{{ remove_button('appx', s.name, s.name, _('Application du Microsoft Store : retirée pour tous les comptes du poste, et plus reposée pour les nouveaux.')) }}</td>{% endif %}</tr>{% endfor %}
+      </tbody></table></div>
+      {% endif %}
           </div>{% endif %}
     </div>
     {% endif %}
@@ -492,6 +521,15 @@
     {% if soft.packages %}
     <div class="tab-panel" data-panel="paquets" data-pkgs="#packages" data-empty="#packages-empty">
       <div data-refresh="lazy-paquets"{% if 'paquets' in lazy_tabs %} data-lazy><p class="empty lazy-wait"><span class="spin"></span>{{ _("Chargement des paquets…") }}</p></div>{% else %}>
+      {% for f in followups %}
+      <div class="note warn removal-confirm"><p>{{ _("La désinstallation de %(name)s attend votre confirmation : rien n'a encore été retiré.", name=f.package) }}
+        {% if f.also %}{{ ngettext("%(num)s autre paquet en dépend et partirait avec : %(list)s.", "%(num)s autres paquets en dépendent et partiraient avec : %(list)s.", f.also|length, list=f.also[:12]|join(', ') ~ ('…' if f.also|length > 12 else '')) }}{% endif %}
+        {% if f.vital %}<strong>{{ _("L'agent loco a besoin de %(list)s : après ce retrait, le poste ne contactera plus loco.", list=f.vital|join(', ')) }}</strong>{% endif %}</p>
+        <form method="post" action="{{ url_for('fleet_action', dev_id=dev.id) }}" data-ajax data-confirm="{{ _('Désinstaller %(name)s avec ce qui en dépend ?', name=f.package) }}" data-confirm-text="{{ ngettext('%(num)s paquet sera retiré du poste à son prochain contact.', '%(num)s paquets seront retirés du poste à son prochain contact.', f.also|length + 1) }}" data-confirm-ok="{{ _('Désinstaller quand même') }}">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="remove-package"><input type="hidden" name="kind" value="pkg"><input type="hidden" name="package" value="{{ f.package }}"><input type="hidden" name="cascade" value="1">
+          <button class="btn sm danger"><span class="spin"></span>{{ _("Désinstaller quand même") }}</button>
+        </form></div>
+      {% endfor %}
       <div class="panel-h sub">
       <div class="chips" role="group" aria-label="{{ _('Filtrer les paquets') }}">
         <button type="button" class="chip on" data-chip="all" aria-pressed="true">{{ _("Tous") }} <b>{{ pkg_stats.total }}</b></button>
@@ -509,10 +547,7 @@
               <td class="mono muted">{{ p.version }}{% if p.name in pkg_updates %} <span class="tag">→ {{ pkg_updates[p.name] }}</span>{% endif %}</td>
               <td class="muted hide-sm">{{ p.arch }}</td>
               <td class="num muted">{{ p.size|human if p.size else '—' }}</td>
-              {% if remove_pkg %}<td class="right nowrap">{% if p.manual %}<form method="post" action="{{ url_for('fleet_action', dev_id=dev.id) }}" data-ajax data-confirm="{{ _('Désinstaller %(name)s ?', name=p.name) }}" data-confirm-text="{{ _('Le paquet (et ce qui en dépend) est retiré du poste à son prochain contact.') }}" data-confirm-ok="{{ _('Désinstaller') }}">
-                <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="remove-package"><input type="hidden" name="package" value="{{ p.name }}"><input type="hidden" name="kind" value="pkg">
-                <button class="btn sm icon-only danger" title="{{ _('Désinstaller') }}" aria-label="{{ _('Désinstaller %(name)s', name=p.name) }}"><span class="spin"></span>{{ ui_icon('trash') }}</button>
-              </form>{% endif %}</td>{% endif %}
+              {% if remove_pkg %}<td class="right nowrap">{% if removable.pkg_any %}{{ remove_button('pkg', p.name, p.name, _('loco vérifie d’abord ce qui partirait avec : si d’autres paquets en dépendent, ou des paquets dont l’agent a besoin, rien n’est retiré avant votre confirmation.')) }}{% elif p.manual and removable.pkg_manual %}{{ remove_button('pkg', p.name, p.name, _('Le paquet (et ce qui en dépend) est retiré du poste à son prochain contact.')) }}{% endif %}</td>{% endif %}
             </tr>
           {% endfor %}
           </tbody>
@@ -520,6 +555,20 @@
         <div id="packages-empty" class="empty hidden">{{ _("Aucun paquet ne correspond.") }}</div>
       </div>
           </div>{% endif %}
+    </div>
+    {% endif %}
+
+    {% if soft.snaps %}
+    <div class="tab-panel" data-panel="snap">
+      <div class="panel-h sub"><h2>{{ _("Paquets Snap") }}</h2>
+        <div class="aside"><input type="search" class="search-sm" placeholder="{{ _('Filtrer') }}" data-filter="#snaps tbody tr" aria-label="{{ _('Filtrer les paquets Snap') }}"></div></div>
+      <div class="table-wrap"><table id="snaps">
+        <thead><tr><th>{{ _("Paquet") }}</th><th>{{ _("Version") }}</th><th class="hide-sm">{{ _("Canal") }}</th>{% if removable.snap %}<th aria-label="{{ _('Actions') }}"></th>{% endif %}</tr></thead>
+        <tbody>
+        {% for s in soft.snaps|sort(attribute='name') %}
+          <tr><td>{{ s.name }}{% if s.notes %} <span class="faint small">{{ s.notes }}</span>{% endif %}<span class="sub">{{ s.publisher }}</span></td><td class="mono muted">{{ s.version }} <span class="faint">({{ s.rev }})</span></td><td class="muted hide-sm">{{ s.tracking }}</td>{% if removable.snap %}<td class="right nowrap">{{ remove_button('snap', s.name, s.name, _('Le Snap est retiré du poste à son prochain contact ; snapd garde un instantané de ses données pendant 31 jours.')) }}</td>{% endif %}</tr>
+        {% endfor %}
+        </tbody></table></div>
     </div>
     {% endif %}
 
@@ -531,10 +580,7 @@
         <thead><tr><th>{{ _("Application") }}</th><th>{{ _("Version") }}</th><th class="hide-sm">{{ _("Origine") }}</th>{% if remove_pkg %}<th aria-label="{{ _('Actions') }}"></th>{% endif %}</tr></thead>
         <tbody>
         {% for f in soft.flatpaks|sort(attribute='name') %}
-          <tr><td>{{ f.name or f.id }}<span class="sub mono">{{ f.id }}</span></td><td class="mono muted">{{ f.version }}{% if f.branch %} <span class="faint">({{ f.branch }})</span>{% endif %}</td><td class="muted hide-sm">{{ f.origin }}</td>{% if remove_pkg %}<td class="right nowrap"><form method="post" action="{{ url_for('fleet_action', dev_id=dev.id) }}" data-ajax data-confirm="{{ _('Désinstaller %(name)s ?', name=f.name or f.id) }}" data-confirm-text="{{ _('L’application Flatpak est retirée du poste à son prochain contact.') }}" data-confirm-ok="{{ _('Désinstaller') }}">
-            <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="remove-package"><input type="hidden" name="package" value="{{ f.id }}"><input type="hidden" name="kind" value="flatpak">
-            <button class="btn sm icon-only danger" title="{{ _('Désinstaller') }}" aria-label="{{ _('Désinstaller %(name)s', name=f.name or f.id) }}"><span class="spin"></span>{{ ui_icon('trash') }}</button>
-          </form></td>{% endif %}</tr>
+          <tr><td>{{ f.name or f.id }}<span class="sub mono">{{ f.id }}</span></td><td class="mono muted">{{ f.version }}{% if f.branch %} <span class="faint">({{ f.branch }})</span>{% endif %}</td><td class="muted hide-sm">{{ f.origin }}</td>{% if remove_pkg %}<td class="right nowrap">{{ remove_button('flatpak', f.id, f.name or f.id, _('L’application Flatpak est retirée du poste à son prochain contact.')) }}</td>{% endif %}</tr>
         {% endfor %}
         </tbody></table></div>
     </div>
@@ -554,9 +600,9 @@
               <td class="muted nowrap">{{ (c.finished_at or c.created_at)|date_fr }}</td>
               <td>{{ action_label(c) }}</td>
               <td class="muted hide-sm">{{ c.created_by or '—' }}</td>
-              <td>{% if c.state == 'success' %}<span class="st ok">{{ _("réussie") }}</span>{% elif c.state == 'failed' %}<span class="st err">{{ _("échec") }}</span>{% elif c.state == 'cancelled' %}<span class="st">{{ _("annulée") }}</span>{% else %}<span class="st warn">{{ 'en cours' if c.state == 'running' else ('transmise' if c.state == 'sent' else 'en attente') }}</span>{% endif %}</td>
+              <td>{% if c.state == 'success' %}<span class="st ok">{{ _("réussie") }}</span>{% elif needs_confirmation(c) %}<span class="st warn">{{ _("à confirmer") }}</span>{% elif c.state == 'failed' %}<span class="st err">{{ _("échec") }}</span>{% elif c.state == 'cancelled' %}<span class="st">{{ _("annulée") }}</span>{% else %}<span class="st warn">{{ 'en cours' if c.state == 'running' else ('transmise' if c.state == 'sent' else 'en attente') }}</span>{% endif %}</td>
             </tr>
-            {% if c.output or (hv and 'items' in hv) %}<tr class="note-row" data-key="note-{{ c.id }}"><td colspan="4">{% if hv and 'items' in hv %}{{ pkg_progress(c.id, hv) }}{% endif %}{% if c.output %}<details data-key="journal-{{ c.id }}"><summary class="small muted">{{ _("Journal") }}</summary><pre class="log">{{ c.output }}</pre></details>{% endif %}</td></tr>{% endif %}
+            {% if c.output or (hv and 'items' in hv) %}<tr class="note-row" data-key="note-{{ c.id }}"><td colspan="4">{% if hv and 'items' in hv %}{{ pkg_progress(c.id, hv) }}{% endif %}{% if c.output %}<details data-key="journal-{{ c.id }}"><summary class="small muted">{{ _("Journal") }}</summary><pre class="log">{{ c.output|without_markers }}</pre></details>{% endif %}</td></tr>{% endif %}
           {% endfor %}
           </tbody>
         </table>

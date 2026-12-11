@@ -90,6 +90,14 @@
     <string name="apps_play_text">Pedido desde loco: toque «Instalar» en Play Store.</string>
     <string name="apps_installed">%1$s %2$s: instalada.</string>
     <string name="apps_failed">%1$s: error, %2$s.</string>
+    <string name="apps_remove_confirm_title">¿Desinstalar %1$s?</string>
+    <string name="apps_remove_confirm_text">Solicitado desde loco: toque para confirmar la desinstalación.</string>
+    <string name="apps_removed">%1$s: desinstalada.</string>
+    <string name="apps_remove_absent">%1$s: ya desinstalada.</string>
+    <string name="apps_remove_self">el agente loco no se desinstala así: use «Retirar el agente»</string>
+    <string name="apps_remove_not_confirmed">nadie confirmó la desinstalación en el dispositivo</string>
+    <string name="apps_remove_refused">desinstalación rechazada en el dispositivo</string>
+    <string name="apps_remove_error">Android rechazó la desinstalación (%1$s)</string>
     <string name="apps_play_opened">%1$s: ficha de Google Play abierta en el dispositivo, instálela desde Play Store.</string>
     <string name="apps_store_opened">%1$s: ficha abierta en la tienda del dispositivo (sin Google Play).</string>
     <string name="apps_play_web">%1$s: ninguna tienda en el dispositivo, ficha de Google Play abierta en el navegador.</string>

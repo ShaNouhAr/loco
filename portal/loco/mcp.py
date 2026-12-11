@@ -510,25 +510,82 @@ def _list_resources(args):
 
 
 @tool("find_installed_software", "fleet", "Find installed software", L_("Rechercher un logiciel installé"),
-      L_("Postes où un programme Windows ou un paquet Linux est installé, avec sa version."), ("fleet.view",),
-      "Search the software inventory of every device: Windows programs and Linux packages whose name contains the "
-      "given text. Returns, for each device, the matching names and installed versions.",
+      L_("Appareils où un logiciel est installé (programme ou application Windows, paquet Linux, Flatpak, Snap, application Android), avec sa version."), ("fleet.view",),
+      "Search the software inventory of every device: Windows programs and Microsoft Store apps, Linux packages, Flatpak "
+      "and Snap, Android apps, whose name (or package name) contains the given text. Returns, for each device, the "
+      "matching names, installed versions and kinds (the `kind` uninstall_software takes).",
       {"name": {"type": "string", "minLength": 2, "maxLength": 100, "description": "Text found in the program or package name."},
-       "os": {"type": "string", "enum": ["windows", "linux"]},
+       "os": {"type": "string", "enum": ["windows", "linux", "android"]},
        "limit": {"type": "integer", "minimum": 1, "maximum": 500, "description": "Maximum number of devices (default 100)."}},
       ("name",))
 def _find_software(args):
+    from . import removal
     needle, out = args["name"].casefold(), []
     for dev in db().execute("SELECT * FROM devices WHERE state!='removed'" + scope.sql() + " ORDER BY hostname COLLATE NOCASE"):
-        windows = dev["os_family"] == "windows"
-        if "os" in args and windows != (args["os"] == "windows"):
+        family = "windows" if dev["os_family"] == "windows" else "android" if dev["os_family"] == "android" else "linux"
+        if "os" in args and family != args["os"]:
             continue
-        items = (fleet.inventory(dev).get("apps") if windows else fleet.software(dev).get("packages")) or []
-        found = [{"name": i.get("name"), "version": i.get("version")} for i in items
-                 if isinstance(i, dict) and needle in str(i.get("name") or "").casefold()]
+        versions = _versions(dev)
+        found = [{"name": c["label"], "version": versions.get((c["kind"], c.get("key") or c.get("package") or c["names"][0]), ""), "kind": c["kind"],
+                  **({"key": c["key"]} if c.get("key") else {}), **({"package": c["package"]} if c.get("package") and c["package"] != c["label"] else {})}
+                 for c in removal.candidates(dev, listed=True) if any(needle in str(n or "").casefold() for n in c["names"])]
         if found:
             out.append({"device_id": dev["id"], "hostname": dev["hostname"], "matches": found[:50]})
     return {"total_devices": len(out), "devices": out[:args.get("limit", 100)]}
+
+
+def _versions(dev):
+    """Versions installées, par (type, cible) — pour find_installed_software."""
+    inv, soft = fleet.inventory(dev), fleet.software(dev)
+    found = {("pkg", p.get("name")): p.get("version", "") for p in soft.get("packages") or [] if isinstance(p, dict)}
+    found.update({("flatpak", f.get("id")): f.get("version", "") for f in soft.get("flatpaks") or [] if isinstance(f, dict)})
+    found.update({("snap", s.get("name")): s.get("version", "") for s in soft.get("snaps") or [] if isinstance(s, dict)})
+    for a in inv.get("apps") or []:
+        if isinstance(a, dict):
+            found[("program", a.get("key") or a.get("name"))] = found[("app", a.get("publisher"))] = a.get("version", "")
+    found.update({("appx", a.get("name")): a.get("version", "") for a in inv.get("store_apps") or [] if isinstance(a, dict)})
+    return found
+
+
+@tool("uninstall_software", "fleet", "Uninstall software", L_("Désinstaller un logiciel"),
+      L_("Désinstaller d'un appareil un paquet Linux, un programme ou une application Windows, ou une application Android."), ("fleet.remove",),
+      "Uninstall one piece of software from a device, as listed in its inventory (see find_installed_software): a Linux "
+      "package (apt/dnf, any package), Flatpak or Snap; a Windows program (installed for the machine or for a signed-in "
+      "account) or Microsoft Store app; an Android app. `name` is matched exactly (case-insensitive) against names, "
+      "package names and ids; when several entries match, the call fails and lists them: pass `kind` (and `key` for a "
+      "Windows program). On Linux, a removal that would also take other packages (those depending on it) or packages "
+      "the agent needs removes nothing and reports what would go: call again with `with_dependents: true` to proceed. "
+      "Queued: the agent does it at its next contact; an Android device paired over adb is handled at once.",
+      {"device": DEVICE, "name": {"type": "string", "minLength": 1, "maxLength": 300, "description": "Exact name, package name or id."},
+       "kind": {"type": "string", "enum": ["pkg", "flatpak", "snap", "program", "appx", "app"]},
+       "key": {"type": "string", "maxLength": 300, "description": "Windows program reference, as find_installed_software returns it."},
+       "with_dependents": {"type": "boolean", "description": "Linux: also remove the packages that depend on it (after a first call reported them)."}},
+      ("device", "name"), read_only=False)
+def _uninstall(args):
+    from . import removal
+    dev = _device(args["device"])
+    _active(dev)
+    wanted, every = args["name"].casefold(), removal.candidates(dev)
+    found = [c for c in every if any(str(n or "").casefold() == wanted for n in c["names"])
+             and args.get("kind", c["kind"]) == c["kind"] and args.get("key", c.get("key")) == c.get("key")]
+    if not found:
+        close = sorted({c["label"] for c in every if any(wanted in str(n or "").casefold() for n in c["names"])})[:15]
+        raise ToolError(f"No software named \"{args['name']}\" on {dev['hostname']}." + (f" Close matches: {', '.join(close)}." if close else ""))
+    if len(found) > 1:
+        raise ToolError("Several entries match: " + "; ".join(f"{c['label']} (kind {c['kind']}" + (f", key {c['key']}" if c.get("key") else "") + ")"
+                                                         for c in found[:20]) + ". Pass kind (and key for a Windows program).")
+    chosen = found[0]
+    form = {"kind": chosen["kind"], **({"key": chosen["key"]} if chosen.get("key") else {"package": chosen["package"]}),
+            **({"cascade": "1"} if args.get("with_dependents") else {})}
+    try:
+        params = removal.request_params(dev, form)
+    except removal.Refused as e:
+        raise ToolError(str(e))
+    now = params["kind"] == "app" and removal.adb_ready(dev)
+    result = _queued(dev, "remove-package", removal.submit(dev, params), f" : {params['label']}")
+    if now and result["queued"]:
+        result["message"] = "Started through adb: follow it with get_device (recent actions)."
+    return result
 
 
 @tool("list_device_groups", "fleet", "List device groups", L_("Lister les groupes de machines"),

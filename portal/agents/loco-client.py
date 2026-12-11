@@ -854,6 +854,22 @@ def installed_flatpaks():
     return apps[:500]
 
 
+def installed_snaps():
+    """Paquets Snap installés (nom, version, révision, canal suivi, éditeur, notes : base, snapd…), bases comprises."""
+    if not shutil.which("snap"):
+        return []
+    code, out = run(["snap", "list", "--color=never", "--unicode=never"], timeout=120)
+    if code != 0:
+        return []
+    snaps = []
+    for line in out.splitlines()[1:]:
+        f = line.split()
+        if len(f) >= 4 and re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", f[0]):
+            snaps.append({"name": f[0], "version": f[1], "rev": f[2], "tracking": f[3],
+                          "publisher": f[4].rstrip("*✓") if len(f) > 4 else "", "notes": f[5] if len(f) > 5 and f[5] != "-" else ""})
+    return snaps[:500]
+
+
 def system_info():
     """Caractéristiques du poste : noyau, processeur, mémoire, disque racine, démarrage et virtualisation."""
     info = {"kernel": platform.release(), "arch": platform.machine(), "cores": os.cpu_count() or 0}
@@ -1486,7 +1502,7 @@ def scan_local(fam=None):
     Collectée en premier à l'arrivée d'un poste pour peupler sa fiche tout de suite, avant le comptage des mises à jour."""
     fam = fam or family()
     return {"reboot_required": reboot_required(), "packages": installed_packages(fam),
-            "flatpaks": installed_flatpaks(), "system": system_info(), "hardware": hardware_info()}
+            "flatpaks": installed_flatpaks(), "snaps": installed_snaps(), "system": system_info(), "hardware": hardware_info()}
 
 
 def scan(state=None, local=None, refresh=True):
@@ -1648,9 +1664,60 @@ def install_package(cmd):
     return code, "\n".join(logs)
 
 
+# Paquets dont l'agent loco a besoin (son interpréteur, son service, lui-même) : leur retrait est permis, mais loco le
+# signale d'abord — le poste ne contacterait plus loco ensuite.
+AGENT_NEEDS = re.compile(r"^(python3(\.\d+)?(-minimal)?|libpython3(\.\d+)?(-stdlib|-minimal)?|systemd|libsystemd0|loco-client)(:[a-z0-9_]+)?$")
+
+
+def removal_plan(fam, names):
+    """Paquets que retirerait vraiment la désinstallation de ces paquets (simulation, sans rien changer) : les noms
+    demandés et ce qui en dépend. (None, sortie) si la simulation échoue."""
+    if fam == "debian":
+        code, out = run(["apt-get", "-s", "-q", "-o", "Debug::NoLocking=1", "remove", *names], timeout=300)
+        if code != 0:
+            return None, out
+        return [m.group(1) for m in re.finditer(r"^Remv (\S+)", out, re.M)], out
+    tool = "dnf" if shutil.which("dnf") else "yum"
+    code, out = run([tool, "remove", "--assumeno", *names], timeout=300)
+    return parse_dnf_removal(out, code)
+
+
+# Sections du tableau de dnf (dnf 4 et 5) et de yum : ce qui part vraiment. Les dépendances devenues inutiles
+# (« unused dependencies ») partent aussi mais ne dépendent pas du paquet : elles ne demandent pas de confirmation.
+DNF_REMOVED = ("removing", "removing dependent packages", "removing for dependencies")
+DNF_SECTIONS = DNF_REMOVED + ("removing unused dependencies", "removing dependencies")
+
+
+def parse_dnf_removal(out, code):
+    plan, section = [], ""
+    for line in out.splitlines():
+        head = line.strip().rstrip(":").lower()
+        if head in DNF_SECTIONS and not line.startswith(" "):
+            section = head
+            continue
+        if not line.strip():
+            continue
+        if not line.startswith(" "):
+            section = ""                       # « Transaction Summary », séparateurs : fin de la section
+            continue
+        # Une ligne par paquet, décalée d'une espace (« nom  architecture  version  dépôt  taille ») ; un nom trop long
+        # est seul sur sa ligne, la suite plus décalée sur la suivante.
+        name = re.match(r"^ (\S+)", line)
+        if name and section in DNF_REMOVED:
+            plan.append(name.group(1))
+    # dnf --assumeno se termine toujours en échec quand il y a quelque chose à faire (opération refusée) : c'est le
+    # plan qui compte. Sans plan, un échec est un refus de dnf (paquets protégés : dnf, son propre rpm…).
+    if not plan and code != 0:
+        return None, out
+    return plan, out
+
+
 def remove_package(cmd):
     """Désinstalle des paquets nommés : paquet système (apt/dnf selon la famille) ou application Flatpak (kind=flatpak).
-    apt/dnf retirent aussi ce qui dépend du paquet ; Flatpak enlève l'application. Opérations locales, sans réseau."""
+    Paquet système, n'importe lequel : simulation d'abord. Si d'autres paquets partiraient avec lui (ceux qui en
+    dépendent), ou des paquets dont l'agent a besoin, rien n'est retiré sans « cascade » : la sortie les nomme (lignes
+    « @@also … », « @@vital … ») et loco propose « Désinstaller quand même ». Seules les protections d'apt et de dnf
+    eux-mêmes restent (paquets essentiels). Opérations locales, sans réseau."""
     names = [n for n in cmd.get("packages", []) if isinstance(n, str) and n]
     if not names:
         return 1, t("Aucun paquet indiqué.", "No package given.", "Ningún paquete indicado.")
@@ -1658,12 +1725,43 @@ def remove_package(cmd):
         if not shutil.which("flatpak"):
             return 1, t("flatpak n'est pas installé.", "flatpak is not installed.", "flatpak no está instalado.")
         return run(["flatpak", "uninstall", "-y", "--system", *names], timeout=600)
+    if cmd.get("kind") == "snap":
+        if not shutil.which("snap"):
+            return 1, t("snap n'est pas installé.", "snap is not installed.", "snap no está instalado.")
+        # snapd garde un instantané des données 31 jours (snap saved / snap restore) : rien n'est perdu d'un coup.
+        return run(["snap", "remove", *names], timeout=900)
+    if cmd.get("kind", "pkg") != "pkg":
+        return 1, t("Type de logiciel inconnu de cet agent.", "Software type unknown to this agent.", "Tipo de software desconocido para este agente.")
     fam = family()
+    if fam not in ("debian", "rhel"):
+        return 1, t("gestionnaire de paquets non reconnu", "unrecognised package manager", "gestor de paquetes no reconocido")
+    plan, out = removal_plan(fam, names)
+    if plan is None:
+        return 1, out.strip()[-3000:] or t("La simulation de la désinstallation a échoué.", "The removal simulation failed.",
+                                         "La simulación de la desinstalación falló.")
+    if not plan:
+        return 0, t("Rien à désinstaller : ce paquet n'est plus installé.", "Nothing to remove: this package is no longer installed.",
+                    "Nada que desinstalar: este paquete ya no está instalado.")
+    wanted = {n.split(":")[0] for n in names}
+    removed = {p.split(":")[0] for p in plan}
+    also = sorted(removed - wanted)
+    vital = sorted(p for p in removed if AGENT_NEEDS.match(p))
+    if (also or vital) and not cmd.get("cascade"):
+        # Rien n'est retiré sans confirmation : loco montre ce qui partirait et propose « Désinstaller quand même ».
+        lines = [t("Rien n'a été désinstallé : confirmation demandée.", "Nothing was removed: confirmation needed.",
+                   "No se desinstaló nada: se pide confirmación.")]
+        if also:
+            lines.append(t(f"{len(also)} autre(s) paquet(s) en dépendent et partiraient avec : {', '.join(also[:40])}.",
+                           f"{len(also)} other package(s) depend on it and would go too: {', '.join(also[:40])}.",
+                           f"{len(also)} paquete(s) más dependen de él y se irían también: {', '.join(also[:40])}."))
+        if vital:
+            lines.append(t(f"L'agent loco a besoin de {', '.join(vital)} : après ce retrait, le poste ne contactera plus loco.",
+                           f"The loco agent needs {', '.join(vital)}: after this removal, the machine will no longer contact loco.",
+                           f"El agente loco necesita {', '.join(vital)}: tras esta desinstalación, el equipo ya no contactará con loco."))
+        return 1, "\n".join(lines) + "\n@@also " + " ".join(also[:200]) + ("\n@@vital " + " ".join(vital) if vital else "")
     if fam == "debian":
         return run(["apt-get", "-y", "-q", "-o", "DPkg::Lock::Timeout=300", "remove", *names], timeout=600)
-    if fam == "rhel":
-        return run(["dnf" if shutil.which("dnf") else "yum", "-y", "remove", *names], timeout=600)
-    return 1, t("gestionnaire de paquets non reconnu", "unrecognised package manager", "gestor de paquetes no reconocido")
+    return run(["dnf" if shutil.which("dnf") else "yum", "-y", "remove", *names], timeout=600)
 
 
 # --------------------------------------------------------------------------- nouvelle version majeure du système

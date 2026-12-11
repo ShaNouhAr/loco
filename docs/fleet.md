@@ -314,6 +314,21 @@ older agent, an action that had reached its last step says *Result lost* (the de
 arrived; the inventory that follows says what is left). A long installation says since when it has been running; the
 agent stops an installer after 30 minutes.
 
+**Uninstalling any software**: a trash button on each line of a device's software, confirmed before anything starts:
+- **Linux**: every package (dependencies included), Flatpak and Snap. loco first simulates the removal: if other
+  packages would go with it (those that depend on it), or packages the agent needs (python3, systemd), nothing is
+  removed and the device page says what would go, with *Uninstall anyway*. apt and dnf keep their own protections
+  (essential packages).
+- **Windows**: every program of *Installed apps*, installed for the machine or for an account signed in on the device
+  (removed in that person's session), and Microsoft Store apps (for every account, and no longer set up for new
+  ones). loco picks a silent way: Windows Installer, the program's silent command, Inno Setup, NSIS, otherwise winget;
+  an uninstaller that would only open a window is marked *by hand* (start it from the remote desktop). An uninstaller
+  that waits for a window is stopped after five minutes.
+- **Android**: every app installed by a person (system apps stay). A device paired over adb is handled at once,
+  with no question on it; otherwise the loco app asks Android, which shows its confirmation on the device.
+
+The loco agent itself is removed with *Remove the agent*. The MCP tool `uninstall_software` does the same.
+
 **Waking a device that is off** (Wake-on-LAN): *Wake* button in My fleet and on the device's page. It only appears if
 the device had a connected Ethernet card at its last contact, never over Wi-Fi, and if the server or a device that is on is on the
 same network: a wake-up packet does not cross routers. The device's page shows its cards and, otherwise, why

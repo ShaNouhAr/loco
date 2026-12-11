@@ -621,6 +621,65 @@ class TestContainersInMyFleet(BrowserTest):
         expect(self.page.locator("#conteneurs").get_by_role("switch", name="npm géré par loco")).to_be_checked()
 
 
+class TestUninstallFromTheDevicePage(BrowserTest):
+    """Désinstaller n'importe quel logiciel depuis la fiche : corbeille sur chaque programme Windows (et application du
+    Store), confirmation, état « en attente » sur la ligne ; sous Linux, la confirmation de ce qui partirait avec — sans
+    rien faire déborder, du bureau au téléphone."""
+    APPS = [{"name": "7-Zip 24.09 (x64 edition)", "version": "24.09", "publisher": "Igor Pavlov", "key": "m64:{3E4A1F2B-1C2D-4E5F-8A9B-0C1D2E3F4A5B}", "how": "msi"},
+            {"name": "Discord avec un nom de programme assez long pour tenir sur deux lignes", "version": "1.0.9200", "publisher": "Discord Inc.",
+             "key": "u:S-1-5-21-1111111111-2222222222-3333333333-1001:Discord", "how": "quiet", "user": "ninou"},
+            {"name": "Vieux pilote", "version": "1.0", "publisher": "ACME", "key": "m32:Vieux pilote", "how": "none"}]
+
+    def test_windows_programs_and_store_apps(self):
+        agent = Agent(WINDOWS, "192.168.47.30")
+        agent.enroll()
+        agent.checkin({"updates": [], "apps": self.APPS, "store_apps": [{"name": "Microsoft.BingWeather", "version": "4.53", "publisher": "8wekyb3d8bbwe", "signature": "Store"}]})
+        dev = device(agent.uid)
+        for width in (1440, 760, 390):
+            with self.subTest(width=width):
+                self.page.set_viewport_size({"width": width, "height": 900})
+                self.page.goto(f"/fleet/{dev['id']}#logiciels")
+                row = self.page.locator("#installed tbody tr", has_text="7-Zip")
+                expect(row.get_by_role("button", name="Désinstaller 7-Zip 24.09 (x64 edition)")).to_be_visible()
+                expect(self.page.locator("#installed tbody tr", has_text="Discord")).to_contain_text("pour ninou")
+                expect(self.page.locator("#installed tbody tr", has_text="Vieux pilote")).to_contain_text("à la main")
+                expect(self.page.locator("#store-apps").get_by_role("button", name="Désinstaller Microsoft.BingWeather")).to_be_visible()
+                self.assertLessEqual(self.overflow(), 0)
+        self.page.set_viewport_size(DESKTOP)
+        self.page.goto(f"/fleet/{dev['id']}#logiciels")
+        self.page.locator("#installed tbody tr", has_text="7-Zip").get_by_role("button", name="Désinstaller 7-Zip 24.09 (x64 edition)").click()
+        expect(self.page.locator("dialog[open]")).to_contain_text("Windows Installer le retire sans fenêtre")
+        self.confirm()
+        expect(self.page.locator("#installed tbody tr", has_text="7-Zip")).to_contain_text("désinstallation en attente", timeout=LONG)
+        self.assertEqual(agent.checkin().get_json()["commands"][0]["kind"], "program")
+
+    def test_linux_asks_before_taking_dependants(self):
+        agent = Agent(LINUX, "192.168.47.31")
+        agent.enroll()
+        packages = [{"name": "curl", "version": "8.14", "arch": "amd64", "manual": True, "size": 1},
+                    {"name": "libcurl4t64", "version": "8.14", "arch": "amd64", "manual": False, "size": 1}]
+        agent.checkin({"updates": [], "packages": packages})
+        dev = device(agent.uid)
+        self.page.goto(f"/fleet/{dev['id']}#paquets")
+        self.page.locator("#packages tbody tr", has_text="libcurl4t64").get_by_role("button", name="Désinstaller libcurl4t64").click()
+        self.confirm()
+        expect(self.page.locator("#packages tbody tr", has_text="libcurl4t64")).to_contain_text("désinstallation en attente", timeout=LONG)
+        cmd = agent.checkin().get_json()["commands"][0]
+        agent.result(cmd["id"], "failed", "Rien n'a été désinstallé : confirmation demandée.\n@@also curl")
+        for width in (1440, 390):
+            with self.subTest(width=width):
+                self.page.set_viewport_size({"width": width, "height": 900})
+                self.page.goto(f"/fleet/{dev['id']}#paquets")
+                note = self.page.locator(".removal-confirm")
+                expect(note).to_contain_text("1 autre paquet en dépend et partirait avec : curl.")
+                expect(note.get_by_role("button", name="Désinstaller quand même")).to_be_visible()
+                self.assertLessEqual(self.overflow(), 0)
+        self.page.set_viewport_size(DESKTOP)
+        self.page.goto(f"/fleet/{dev['id']}#historique")
+        expect(self.page.locator("[data-panel=historique]")).to_contain_text("à confirmer")
+        expect(self.page.locator("[data-panel=historique]")).not_to_contain_text("@@also")
+
+
 class TestRefreshInPlace(BrowserTest):
     """Mon parc suit le parc sans se recharger : seules les zones marquées [data-refresh] sont remplacées."""
 

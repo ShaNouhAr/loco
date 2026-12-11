@@ -26,7 +26,7 @@ GROUPS = [
         ("fleet.reboot", L_("Redémarrer les appareils"), L_("Redémarrage direct ou après une mise à jour."), ("fleet.view",), True),
         ("fleet.block", L_("Bloquer des mises à jour"), L_("Empêcher l'installation d'une mise à jour sur tout le parc ou un groupe, et lever ce blocage."), ("fleet.view",), True),
         ("fleet.wake", L_("Réveiller les appareils"), L_("Allumer à distance un poste éteint, branché en Ethernet sur un réseau joignable (Wake-on-LAN)."), ("fleet.view",), False),
-        ("fleet.remove", L_("Retirer les agents et appareils"), L_("Désinstaller l'agent ou oublier un appareil."), ("fleet.view",), True),
+        ("fleet.remove", L_("Désinstaller des logiciels et retirer des agents"), L_("Désinstaller un logiciel d'un appareil (paquet, programme, application), retirer l'agent loco ou oublier un appareil."), ("fleet.view",), True),
         ("fleet.addresses", L_("Gérer le plan d'adressage"), L_("Analyser les réseaux du serveur loco (appareils présents, adresse MAC, nom DNS) et noter une adresse IP (réservée, imprimante…) sur la page Adresses IP."), ("fleet.view",), False),
         ("fleet.settings", L_("Configurer le parc"), L_("Seuil des pastilles, clé d'inscription et adresses du serveur annoncées aux agents."), ("fleet.view",), True),
         ("remote.terminal", L_("Ouvrir un terminal distant"), L_("Shell root ou PowerShell SYSTEM : contrôle privilégié du poste."), ("fleet.view",), True),

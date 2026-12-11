@@ -209,6 +209,7 @@ class LocoService : Service() {
             val cmd = commands.getJSONObject(i)
             when (cmd.optString("action")) {
                 "install-apk" -> work.execute { Apps(this, agent.store).run(cmd) }
+                "remove-package" -> work.execute { Apps(this, agent.store).remove(cmd) }
                 "uninstall" -> work.execute { leave(cmd) }
                 else -> work.execute { Apps(this, agent.store).unsupported(cmd) }
             }

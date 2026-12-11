@@ -18,7 +18,7 @@ import java.util.concurrent.ConcurrentHashMap
  *  et reste de toute façon proposée par une notification : rien ne s'installe sans que la personne touche « Installer ». */
 class InstallReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val session = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
+        val session = intent.getIntExtra(EXTRA_REQUEST, intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1))
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             @Suppress("DEPRECATION")
@@ -31,9 +31,12 @@ class InstallReceiver : BroadcastReceiver() {
 
     companion object {
         private const val ACTION = "org.loco.agent.INSTALL_STATUS"
+        /** Numéro d'une demande sans session (désinstallation) : négatif, il ne croise jamais une session d'installation. */
+        private const val EXTRA_REQUEST = "org.loco.agent.REQUEST"
 
         fun sender(context: Context, session: Int): IntentSender {
             val i = Intent(context, InstallReceiver::class.java).setAction(ACTION)
+            if (session < 0) i.putExtra(EXTRA_REQUEST, session)
             // Modifiable : Android y ajoute l'état de l'installation. Intention explicite, vers ce seul récepteur.
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
             return PendingIntent.getBroadcast(context, session, i, flags).intentSender
@@ -72,7 +75,10 @@ object Installs {
         val name = names[session] ?: "loco"
         pending[session] = name to Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         confirming[session]?.let { report -> Thread(report, "loco-confirm").start() }
-        show(context, session, context.getString(R.string.apps_confirm_title, name), context.getString(R.string.apps_confirm_text),
+        // Numéro négatif : une désinstallation (pas de session), avec ses propres mots.
+        val remove = session < 0
+        show(context, session, context.getString(if (remove) R.string.apps_remove_confirm_title else R.string.apps_confirm_title, name),
+            context.getString(if (remove) R.string.apps_remove_confirm_text else R.string.apps_confirm_text),
             Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), TAG)
     }
 

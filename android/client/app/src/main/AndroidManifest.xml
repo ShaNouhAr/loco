@@ -23,6 +23,8 @@
     <!-- Applications déployées depuis loco : installation avec la confirmation d'Android ; sur Android 12+, mise à jour
          sans confirmation des applications que loco a lui-même installées. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Désinstaller une application à la demande de loco : Android affiche toujours sa confirmation sur l'appareil. -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <!-- Session d'écran ouverte depuis loco : l'écran en veille est rallumé, pour que la personne qui prend la main
          arrive sur l'écran de verrouillage et puisse saisir le code (voir Wake). Rien n'est déverrouillé. -->

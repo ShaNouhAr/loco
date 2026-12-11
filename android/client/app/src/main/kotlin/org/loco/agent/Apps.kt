@@ -41,6 +41,46 @@ class Apps(private val context: Context, private val store: Store) {
         report(id, if (failed) "failed" else "success", lines.joinToString("\n"), withInventory = true)
     }
 
+    /** Commande « remove-package » (application) : Android demande toujours la confirmation sur l'appareil, sauf
+     *  pour une application que loco a lui-même installée (Android 12 et plus le permet alors sans question). */
+    fun remove(cmd: JSONObject) {
+        val id = cmd.getLong("id")
+        val all = cmd.optJSONArray("packages") ?: JSONArray()
+        val lines = ArrayList<String>()
+        var failed = false
+        for (i in 0 until all.length()) {
+            val pkg = all.optString(i)
+            val name = cmd.optString("label").ifEmpty { pkg }
+            lines.add(try {
+                if (pkg == context.packageName) refuse(R.string.apps_remove_self)
+                if (installedInfo(pkg) == null) context.getString(R.string.apps_remove_absent, name)
+                else uninstall(id, pkg, name)
+            } catch (e: Exception) {
+                failed = true
+                context.getString(R.string.apps_failed, name, e.message ?: e.javaClass.simpleName)
+            })
+        }
+        report(id, if (failed) "failed" else "success", lines.joinToString("\n"), withInventory = true)
+    }
+
+    private fun uninstall(cmdId: Long, pkg: String, name: String): String {
+        progress(cmdId, "uninstall", name, 1, 1)
+        val request = -1 - (cmdId % 1_000_000).toInt()                // négatif : jamais une session d'installation
+        val waiter = Installs.expect(request, name) { progress(cmdId, "confirm", name, 1, 1) }
+        try {
+            context.packageManager.packageInstaller.uninstall(pkg, InstallReceiver.sender(context, request))
+            val result = try { waiter.get(WAIT_MINUTES, TimeUnit.MINUTES) } catch (_: TimeoutException) { null }
+                ?: refuse(R.string.apps_remove_not_confirmed)
+            if (result.status != PackageInstaller.STATUS_SUCCESS) {
+                refuse(if (result.status == PackageInstaller.STATUS_FAILURE_ABORTED) R.string.apps_remove_refused else R.string.apps_remove_error,
+                    result.message.ifEmpty { result.status.toString() })
+            }
+            return context.getString(R.string.apps_removed, name)
+        } finally {
+            Installs.forget(context, request)
+        }
+    }
+
     /** Action que l'application Android ne sait pas faire : le dire au lieu de laisser la commande expirer. */
     fun unsupported(cmd: JSONObject) = report(cmd.getLong("id"), "failed", context.getString(R.string.apps_unsupported))
 
