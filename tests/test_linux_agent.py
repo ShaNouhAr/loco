@@ -203,6 +203,7 @@ class TestRhelScanIsNonInteractive(unittest.TestCase):
              mock.patch.object(agent.shutil, "which", lambda name: "/usr/bin/dnf" if name == "dnf" else None), \
              mock.patch.object(agent, "installed_packages", lambda fam: []), \
              mock.patch.object(agent, "installed_flatpaks", lambda: []), \
+             mock.patch.object(agent, "installed_snaps", lambda: []), \
              mock.patch.object(agent, "system_info", lambda: {}), \
              mock.patch.object(agent, "flatpak_updates", lambda: 0), \
              mock.patch.object(agent, "reboot_required", lambda: False):
@@ -217,6 +218,7 @@ class TestScanIncludesInventory(unittest.TestCase):
              mock.patch.object(agent, "run", fake_run({})), \
              mock.patch.object(agent, "installed_packages", lambda fam: [{"name": "bash"}]), \
              mock.patch.object(agent, "installed_flatpaks", lambda: [{"id": "org.x.Y"}]), \
+             mock.patch.object(agent, "installed_snaps", lambda: []), \
              mock.patch.object(agent, "system_info", lambda: {"kernel": "6.1"}), \
              mock.patch.object(agent, "flatpak_updates", lambda: 0), \
              mock.patch.object(agent, "reboot_required", lambda: False):
