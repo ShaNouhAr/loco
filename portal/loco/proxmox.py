@@ -603,9 +603,10 @@ def proxmox_link():
     # L'instance n'existe pour rien d'autre qu'une confirmation tant que l'empreinte n'est pas confirmée (vide = aucun
     # appel) ; une demande laissée sans suite est oubliée au bout d'un quart d'heure.
     conn.execute("DELETE FROM proxmox_hosts WHERE fingerprint='' AND offered_at<?", (time.time() - OFFER_TTL,))
-    conn.execute("INSERT INTO proxmox_hosts (name, host, port, token_id, secret, offered, offered_at, created_at, created_by) "
-                 "VALUES (?,?,?,?,?,?,?,?,?)", (form.get("name", "").strip()[:60] or host, host, port, token_id, _seal(secret),
-                                                offered, time.time(), _stamp(), g.user["username"]))
+    # Conteneurs gérés par défaut : l'agent y est posé dès que le serveur est relié par SSH (interrupteur de sa page).
+    conn.execute("INSERT INTO proxmox_hosts (name, host, port, token_id, secret, offered, offered_at, created_at, created_by, lxc_auto) "
+                 "VALUES (?,?,?,?,?,?,?,?,?,1)", (form.get("name", "").strip()[:60] or host, host, port, token_id, _seal(secret),
+                                                  offered, time.time(), _stamp(), g.user["username"]))
     conn.commit()
     return _linked()
 

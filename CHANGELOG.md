@@ -2,6 +2,10 @@
 
 # Changelog
 
+## 2.228.1 — 2026-12-11
+
+- **All containers managed by default.** *Install the agent automatically in the containers* is now on by default, servers already linked included: loco installs its agent in every running container of the node linked over SSH, except those you uncheck on the server's page.
+
 ## 2.228.0 — 2026-12-11
 
 - **Choose which Proxmox containers loco manages.** The server's page gets an *LXC containers* section: a switch per container, and *Install the agent automatically in the containers* for all of them, new ones included, except those you uncheck. Checked, loco installs its agent and the container becomes a device of My fleet; unchecked, loco uninstalls the agent and the device leaves My fleet; checked again, the agent comes back. loco aligns the containers at each scan of the node (every 10 minutes while containers are managed), tries a failed attempt again later (1 hour, then 2, 4… up to 24 hours) or at once with *Retry*, and only takes over a container that runs another loco server's agent when you check it yourself. *Remove the agent* or *Forget* on a container's device unchecks it. My fleet now shows only the managed containers: the *Install the agent* button and selection action of 2.227.0 give way to this page, and the right becomes *Manage Proxmox containers*.

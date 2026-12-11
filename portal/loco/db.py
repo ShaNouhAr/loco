@@ -1147,6 +1147,11 @@ MIGRATIONS = [
         SELECT lxc_host, lxc_vmid, 1, 'loco' FROM devices
         WHERE lxc_host IS NOT NULL AND lxc_vmid IS NOT NULL AND state != 'removed' AND lxc_host IN (SELECT id FROM proxmox_hosts);
     """,
+    # 69 : par défaut, loco gère tous les conteneurs (choix de l'utilisateur) : l'interrupteur du nœud s'allume, sauf
+    # pour les conteneurs décochés un par un.
+    """
+    UPDATE proxmox_hosts SET lxc_auto = 1;
+    """,
 ]
 
 

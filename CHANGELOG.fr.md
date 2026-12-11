@@ -2,6 +2,10 @@
 
 # Journal des versions
 
+## 2.228.1 — 2026-12-11
+
+- **Tous les conteneurs gérés par défaut.** *Installer l'agent automatiquement dans les conteneurs* est désormais allumé par défaut, serveurs déjà reliés compris : loco pose son agent dans chaque conteneur qui tourne sur le nœud relié par SSH, sauf ceux que vous décochez sur la page du serveur.
+
 ## 2.228.0 — 2026-12-11
 
 - **Choisir les conteneurs Proxmox que loco gère.** La page du serveur gagne une section *Conteneurs LXC* : un interrupteur par conteneur, et *Installer l'agent automatiquement dans les conteneurs* pour tous, nouveaux compris, sauf ceux que vous décochez. Coché, loco pose son agent et le conteneur devient un poste de Mon parc ; décoché, loco désinstalle l'agent et le poste quitte Mon parc ; recoché, l'agent revient. loco aligne les conteneurs à chaque relevé du nœud (toutes les 10 minutes tant que des conteneurs sont gérés), refait plus tard un essai en échec (1 heure, puis 2, 4… jusqu'à 24 heures) ou tout de suite avec *Réessayer*, et ne reprend un conteneur où tourne l'agent d'un autre serveur loco que si vous le cochez vous-même. *Retirer l'agent* ou *Oublier* sur le poste d'un conteneur le décochent. Mon parc ne montre plus que les conteneurs gérés : le bouton *Installer l'agent* et l'action de sélection de la 2.227.0 cèdent la place à cette page, et le droit devient *Gérer les conteneurs Proxmox*.

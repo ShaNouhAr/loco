@@ -2,6 +2,10 @@
 
 # Registro de cambios
 
+## 2.228.1 — 2026-12-11
+
+- **Todos los contenedores gestionados por defecto.** *Instalar el agente automáticamente en los contenedores* está ahora activado por defecto, incluidos los servidores ya vinculados: loco instala su agente en cada contenedor en marcha del nodo vinculado por SSH, salvo los que desmarque en la página del servidor.
+
 ## 2.228.0 — 2026-12-11
 
 - **Elegir qué contenedores Proxmox gestiona loco.** La página del servidor gana una sección *Contenedores LXC*: un interruptor por contenedor, e *Instalar el agente automáticamente en los contenedores* para todos, incluidos los nuevos, salvo los que desmarque. Marcado, loco instala su agente y el contenedor se convierte en un equipo de Mi parque; desmarcado, loco desinstala el agente y el equipo sale de Mi parque; marcado de nuevo, el agente vuelve. loco alinea los contenedores en cada análisis del nodo (cada 10 minutos mientras haya contenedores gestionados), repite más tarde un intento fallido (1 hora, luego 2, 4… hasta 24 horas) o enseguida con *Reintentar*, y solo toma un contenedor con el agente de otro servidor loco si usted lo marca. *Retirar el agente* u *Olvidar* en el equipo de un contenedor lo desmarcan. Mi parque ya solo muestra los contenedores gestionados: el botón *Instalar el agente* y la acción de selección de la 2.227.0 dejan paso a esta página, y el permiso pasa a ser *Gestionar los contenedores Proxmox*.

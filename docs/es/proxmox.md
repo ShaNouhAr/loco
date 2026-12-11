@@ -73,7 +73,8 @@ su vuelta.
 
 La sección *Contenedores LXC* de la página del servidor lista sus contenedores e indica cuáles **gestiona loco**: un
 interruptor por contenedor, e *Instalar el agente automáticamente en los contenedores* para todos, incluidos los nuevos,
-salvo los que desmarque. Un contenedor que ya tiene el agente de loco sigue gestionado.
+salvo los que desmarque — **activado por defecto**, incluidos los servidores ya vinculados. Un contenedor que ya
+tiene el agente de loco sigue gestionado.
 
 - **Marcado:** loco instala su agente en el contenedor por el vínculo SSH del nodo (`pct push` y luego `pct exec`; se
   añade python3 si falta) y lo inscribe con la clave del servidor. El contenedor se convierte en **un equipo como

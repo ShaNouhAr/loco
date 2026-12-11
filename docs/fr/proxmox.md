@@ -73,7 +73,7 @@ son retour.
 
 La section *Conteneurs LXC* de la page du serveur liste ses conteneurs et dit lesquels **loco gère** : un interrupteur par
 conteneur, et *Installer l'agent automatiquement dans les conteneurs* pour tous, nouveaux compris, sauf ceux que vous
-décochez. Un conteneur qui a déjà l'agent loco reste géré.
+décochez — **allumé par défaut**, serveurs déjà reliés compris. Un conteneur qui a déjà l'agent loco reste géré.
 
 - **Coché :** loco pose son agent dans le conteneur par la liaison SSH du nœud (`pct push`, puis `pct exec` ; python3 est
   ajouté s'il manque) et l'inscrit avec la clé du serveur. Le conteneur devient **un poste comme les autres** dans Mon

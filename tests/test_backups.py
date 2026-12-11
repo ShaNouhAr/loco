@@ -132,6 +132,10 @@ class TestFeature(BackupTest):
 
 
 class TestLink(BackupTest):
+    def test_its_containers_are_managed_by_default(self):
+        """Choix de l'utilisateur : un serveur relié gère d'office ses conteneurs LXC (sauf ceux décochés sur sa page)."""
+        self.assertEqual(self.link()["lxc_auto"], 1)
+
     def test_nothing_is_sent_before_the_certificate_is_confirmed(self):
         row = self.link(confirm=False)
         self.assertEqual(row["fingerprint"], "")

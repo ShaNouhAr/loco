@@ -73,7 +73,8 @@ it comes back.
 
 The *LXC containers* section of the server's page lists its containers and says which ones **loco manages**: a switch per
 container, and *Install the agent automatically in the containers* for all of them, new ones included, except those you
-uncheck. A container that already has the loco agent stays managed.
+uncheck — **on by default**, servers already linked included. A container that already has the loco agent stays
+managed.
 
 - **Checked:** loco installs its agent in the container over the node's SSH link (`pct push`, then `pct exec`; python3 is
   added if missing) and enrolls it with the server's key. The container becomes **a device like any other** in My fleet:

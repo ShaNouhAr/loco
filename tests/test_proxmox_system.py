@@ -976,6 +976,24 @@ class TestContainers(ProxmoxSystemTest):
         self.idle()
         self.assertEqual(tuple(self.device(dev_id))[1:], (None, None))
 
+    def test_servers_already_linked_manage_their_containers_after_the_upgrade(self):
+        """Migration 69 : l'interrupteur du nœud s'allume sur les serveurs déjà reliés (choix de l'utilisateur)."""
+        import sqlite3
+        import tempfile
+        from pathlib import Path
+        from loco import config, db
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, "portal.db")
+            with sqlite3.connect(path) as conn:
+                for script in db.MIGRATIONS[:-1]:
+                    conn.executescript(script)
+                conn.execute(f"PRAGMA user_version={len(db.MIGRATIONS) - 1}")
+                conn.execute("INSERT INTO proxmox_hosts (name, host, port, token_id, secret, created_at) VALUES ('pve', '192.0.2.10', 8006, 'x', 'x', '')")
+            with mock.patch.object(config, "DB_PATH", str(path)), mock.patch.object(config, "STATE", directory):
+                self.assertEqual(db.migrate(), len(db.MIGRATIONS))
+                with db.transaction() as conn:
+                    self.assertEqual(conn.execute("SELECT lxc_auto FROM proxmox_hosts").fetchone()[0], 1)
+
     def test_a_task_left_by_the_agentless_updates_fails_plainly(self):
         """Mise à jour sans agent (2.226) encore en file au passage à cette version : refusée, dite, rien de lancé."""
         row = self.lxc_host()
