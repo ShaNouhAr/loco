@@ -71,19 +71,26 @@ su vuelta.
 
 ## Contenedores LXC
 
-Los contenedores LXC del nodo vinculado por SSH aparecen en Mi parque. Un contenedor **con el agente de loco es un
-equipo como cualquier otro**: sus actualizaciones se buscan solas y se cuentan, y *Actualizar todo*, las
-planificaciones, los grupos, los filtros, el terminal, los archivos y los scripts se le aplican; su fila indica qué
-contenedor es (*LXC 106 · Proxmox (pve)*). Si está detenido, *Iniciar* (en lugar de *Despertar*) lo inicia a través de
-su nodo.
+La sección *Contenedores LXC* de la página del servidor lista sus contenedores e indica cuáles **gestiona loco**: un
+interruptor por contenedor, e *Instalar el agente automáticamente en los contenedores* para todos, incluidos los nuevos,
+salvo los que desmarque. Un contenedor que ya tiene el agente de loco sigue gestionado.
 
-Un contenedor **sin el agente** tiene su propia fila, con su sistema y su dirección, y un botón *Instalar el agente*
-(*Más › Instalar el agente en los contenedores* para los marcados): loco envía el instalador del agente Linux al
-contenedor por el vínculo SSH del nodo (`pct push` y luego `pct exec`; se añade python3 si falta), lo inscribe con la
-clave del servidor y el contenedor se une a los equipos. El instalador, que lleva la clave de inscripción, se escribe en
-el nodo solo para root y se borra enseguida. Un agente instalado a mano también se reconoce, en el siguiente análisis
-del nodo. El contenedor debe estar en marcha, en el nodo vinculado por SSH, con systemd (Debian, Ubuntu, Rocky Linux,
-AlmaLinux…).
+- **Marcado:** loco instala su agente en el contenedor por el vínculo SSH del nodo (`pct push` y luego `pct exec`; se
+  añade python3 si falta) y lo inscribe con la clave del servidor. El contenedor se convierte en **un equipo como
+  cualquier otro** en Mi parque: sus actualizaciones se buscan solas y se cuentan, y *Actualizar todo*, las
+  planificaciones, los grupos, los filtros, el terminal, los archivos y los scripts se le aplican; su fila indica qué
+  contenedor es (*LXC 106 · Proxmox (pve)*), e *Iniciar* (en lugar de *Despertar*) lo inicia a través de su nodo si está
+  detenido. El instalador, que lleva la clave de inscripción, se escribe en el nodo solo para root y se borra enseguida.
+- **Desmarcado:** loco desinstala el agente del contenedor y el equipo sale de Mi parque, con su historial. *Retirar el
+  agente* u *Olvidar* en la ficha del equipo también lo desmarcan, para que loco no lo reinstale.
+- **Marcado de nuevo:** loco reinstala el agente (un equipo nuevo).
+
+loco alinea los contenedores con estas elecciones en cada análisis del nodo (cada 10 minutos mientras haya contenedores
+gestionados), para los que están en marcha en el nodo vinculado por SSH; un contenedor detenido se trata al iniciarse. Un
+intento fallido espera antes del siguiente (1 hora, luego 2, 4… hasta 24 horas) — *Reintentar* lo lanza enseguida. Un
+contenedor con el agente de otro servidor loco solo se toma si usted lo marca. Un agente instalado a mano se reconoce en
+el siguiente análisis. Los contenedores gestionados que aún no tienen el agente aparecen en Mi parque con el estado de su
+instalación; los demás no. El contenedor necesita systemd (Debian, Ubuntu, Rocky Linux, AlmaLinux…).
 
 ## Terminal
 
@@ -92,7 +99,7 @@ AlmaLinux…).
 ## Permisos
 
 *Consultar Proxmox*, *Actualizar Proxmox* (buscar e instalar), *Reiniciar Proxmox*, *Abrir un terminal
-de Proxmox*, *Instalar el agente en los contenedores Proxmox*, *Vincular servidores Proxmox* (también el vínculo SSH). Ningún perfil incluido los concede, salvo
+de Proxmox*, *Gestionar los contenedores Proxmox*, *Vincular servidores Proxmox* (también el vínculo SSH). Ningún perfil incluido los concede, salvo
 Administrador.
 
 ---

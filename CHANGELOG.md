@@ -2,6 +2,10 @@
 
 # Changelog
 
+## 2.228.0 — 2026-12-11
+
+- **Choose which Proxmox containers loco manages.** The server's page gets an *LXC containers* section: a switch per container, and *Install the agent automatically in the containers* for all of them, new ones included, except those you uncheck. Checked, loco installs its agent and the container becomes a device of My fleet; unchecked, loco uninstalls the agent and the device leaves My fleet; checked again, the agent comes back. loco aligns the containers at each scan of the node (every 10 minutes while containers are managed), tries a failed attempt again later (1 hour, then 2, 4… up to 24 hours) or at once with *Retry*, and only takes over a container that runs another loco server's agent when you check it yourself. *Remove the agent* or *Forget* on a container's device unchecks it. My fleet now shows only the managed containers: the *Install the agent* button and selection action of 2.227.0 give way to this page, and the right becomes *Manage Proxmox containers*.
+
 ## 2.227.0 — 2026-12-11
 
 - **Proxmox containers are devices like the others.** An LXC container with the loco agent is a device of My fleet: its updates are checked on their own and counted, and *Update all*, schedules, groups, filters, terminal, files and scripts apply to it; its row says which container it is (*LXC 106 · Proxmox (pve)*) and, when it is stopped, *Start* starts it through its node. A container without the agent shows its system and address, and *Install the agent* (or *More › Install the agent in the containers* for the checked ones) installs it over the node's SSH link — nothing to type, and the enrollment key is never kept on the node. An agent installed by hand is recognized at the next scan of the node. This replaces the agentless updates of 2.226.0, whose status stayed "not checked" until someone clicked; the right becomes *Install the agent in Proxmox containers*.

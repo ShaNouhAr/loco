@@ -71,17 +71,26 @@ it comes back.
 
 ## LXC containers
 
-The LXC containers of the node linked over SSH appear in My fleet. A container **with the loco agent is a device like
-any other**: its updates are checked on their own and counted, and *Update all*, schedules, groups, filters, terminal,
-files and scripts apply to it; its row says which container it is (*LXC 106 · Proxmox (pve)*). When it is stopped,
-*Start* (in place of *Wake*) starts it through its node.
+The *LXC containers* section of the server's page lists its containers and says which ones **loco manages**: a switch per
+container, and *Install the agent automatically in the containers* for all of them, new ones included, except those you
+uncheck. A container that already has the loco agent stays managed.
 
-A container **without the agent** has a row of its own, with its system and address, and an *Install the agent* button
-(*More › Install the agent in the containers* for the checked ones): loco pushes the Linux agent's installer into the
-container over the node's SSH link (`pct push`, then `pct exec`; python3 is added if missing), enrolls it with the
-server's key, and the container joins the devices. The installer, which carries the enrollment key, is written on the
-node for root only and deleted right after. An agent installed by hand is recognized too, at the next scan of the node.
-The container must be running, on the node linked over SSH, with systemd (Debian, Ubuntu, Rocky Linux, AlmaLinux…).
+- **Checked:** loco installs its agent in the container over the node's SSH link (`pct push`, then `pct exec`; python3 is
+  added if missing) and enrolls it with the server's key. The container becomes **a device like any other** in My fleet:
+  its updates are checked on their own and counted, and *Update all*, schedules, groups, filters, terminal, files and
+  scripts apply to it; its row says which container it is (*LXC 106 · Proxmox (pve)*), and *Start* (in place of *Wake*)
+  starts it through its node when it is stopped. The installer, which carries the enrollment key, is written on the
+  node for root only and deleted right after.
+- **Unchecked:** loco uninstalls the agent from the container and the device leaves My fleet, with its history.
+  *Remove the agent* or *Forget* on the device page unchecks it too, so that loco does not reinstall it.
+- **Checked again:** loco reinstalls the agent (a new device).
+
+loco aligns the containers with these choices at each scan of the node (every 10 minutes while containers are managed),
+for those that run on the node linked over SSH; a stopped container is handled when it starts. A failed attempt waits
+before the next one (1 hour, then 2, 4… up to 24 hours) — *Retry* starts it at once. A container that runs the agent of
+another loco server is only taken over when you check it yourself. An agent installed by hand is recognized at the next
+scan. Managed containers still without the agent appear in My fleet with the state of their installation; the others
+stay out of it. The container needs systemd (Debian, Ubuntu, Rocky Linux, AlmaLinux…).
 
 ## Terminal
 
@@ -90,7 +99,7 @@ The container must be running, on the node linked over SSH, with systemd (Debian
 ## Rights
 
 *View Proxmox*, *Update Proxmox* (check and install), *Restart Proxmox*, *Open a Proxmox
-terminal*, *Install the agent in Proxmox containers*, *Link Proxmox servers* (also the SSH link). No shipped profile grants them, except
+terminal*, *Manage Proxmox containers*, *Link Proxmox servers* (also the SSH link). No shipped profile grants them, except
 Administrator.
 
 ---

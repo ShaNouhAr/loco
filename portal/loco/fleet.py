@@ -3303,6 +3303,9 @@ def fleet_action(dev_id):
     require(permissions.ACTION_PERMISSIONS[action])
     if request.form.get("reboot") == "1":
         require("fleet.reboot")
+    if action in ("forget", "uninstall") and dev["lxc_host"] is not None:
+        from . import proxmox_system
+        proxmox_system.forget_choice(db(), dev, g.user["username"])     # conteneur : loco ne réinstalle pas l'agent
     if action == "forget":
         db().execute("DELETE FROM devices WHERE id=?", (dev_id,))
         db().commit()
@@ -3575,35 +3578,6 @@ def _split_selection(raw_ids):
         except (ValueError, TypeError):
             pass
     return devices, ha, px, lxc
-
-
-@app.route("/fleet/lxc-agent-selected", methods=["POST"])
-@login_required
-def fleet_lxc_agent_selected():
-    """Installe l'agent loco dans les conteneurs LXC cochés (« lxc-<hôte>-<vmid> ») : chacun devient un poste. Les
-    postes, Home Assistant et Proxmox cochés sont laissés."""
-    require("proxmox.lxc_agent")
-    raw = request.form.getlist("ids")
-    if not raw or len(raw) > 5000:
-        abort(400)
-    targets = _split_selection(raw)[3]
-    if not targets:
-        flash(_("Aucun conteneur sans agent dans la sélection : seuls les conteneurs LXC pas encore inscrits sont concernés."), "error")
-        return {"ok": True, "count": 0}
-    count = 0
-    if scope.whole() and features.enabled("proxmox"):
-        from . import proxmox_system
-        for host_id, vmid in sorted(targets):
-            row = db().execute("SELECT * FROM proxmox_hosts WHERE id=? AND fingerprint!=''", (host_id,)).fetchone()
-            if row is not None:
-                count += proxmox_system.lxc_action(row, vmid, "lxc-agent")
-    if count:
-        flash(n_("Installation de l'agent lancée dans %(num)s conteneur : il rejoint les postes de Mon parc dès son inscription.",
-                 "Installation de l'agent lancée dans %(num)s conteneurs : ils rejoignent les postes de Mon parc dès leur inscription.", count), "ok")
-    if len(targets) > count:
-        flash(n_("%(num)s conteneur laissé : arrêté, nœud non relié par SSH, ou installation déjà en cours.",
-                 "%(num)s conteneurs laissés : arrêtés, nœud non relié par SSH, ou installation déjà en cours.", len(targets) - count), "error")
-    return {"ok": True, "count": count}
 
 
 def _px_bulk(px_ids, what="update", reboot=False):

@@ -21,10 +21,10 @@ import subprocess
 import threading
 import time
 
-from flask import abort, flash, g, redirect, render_template, request, session, url_for
+from flask import abort, flash, g, has_request_context, redirect, render_template, request, session, url_for
 
 from . import app, config, homeassistant, proxmox
-from .i18n import L_, _
+from .i18n import L_, _, n_
 from .auth import audit, can, login_required, require
 from .db import connect, db, lease
 from .util import back
@@ -43,6 +43,8 @@ API_STALE = 600                 # ressources (API) montrées dans Mon parc : rel
 QUICK, APT_UPDATE = 40, 600     # secondes : un relevé ; la relecture des dépôts (apt-get update)
 POLL, LOST, UPGRADE_MAX = 10, 900, 4 * 3600     # suivi d'une mise à jour : pas, coupure tolérée, durée au plus
 AGENT_MAX = 1800                # installation de l'agent dans un conteneur : durée au plus
+LXC_STALE = 600                 # conteneurs gérés par loco : relevé du nœud refait au-delà (nouveaux conteneurs, agents)
+RETRY, RETRY_MAX = 3600, 86400  # installation ou retrait en échec : nouvel essai après 1 h, puis 2, 4… jusqu'à 24 h
 BACK, STEP = 1200, 15           # après un redémarrage : retour attendu au plus, pas des essais
 FORGOTTEN = 600                 # tâche « en cours » reprise après un arrêt de loco sans avoir rien lancé : abandonnée
 MAX_UPDATES = 3000
@@ -50,6 +52,7 @@ ACTIONS = {
     "update": L_("Mise à jour du système"),
     "check": L_("Recherche des mises à jour"),
     "lxc-agent": L_("Installation de l'agent loco"),
+    "lxc-remove": L_("Retrait de l'agent loco"),
     "lxc-start": L_("Démarrage du conteneur"),
     "reboot": L_("Redémarrage du serveur"),
     "reboot-after": L_("Redémarrage après la mise à jour"),
@@ -106,6 +109,17 @@ LXC_ENV = "/usr/bin/env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bi
 # Identifiant de l'agent, seul (son jeton, dans le même fichier, ne sort jamais du conteneur).
 LXC_UID = r'''sed -n 's/.*"uid": *"\([0-9a-f]\{32\}\)".*/\1/p' /etc/loco-client/client.json'''
 UID_RE = re.compile(r"^[0-9a-f]{32}$")
+LXC_REMOVE = r'''if command -v dpkg-query >/dev/null 2>&1 && dpkg-query -W -f '${Status}' loco-client 2>/dev/null | grep -q 'ok installed'; then
+  DEBIAN_FRONTEND=noninteractive apt-get -y -q purge loco-client
+elif command -v rpm >/dev/null 2>&1 && rpm -q loco-client >/dev/null 2>&1; then
+  dnf -y remove loco-client 2>/dev/null || yum -y remove loco-client
+elif [ -x /usr/local/lib/loco-client/loco-client.py ]; then
+  /usr/local/lib/loco-client/loco-client.py remove
+else
+  echo "@@absent"
+fi
+if [ -e /etc/loco-client/client.json ]; then echo "loco: the agent is still there"; exit 1; fi
+echo "@@removed"'''
 UPGRADE_POLL = r'''d=/var/lib/loco-upgrade; id=__ID__
 if [ -e "$d/$id.log" ]; then echo "@@log yes"; else echo "@@log no"; fi
 if [ -f "$d/$id.rc" ]; then echo "@@rc $(cat "$d/$id.rc")"; fi
@@ -390,6 +404,7 @@ def refresh(host_id, conn=None):
                 else:
                     info = json.dumps(found)
                     _link_agents(conn, host_id, found["containers"])
+                    reconcile(conn, row, found)
         except LinkError as e:
             error = str(e)
         with conn:
@@ -583,14 +598,39 @@ def _upgrade(conn, row, job, resumed):
 def _lxc_agent(conn, row, job, resumed):
     """Installation de l'agent dans un conteneur, puis le poste inscrit est relié au conteneur : Mon parc les montre
     comme un seul poste."""
+    if not resumed and not managed(conn, row, job["guest_vmid"]):
+        return "failed", _("Annulé : ce conteneur n'est plus géré par loco.")
     state, output = _upgrade(conn, row, job, resumed)
     found = re.findall(r"^@@uid ([0-9a-f]{32})$", output, re.M)
     output = re.sub(r"^@@uid .*\n?", "", output, flags=re.M).strip()
     if found and link_device(conn, row["id"], job["guest_vmid"], found[-1]):
         return state, output
     if state == "success":
+        # Sans poste à relier, l'essai compte comme manqué : le suivant attend (pas de réinstallation à chaque relevé).
         output += "\n" + _("Agent installé, mais son inscription n'a pas été retrouvée : le conteneur rejoindra son poste au prochain relevé du nœud.")
+        return "failed", output
     return state, output
+
+
+def _lxc_remove(conn, row, job, resumed):
+    """Retire l'agent d'un conteneur que loco ne gère plus (case décochée) : paquet, ou retrait par l'agent lui-même ;
+    son poste quitte Mon parc, comme après « Retirer l'agent »."""
+    vmid = int(job["guest_vmid"])
+    if managed(conn, row, vmid):
+        return "failed", _("Annulé : ce conteneur est de nouveau géré par loco.")
+    script = _lxc_target(job) + f"\npct exec {vmid} -- {LXC_ENV} /bin/sh -c {shlex.quote(LXC_REMOVE)}"
+    code, out = run(row, script, timeout=600)
+    if code == 255 and UNREACHED.search(out):
+        return "failed", explain(out)
+    if code != 0 or not re.search(r"^@@(removed|absent)$", out, re.M):
+        return "failed", tidy(out).strip()[-2000:] or _("L'agent n'a pas pu être retiré.")
+    with conn:
+        conn.execute("UPDATE devices SET state='removed', token_hash='', lxc_host=NULL, lxc_vmid=NULL "
+                     "WHERE lxc_host=? AND lxc_vmid=? AND state!='removed'", (row["id"], vmid))
+    if re.search(r"^@@absent$", out, re.M):
+        return "success", _("Aucun agent loco dans ce conteneur : rien à retirer.")
+    return "success", (re.sub(r"^@@removed\n?", "", tidy(out), flags=re.M).strip() + "\n"
+                       + _("Agent retiré du conteneur : son poste a quitté Mon parc.")).strip()
 
 
 def _lxc_start_script(job):
@@ -724,7 +764,7 @@ def _reboot_fleet(conn, row, job, resumed):
     return _reboot(conn, row, job, resumed)
 
 
-HANDLERS = {"update": _upgrade, "check": _check, "lxc-agent": _lxc_agent, "lxc-start": _lxc_start,
+HANDLERS = {"update": _upgrade, "check": _check, "lxc-agent": _lxc_agent, "lxc-remove": _lxc_remove, "lxc-start": _lxc_start,
             "reboot": _reboot, "reboot-after": _reboot,
             "reboot-wait": _reboot_fleet, "reboot-needed": _reboot_fleet}
 
@@ -765,7 +805,7 @@ def _work(host_id):
                     conn.execute("UPDATE proxmox_system_jobs SET state='failed', finished_at=?, output=? WHERE host_id=? "
                                  "AND action IN ('reboot-after', 'reboot-needed') AND state='queued'",
                                  (_stamp(), _("Annulé : la mise à jour qui le précédait a échoué, Proxmox n'a pas été redémarré."), host_id))
-            if job["guest_vmid"] is None or job["action"] == "lxc-agent":     # agent posé : le relevé le retrouve
+            if job["guest_vmid"] is None or job["action"] in ("lxc-agent", "lxc-remove"):   # agent posé ou retiré : relevé
                 refresh(host_id, conn)
     finally:
         conn.close()
@@ -851,7 +891,7 @@ def auto_scan(now=None):
                 with conn:
                     if queue(conn, row["id"], "check", "loco"):
                         started.append(row["id"])
-            elif now - (row["sys_checked"] or 0) > OVERVIEW_STALE:
+            elif now - (row["sys_checked"] or 0) > (LXC_STALE if lxc_active(conn, row) else OVERVIEW_STALE):
                 refresh_soon(row["id"])
     finally:
         conn.close()
@@ -933,7 +973,8 @@ def view(row):
 def signature(v):
     import hashlib
     return hashlib.sha256(json.dumps([v["row"]["sys_checked"], v["row"]["sys_error"], bool(v["row"]["host_key"]), v["row"]["checked"],
-                                      v["row"]["error"], [(j["id"], j["state"], len(j["output"] or "")) for j in v["jobs"]]]).encode()).hexdigest()[:16]
+                                      v["row"]["error"], [(j["id"], j["state"], len(j["output"] or "")) for j in v["jobs"]],
+                                      [(c["vmid"], c["managed"], c["text"], c["running"], bool(c["device"])) for c in v.get("lxc", [])]]).encode()).hexdigest()[:16]
 
 
 def fleet_rows(*, include_pending=False):
@@ -990,13 +1031,11 @@ OSTYPES = {"debian": "Debian", "ubuntu": "Ubuntu", "alpine": "Alpine Linux", "ce
 
 
 def _lxc_state(row, guest, job):
-    """Pastille, libellé et détail d'un conteneur sans agent."""
+    """Pastille, libellé et détail d'un conteneur géré par loco qui n'est pas encore un poste."""
     if job is not None and job["state"] in ("queued", "running"):
-        if job["action"] == "lxc-start":
-            return "orange", _("démarrage en cours"), ""
-        return "orange", _("installation de l'agent en cours") if job["state"] == "running" else _("installation de l'agent en attente"), ""
+        return "orange", _job_text(job), ""
     if guest["status"] != "running":
-        return "grey", _("Conteneur arrêté"), ""
+        return "grey", _("Conteneur arrêté : agent posé à son démarrage"), ""
     if row["error"] or row["sys_error"]:
         return "red", _("liaison en échec") if row["error"] else _("liaison SSH en échec"), row["error"] or row["sys_error"]
     if not row["host_key"]:
@@ -1006,7 +1045,22 @@ def _lxc_state(row, guest, job):
     if job is not None and job["action"] == "lxc-agent" and job["state"] == "failed":
         lines = [line.strip() for line in (job["output"] or "").splitlines() if line.strip()]
         return "red", _("Installation de l'agent en échec"), lines[-1][:200] if lines else ""
-    return "grey", _("Agent loco non installé"), ""
+    return "grey", _("Installation de l'agent prévue"), ""
+
+
+def _job_text(job):
+    running = job["state"] == "running"
+    if job["action"] == "lxc-start":
+        return _("démarrage en cours")
+    if job["action"] == "lxc-remove":
+        return _("retrait de l'agent en cours") if running else _("retrait de l'agent en attente")
+    return _("installation de l'agent en cours") if running else _("installation de l'agent en attente")
+
+
+def _latest_jobs(conn, host_id):
+    return {j["guest_vmid"]: j for j in conn.execute(
+        "SELECT * FROM proxmox_system_jobs WHERE id IN (SELECT MAX(id) FROM proxmox_system_jobs "
+        "WHERE host_id=? AND guest_vmid IS NOT NULL GROUP BY guest_vmid)", (host_id,))}
 
 
 def _containers(row):
@@ -1015,23 +1069,20 @@ def _containers(row):
 
 
 def lxc_rows():
-    """Conteneurs LXC des serveurs reliés qui ne sont pas encore des postes, faute d'agent loco : à installer d'un clic.
-    Un conteneur qui a l'agent est un poste comme un autre, dans la liste des postes."""
+    """Conteneurs que loco gère mais qui ne sont pas encore des postes : agent en cours d'installation, en échec,
+    conteneur arrêté… Un conteneur qui a l'agent est un poste comme un autre ; un conteneur que loco ne gère pas reste
+    hors de Mon parc (il se coche sur la page du serveur Proxmox)."""
     from . import features, fleet, scope
     if not features.enabled("proxmox") or not can("proxmox.view") or not scope.whole():
         return []
     conn = db()
-    linked = {(r["lxc_host"], r["lxc_vmid"]) for r in conn.execute(
-        "SELECT lxc_host, lxc_vmid FROM devices WHERE lxc_host IS NOT NULL AND state!='removed'")}
     rows = []
     for row in conn.execute("SELECT * FROM proxmox_hosts WHERE fingerprint!='' ORDER BY name COLLATE NOCASE, id").fetchall():
-        jobs = {j["guest_vmid"]: j for j in conn.execute(
-            "SELECT * FROM proxmox_system_jobs WHERE id IN (SELECT MAX(id) FROM proxmox_system_jobs "
-            "WHERE host_id=? AND guest_vmid IS NOT NULL GROUP BY guest_vmid)", (row["id"],))}
-        survey = _containers(row)
+        choices, linked, jobs, survey = _choices(conn, row["id"]), _linked_vmids(conn, row["id"]), _latest_jobs(conn, row["id"]), _containers(row)
+        foreign = _foreign(survey, linked)
         for guest in _lxc_guests(row):
             vmid = guest["vmid"]
-            if (row["id"], vmid) in linked:
+            if vmid in linked or not managed(conn, row, vmid, choices, linked, foreign):
                 continue
             ct, job = survey.get(vmid) or {}, jobs.get(vmid)
             busy = bool(job and job["state"] in ("queued", "running"))
@@ -1041,10 +1092,56 @@ def lxc_rows():
                          "name": guest["name"], "node": guest["node"], "os": os_name, "system": fleet.short_os(os_name) if os_name else "",
                          "address": (ct.get("ips") or [""])[0], "online": guest["status"] == "running" and not row["error"],
                          "ready": _lxc_ready(row, guest) and not busy, "startable": _lxc_startable(row, guest) and not busy,
+                         "retry": color == "red" and job is not None and job["action"] == "lxc-agent" and _lxc_ready(row, guest),
                          "job_id": job["id"] if job else None, "busy": busy, "color": color, "label": label, "detail": detail,
                          "needs_ssh": not row["host_key"],
                          "mon": resources(guest.get("resources"), row["checked"] if not row["error"] else 0)})
     return rows
+
+
+def lxc_view(row):
+    """Conteneurs du serveur pour sa page : case « Géré par loco », état de l'agent, et leur poste quand ils en sont un."""
+    from . import fleet
+    conn = db()
+    choices, jobs, survey = _choices(conn, row["id"]), _latest_jobs(conn, row["id"]), _containers(row)
+    devices = {d["lxc_vmid"]: d for d in conn.execute(
+        "SELECT id, hostname, label, lxc_vmid FROM devices WHERE lxc_host=? AND state!='removed'", (row["id"],))}
+    node = ((sys_info(row) or {}).get("hostname") or "").split(".", 1)[0]
+    foreign = _foreign(survey, set(devices))
+    out = []
+    for guest in _lxc_guests(row):
+        vmid = guest["vmid"]
+        ct, job, dev = survey.get(vmid) or {}, jobs.get(vmid), devices.get(vmid)
+        wanted = managed(conn, row, vmid, choices, set(devices), foreign)
+        running = guest["status"] == "running"
+        here = bool(row["host_key"]) and guest["node"] == node
+        failed = job is not None and job["state"] == "failed" and job["action"] in ("lxc-agent", "lxc-remove")
+        lines = [line.strip() for line in (job["output"] or "").splitlines() if line.strip()] if job else []
+        if job is not None and job["state"] in ("queued", "running"):
+            tone, text = "busy", _job_text(job)
+        elif dev is not None and wanted:
+            tone, text = "ok", _("agent installé")
+        elif dev is not None:
+            tone, text = ("err", _("retrait de l'agent en échec")) if failed and job["action"] == "lxc-remove" else ("warn", _("agent retiré à son démarrage") if not running else _("retrait de l'agent prévu"))
+        elif wanted:
+            if failed and job["action"] == "lxc-agent":
+                tone, text = "err", _("installation de l'agent en échec")
+            elif not here:
+                tone, text = "muted", _("Liaison SSH du nœud requise") if not row["host_key"] else _("Sur un autre nœud que celui relié par SSH")
+            else:
+                tone, text = "warn", _("agent installé à son démarrage") if not running else _("installation de l'agent prévue")
+        elif UID_RE.match(ct.get("agent") or ""):
+            tone, text = "muted", _("agent d'un autre serveur loco")
+        else:
+            tone, text = "muted", _("non géré")
+        os_name = ct.get("os") or OSTYPES.get(ct.get("ostype", ""), "")
+        out.append({"vmid": vmid, "name": guest["name"], "node": guest["node"], "running": running, "here": here,
+                    "os": os_name, "system": fleet.short_os(os_name) if os_name else "",
+                    "address": (ct.get("ips") or [""])[0], "managed": wanted, "explicit": vmid in choices,
+                    "device": dev, "tone": tone, "text": text, "detail": lines[-1][:200] if failed and lines else "",
+                    "retry": failed and job["action"] == "lxc-agent" and wanted and here and running and dev is None,
+                    "job_id": job["id"] if job else None})
+    return out
 
 
 def lxc_links(device_ids=None):
@@ -1097,23 +1194,175 @@ def start_devices(devices):
     return started, skipped, others
 
 
+def _queue_guest(conn, row, vmid, node, name, action, user):
+    """Une seule tâche à la fois par conteneur ; tracée au journal. Le worker revérifie nœud et conteneur avant pct."""
+    cursor = conn.execute("INSERT INTO proxmox_system_jobs (host_id, action, label, created_at, created_by, "
+                          "guest_vmid, guest_node, guest_name) SELECT ?,?,?,?,?,?,?,? WHERE NOT EXISTS "
+                          "(SELECT 1 FROM proxmox_system_jobs WHERE host_id=? AND guest_vmid=? AND state IN ('queued','running'))",
+                          (row["id"], action, f"{name} · LXC {vmid}", _stamp(), user, vmid, node, name, row["id"], vmid))
+    if cursor.rowcount:
+        conn.execute("INSERT INTO audit (at, username, ip, action, detail) VALUES (?,?,?,?,?)",
+                     (_stamp(), user, (request.remote_addr or "") if has_request_context() else "", "proxmox." + action,
+                      f"{row['name']} · LXC {vmid} · {name}"[:500]))
+    return bool(cursor.rowcount)
+
+
 def lxc_action(row, vmid, action):
-    """Ajoute une seule tâche par conteneur. Le worker vérifie de nouveau le nœud et le conteneur avant pct exec."""
+    """Depuis une page : démarrer un conteneur arrêté, ou relancer tout de suite l'installation de l'agent."""
     guest = next((guest for guest in _lxc_guests(row) if guest["vmid"] == vmid), None)
     if guest is None or not (_lxc_startable(row, guest) if action == "lxc-start" else _lxc_ready(row, guest)):
         return False
     conn = db()
     with conn:
-        cursor = conn.execute("INSERT INTO proxmox_system_jobs (host_id, action, label, created_at, created_by, "
-                              "guest_vmid, guest_node, guest_name) SELECT ?,?,?,?,?,?,?,? WHERE NOT EXISTS "
-                              "(SELECT 1 FROM proxmox_system_jobs WHERE host_id=? AND guest_vmid=? AND state IN ('queued','running'))",
-                              (row["id"], action, f"{guest['name']} · LXC {vmid}", _stamp(), g.user["username"], vmid,
-                               guest["node"], guest["name"], row["id"], vmid))
-        if not cursor.rowcount:
-            return False
-        audit("proxmox." + action, f"{row['name']} · LXC {vmid} · {guest['name']}", commit=False)
-    work_soon(row["id"])
-    return True
+        started = _queue_guest(conn, row, vmid, guest["node"], guest["name"], action, g.user["username"])
+    if started:
+        work_soon(row["id"])
+    return started
+
+
+# --------------------------------------------------------------------------- conteneurs gérés par loco
+
+def _linked_vmids(conn, host_id):
+    return {r[0] for r in conn.execute("SELECT lxc_vmid FROM devices WHERE lxc_host=? AND state!='removed'", (host_id,))}
+
+
+def _choices(conn, host_id):
+    return {r["vmid"]: bool(r["managed"]) for r in conn.execute("SELECT vmid, managed FROM proxmox_lxc WHERE host_id=?", (host_id,))}
+
+
+def managed(conn, row, vmid, choices=None, linked=None, foreign=()):
+    """Le conteneur est-il géré par loco ? Le choix fait pour lui, sinon : oui s'il a déjà l'agent de ce loco, sinon
+    selon l'interrupteur du nœud (« Installer l'agent automatiquement dans les conteneurs ») — sauf s'il a l'agent d'un
+    autre serveur loco (foreign) : seule une case cochée à la main l'y fait passer."""
+    choices = _choices(conn, row["id"]) if choices is None else choices
+    if vmid in choices:
+        return choices[vmid]
+    linked = _linked_vmids(conn, row["id"]) if linked is None else linked
+    return vmid in linked or (bool(row["lxc_auto"]) and vmid not in foreign)
+
+
+def _foreign(survey, linked):
+    """Conteneurs où le relevé a trouvé un agent loco qui n'est pas un poste de ce serveur (ou illisible)."""
+    return {vmid for vmid, ct in survey.items() if (ct.get("agent") or "none") != "none" and vmid not in linked}
+
+
+def lxc_active(conn, row):
+    """Des conteneurs de ce nœud sont-ils (ou seront-ils) gérés ? Le relevé du nœud est alors refait plus souvent."""
+    return bool(row["lxc_auto"]) or conn.execute("SELECT 1 FROM proxmox_lxc WHERE host_id=? LIMIT 1", (row["id"],)).fetchone() is not None
+
+
+def _failures(conn, host_id, vmid, action):
+    """(échecs consécutifs, fin du dernier) de cette action sur ce conteneur, depuis sa dernière réussite."""
+    count, last = 0, ""
+    for j in conn.execute("SELECT state, finished_at FROM proxmox_system_jobs WHERE host_id=? AND guest_vmid=? AND action=? "
+                          "AND state IN ('success', 'failed') ORDER BY id DESC LIMIT 8", (host_id, vmid, action)):
+        if j["state"] != "failed":
+            break
+        count, last = count + 1, last or j["finished_at"]
+    return count, last
+
+
+def _waiting(conn, host_id, vmid, action, now):
+    """Vrai si un échec récent fait encore attendre le prochain essai automatique (1 h, puis 2, 4… jusqu'à 24 h)."""
+    count, last = _failures(conn, host_id, vmid, action)
+    if not count:
+        return False
+    try:
+        ended = time.mktime(time.strptime(last, "%Y-%m-%d %H:%M:%S"))
+    except ValueError:
+        return False
+    return now - ended < min(RETRY_MAX, RETRY * 2 ** (count - 1))
+
+
+def reconcile(conn, row, found, now=None):
+    """Aligne les conteneurs du nœud sur les choix : agent posé dans ceux que loco gère, retiré de ceux décochés.
+    Seulement ceux qui tournent sur ce nœud (relevé SSH) ; un essai en échec attend avant d'être refait. Renvoie le
+    nombre de tâches lancées."""
+    if not row["host_key"] or "lxc_auto" not in row.keys():
+        return 0
+    now = now or time.time()
+    node = (found.get("hostname") or "").split(".", 1)[0]
+    choices, linked = _choices(conn, row["id"]), _linked_vmids(conn, row["id"])
+    foreign = _foreign({ct["vmid"]: ct for ct in found.get("containers") or []}, linked)
+    busy = {j["guest_vmid"] for j in active(conn, row["id"]) if j["guest_vmid"] is not None}
+    leaving = {r[0] for r in conn.execute(
+        "SELECT d.lxc_vmid FROM devices d JOIN device_commands c ON c.device_id=d.id WHERE d.lxc_host=? AND d.state!='removed' "
+        "AND c.action='uninstall' AND c.state IN ('queued', 'sent', 'running')", (row["id"],))}
+    started = 0
+    for ct in found.get("containers") or []:
+        vmid = ct["vmid"]
+        if not ct["running"] or vmid in busy or not node:
+            continue
+        wanted = managed(conn, row, vmid, choices, linked, foreign)
+        if wanted and vmid not in linked:
+            action = "lxc-agent"
+        elif not wanted and vmid in linked and choices.get(vmid) is False and vmid not in leaving:
+            action = "lxc-remove"
+        else:
+            continue
+        if _waiting(conn, row["id"], vmid, action, now):
+            continue
+        with conn:
+            started += _queue_guest(conn, row, vmid, node, ct["hostname"] or str(vmid), action, "loco")
+    if started:
+        work_soon(row["id"])
+    return started
+
+
+def set_managed(row, vmid, wanted, user):
+    """Case « Géré par loco » d'un conteneur : le choix est gardé ; l'agent est posé ou retiré tout de suite si le
+    conteneur tourne, sinon à son démarrage. Renvoie le message à montrer."""
+    conn = db()
+    guest = next((guest for guest in _lxc_guests(row) if guest["vmid"] == vmid), None)
+    if guest is None:
+        return False, _("Conteneur introuvable sur ce serveur.")
+    with conn:
+        conn.execute("INSERT INTO proxmox_lxc (host_id, vmid, managed, changed_at, changed_by) VALUES (?,?,?,?,?) "
+                     "ON CONFLICT(host_id, vmid) DO UPDATE SET managed=excluded.managed, changed_at=excluded.changed_at, "
+                     "changed_by=excluded.changed_by", (row["id"], vmid, int(wanted), _stamp(), user))
+        # La tâche contraire encore en attente n'a plus lieu d'être.
+        conn.execute("UPDATE proxmox_system_jobs SET state='failed', finished_at=?, output=? WHERE host_id=? AND guest_vmid=? "
+                     "AND state='queued' AND action=?", (_stamp(), _("Annulé : le choix pour ce conteneur a changé."), row["id"], vmid,
+                                                         "lxc-remove" if wanted else "lxc-agent"))
+        conn.execute("INSERT INTO audit (at, username, ip, action, detail) VALUES (?,?,?,?,?)",
+                     (_stamp(), user, request.remote_addr or "", "proxmox.lxc-gere" if wanted else "proxmox.lxc-non-gere",
+                      f"{row['name']} · LXC {vmid} · {guest['name']}"[:500]))
+    linked = vmid in _linked_vmids(conn, row["id"])
+    started = False
+    if guest["status"] == "running" and _lxc_ready(row, guest) and (wanted != linked):
+        with conn:
+            started = _queue_guest(conn, row, vmid, guest["node"], guest["name"], "lxc-agent" if wanted else "lxc-remove", user)
+        if started:
+            work_soon(row["id"])
+    if wanted:
+        return True, (_("%(name)s est géré par loco : installation de l'agent lancée.", name=guest["name"]) if started
+                      else _("%(name)s est géré par loco : il a déjà l'agent.", name=guest["name"]) if linked
+                      else _("%(name)s est géré par loco : l'agent sera installé à son démarrage.", name=guest["name"]))
+    return True, (_("%(name)s n'est plus géré par loco : retrait de l'agent lancé.", name=guest["name"]) if started
+                  else _("%(name)s n'est plus géré par loco : l'agent sera retiré à son démarrage.", name=guest["name"]) if linked
+                  else _("%(name)s n'est plus géré par loco.", name=guest["name"]))
+
+
+def set_auto(row, on, user):
+    """Interrupteur du nœud : installer l'agent dans tous ses conteneurs (nouveaux compris) sauf ceux décochés."""
+    conn = db()
+    with conn:
+        conn.execute("UPDATE proxmox_hosts SET lxc_auto=? WHERE id=?", (int(on), row["id"]))
+        conn.execute("INSERT INTO audit (at, username, ip, action, detail) VALUES (?,?,?,?,?)",
+                     (_stamp(), user, request.remote_addr or "", "proxmox.lxc-auto", f"{row['name']} · {'oui' if on else 'non'}"))
+    fresh = conn.execute("SELECT * FROM proxmox_hosts WHERE id=?", (row["id"],)).fetchone()
+    info = sys_info(fresh)
+    return reconcile(conn, fresh, info) if on and info else 0
+
+
+def forget_choice(conn, dev, user):
+    """« Retirer l'agent » ou « Oublier » sur le poste d'un conteneur : il n'est plus géré, loco ne réinstalle rien."""
+    if dev["lxc_host"] is None or dev["lxc_vmid"] is None:
+        return
+    conn.execute("INSERT INTO proxmox_lxc (host_id, vmid, managed, changed_at, changed_by) SELECT ?,?,0,?,? "
+                 "WHERE EXISTS (SELECT 1 FROM proxmox_hosts WHERE id=?) ON CONFLICT(host_id, vmid) DO UPDATE SET managed=0, "
+                 "changed_at=excluded.changed_at, changed_by=excluded.changed_by",
+                 (dev["lxc_host"], dev["lxc_vmid"], _stamp(), user, dev["lxc_host"]))
 
 
 def update_host(host_id, reboot=False, conn=None, user=None):
@@ -1192,6 +1441,8 @@ def proxmox_system_host(host_id):
     if row["fingerprint"] and time.time() - (row["checked"] or 0) > proxmox.STALE:
         proxmox.refresh_soon(row["id"])
     v = view(row)
+    from . import scope
+    v["lxc"] = lxc_view(row) if scope.whole() else []
     sig = signature(v)
     if request.headers.get("X-Requested-With") == "fetch":
         return {"signature": sig}
@@ -1366,6 +1617,38 @@ def proxmox_lxc_action(host_id, vmid, action):
     else:
         flash(_("Démarrage du conteneur lancé.") if started else _("Conteneur indisponible ou déjà en cours de démarrage."), "ok" if started else "error")
     return back("fleet")
+
+
+@app.route("/proxmox/<int:host_id>/lxc/<int:vmid>/managed", methods=["POST"])
+@login_required
+def proxmox_lxc_managed(host_id, vmid):
+    """Case « Géré par loco » d'un conteneur (page du serveur) : l'agent y est posé, ou en est retiré."""
+    from . import scope
+    if not scope.whole():
+        abort(403)
+    require("proxmox.lxc_agent")
+    ok, message = set_managed(_host(host_id), vmid, request.form.get("managed") == "1", g.user["username"])
+    flash(message, "ok" if ok else "error")
+    return redirect(url_for("proxmox_system_host", host_id=host_id, _anchor="conteneurs"))
+
+
+@app.route("/proxmox/<int:host_id>/lxc-auto", methods=["POST"])
+@login_required
+def proxmox_lxc_auto(host_id):
+    """Interrupteur « Installer l'agent automatiquement dans les conteneurs » d'un serveur."""
+    from . import scope
+    if not scope.whole():
+        abort(403)
+    require("proxmox.lxc_agent")
+    on = request.form.get("auto") == "1"
+    count = set_auto(_host(host_id), on, g.user["username"])
+    if on:
+        flash(n_("Installation automatique activée : l'agent part dans %(num)s conteneur, puis dans les nouveaux.",
+                 "Installation automatique activée : l'agent part dans %(num)s conteneurs, puis dans les nouveaux.", count)
+              if count else _("Installation automatique activée : l'agent ira dans les conteneurs non décochés, nouveaux compris, dès qu'ils tournent."), "ok")
+    else:
+        flash(_("Installation automatique coupée : les conteneurs qui ont l'agent le gardent, les autres ne le reçoivent plus."), "ok")
+    return redirect(url_for("proxmox_system_host", host_id=host_id, _anchor="conteneurs"))
 
 
 @app.route("/proxmox/<int:host_id>/fleet-reboot", methods=["POST"])

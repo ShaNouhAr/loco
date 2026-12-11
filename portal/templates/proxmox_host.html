@@ -238,6 +238,60 @@
   </div>
 </section>
 
+{% if v.lxc %}
+{% set lxc_manage = can('proxmox.lxc_agent') %}
+<section class="panel" id="conteneurs">
+  <div data-refresh="px-lxc-{{ p.id }}">
+  <div class="panel-h">
+    <h2>{{ _("Conteneurs LXC") }} <span class="h-count">{{ v.lxc|length }}</span></h2>
+    <div class="aside">{{ ngettext('%(num)s géré par loco', '%(num)s gérés par loco', v.lxc|selectattr('managed')|list|length) }}</div>
+  </div>
+  <div class="panel-b stack-sm">
+    <p class="muted">{{ _("Un conteneur coché est géré par loco : son agent y est posé automatiquement, par la liaison SSH du nœud, et il devient un poste de Mon parc comme les autres. Décoché, loco retire son agent ; recoché, il le réinstalle.") }}</p>
+    {% if lxc_manage %}
+    <form method="post" data-ajax action="{{ url_for('proxmox_lxc_auto', host_id=p.id) }}"{% if not p.lxc_auto %} data-confirm="{{ _('Installer l’agent automatiquement dans les conteneurs ?') }}" data-confirm-text="{{ _('loco pose son agent dans les conteneurs de ce nœud qui tournent, puis dans chaque nouveau conteneur, sauf ceux que vous décochez.') }}" data-confirm-ok="{{ _('Activer') }}"{% endif %}>
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="auto" value="{{ '0' if p.lxc_auto else '1' }}">
+      <label class="switch-row">
+        <span class="switch"><input type="checkbox" role="switch"{{ ' checked' if p.lxc_auto }} data-autosubmit{% if not p.host_key %} disabled{% endif %}><i aria-hidden="true"></i></span>
+        <span><strong>{{ _("Installer l'agent automatiquement dans les conteneurs") }}</strong>
+          <small class="sub">{{ _("Tous les conteneurs de ce nœud, nouveaux compris, sauf ceux que vous décochez ci-dessous.") }}</small></span>
+      </label>
+    </form>
+    {% endif %}
+    {% if not p.host_key %}<div class="note"><p>{{ _("loco pose son agent dans les conteneurs par la liaison SSH du nœud : reliez d'abord ce serveur par SSH.") }}{% if manage %} <a href="#ssh">{{ _("Relier par SSH") }}</a>{% endif %}</p></div>{% endif %}
+  </div>
+  <div class="table-wrap">
+    <table class="table-cards hass-table px-lxc">
+      <thead><tr><th>{{ _("Géré par loco") }}</th><th>{{ _("Conteneur") }}</th><th>{{ _("Adresse") }}</th><th>{{ _("Agent loco") }}</th></tr></thead>
+      <tbody>
+        {% for c in v.lxc %}
+        <tr id="lxc-{{ c.vmid }}">
+          <td class="nowrap" data-label="{{ _('Géré par loco') }}">
+            {% if lxc_manage and c.here %}
+            <form method="post" data-ajax action="{{ url_for('proxmox_lxc_managed', host_id=p.id, vmid=c.vmid) }}"{% if c.managed and c.device %} data-confirm="{{ _('Retirer l’agent de %(name)s ?', name=c.name) }}" data-confirm-text="{{ _('loco désinstalle son agent du conteneur et le retire de Mon parc, avec son historique. Recochez la case pour le réinstaller.') }}" data-confirm-ok="{{ _('Retirer l’agent') }}"{% endif %}>
+              <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="managed" value="{{ '0' if c.managed else '1' }}">
+              <label class="switch-row"><span class="switch"><input type="checkbox" role="switch" aria-label="{{ _('%(name)s géré par loco', name=c.name) }}"{{ ' checked' if c.managed }} data-autosubmit><i aria-hidden="true"></i></span></label>
+            </form>
+            {% else %}<span class="st{{ ' ok' if c.managed }}">{{ _("oui") if c.managed else _("non") }}</span>{% endif %}
+          </td>
+          <td>{% if c.device %}<a href="{{ url_for('fleet_device', dev_id=c.device.id) }}"><strong>{{ c.name }}</strong></a>{% else %}<strong>{{ c.name }}</strong>{% endif %}
+            <span class="sub"{% if c.os %} title="{{ c.os }}"{% endif %}>LXC {{ c.vmid }}{% if c.system %} · {{ c.system }}{% endif %}{% if not c.running %} · {{ _("arrêté") }}{% endif %}{% if not c.here %} · {{ _("nœud %(n)s", n=c.node) }}{% endif %}</span></td>
+          <td class="mono nowrap" data-label="{{ _('Adresse') }}">{{ c.address or '—' }}</td>
+          <td data-label="{{ _('Agent loco') }}">
+            {% if c.tone == 'busy' %}<span class="busy-note"><span class="spin"></span>{{ c.text }}</span>
+            {% else %}<span class="st{{ {'ok': ' ok', 'warn': ' warn', 'err': ' err'}.get(c.tone, '') }}"{% if c.detail %} title="{{ c.detail }}"{% endif %}>{% if c.tone == 'muted' %}<span class="muted">{{ c.text }}</span>{% else %}{{ c.text }}{% endif %}</span>{% endif %}
+            {% if c.detail %}<span class="sub">{{ c.detail }}</span>{% endif %}
+            {% if c.retry and lxc_manage %}<form method="post" data-ajax class="inline" action="{{ url_for('proxmox_lxc_action', host_id=p.id, vmid=c.vmid, action='agent') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="linkbtn">{{ _("Réessayer") }}</button></form>{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  </div>
+</section>
+{% endif %}
+
 {% if not p.host_key and not pending %}
 {% if manage %}
 {% set ns = namespace(n=0) %}

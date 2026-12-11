@@ -2503,6 +2503,7 @@ details[open] > summary .more-open { display: inline; }
 /* ------------------------------------------------------------------ annuaires et SSO */
 .dir-table tr.off td:not(:nth-last-child(-n+2)) { color: var(--text-3); }
 .dir-table .switch-row { gap: 8px; font-size: 13.5px; }
+
 .dir-acts { display: inline-flex; align-items: center; gap: 6px; }
 
 /* Ajout : un sélecteur segmenté choisit le type ; le formulaire correspondant s'affiche (boutons radio, sans script). */
@@ -2930,6 +2931,11 @@ details.hass-log:not(.menu):not(.nav-group):not(.panel) > summary { display: fle
   .hass-link { margin-left: 0; width: 100%; }
   .hass-table td:first-child { width: auto; }
 }
+/* Conteneurs LXC d'un Proxmox (sa page) : la case reste étroite, le conteneur garde la place ; détails sous le nom. */
+.hass-table.px-lxc th:first-child, .hass-table.px-lxc td:first-child { width: 1%; white-space: nowrap; }
+.hass-table.px-lxc td .sub { display: block; margin-left: 0; }
+.hass-table.px-lxc .switch-row { gap: 0; }
+@media (max-width: 720px) { .hass-table.px-lxc td:first-child { width: auto; } }
 
 /* Sauvegardes : machines Proxmox, copies de Home Assistant, planifications */
 .backup-plans td:first-child { width: 50%; }

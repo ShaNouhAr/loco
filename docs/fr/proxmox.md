@@ -71,17 +71,26 @@ son retour.
 
 ## Conteneurs LXC
 
-Les conteneurs LXC du nœud relié par SSH apparaissent dans Mon parc. Un conteneur **qui a l'agent loco est un poste
-comme les autres** : ses mises à jour sont recherchées seules et comptées, et *Tout mettre à jour*, les planifications,
-les groupes, les filtres, le terminal, les fichiers et les scripts s'y appliquent ; sa ligne dit quel conteneur il est
-(*LXC 106 · Proxmox (pve)*). Arrêté, *Démarrer* (à la place de *Réveiller*) le démarre par son nœud.
+La section *Conteneurs LXC* de la page du serveur liste ses conteneurs et dit lesquels **loco gère** : un interrupteur par
+conteneur, et *Installer l'agent automatiquement dans les conteneurs* pour tous, nouveaux compris, sauf ceux que vous
+décochez. Un conteneur qui a déjà l'agent loco reste géré.
 
-Un conteneur **sans l'agent** a sa propre ligne, avec son système et son adresse, et un bouton *Installer l'agent*
-(*Plus › Installer l'agent dans les conteneurs* pour ceux qui sont cochés) : loco pousse l'installeur de l'agent Linux
-dans le conteneur par la liaison SSH du nœud (`pct push`, puis `pct exec` ; python3 est ajouté s'il manque), l'inscrit
-avec la clé du serveur, et le conteneur rejoint les postes. L'installeur, qui porte la clé d'inscription, est écrit sur
-le nœud pour root seul et effacé aussitôt. Un agent installé à la main est reconnu aussi, au relevé suivant du nœud. Le
-conteneur doit tourner, sur le nœud relié par SSH, avec systemd (Debian, Ubuntu, Rocky Linux, AlmaLinux…).
+- **Coché :** loco pose son agent dans le conteneur par la liaison SSH du nœud (`pct push`, puis `pct exec` ; python3 est
+  ajouté s'il manque) et l'inscrit avec la clé du serveur. Le conteneur devient **un poste comme les autres** dans Mon
+  parc : ses mises à jour sont recherchées seules et comptées, et *Tout mettre à jour*, les planifications, les groupes,
+  les filtres, le terminal, les fichiers et les scripts s'y appliquent ; sa ligne dit quel conteneur il est
+  (*LXC 106 · Proxmox (pve)*), et *Démarrer* (à la place de *Réveiller*) le démarre par son nœud quand il est arrêté.
+  L'installeur, qui porte la clé d'inscription, est écrit sur le nœud pour root seul et effacé aussitôt.
+- **Décoché :** loco désinstalle l'agent du conteneur et le poste quitte Mon parc, avec son historique. *Retirer
+  l'agent* ou *Oublier* sur la fiche du poste le décochent aussi, pour que loco ne le réinstalle pas.
+- **Recoché :** loco réinstalle l'agent (un nouveau poste).
+
+loco aligne les conteneurs sur ces choix à chaque relevé du nœud (toutes les 10 minutes tant que des conteneurs sont
+gérés), pour ceux qui tournent sur le nœud relié par SSH ; un conteneur arrêté est traité à son démarrage. Un essai en
+échec attend avant le suivant (1 heure, puis 2, 4… jusqu'à 24 heures) — *Réessayer* le lance tout de suite. Un conteneur
+où tourne l'agent d'un autre serveur loco n'est repris que si vous le cochez vous-même. Un agent installé à la main est
+reconnu au relevé suivant. Les conteneurs gérés qui n'ont pas encore l'agent apparaissent dans Mon parc avec l'état de
+leur installation ; les autres n'y sont pas. Le conteneur doit avoir systemd (Debian, Ubuntu, Rocky Linux, AlmaLinux…).
 
 ## Terminal
 
@@ -90,7 +99,7 @@ conteneur doit tourner, sur le nœud relié par SSH, avec systemd (Debian, Ubunt
 ## Droits
 
 *Consulter Proxmox*, *Mettre à jour Proxmox* (rechercher et installer), *Redémarrer Proxmox*, *Ouvrir un terminal
-Proxmox*, *Installer l'agent dans les conteneurs Proxmox*, *Relier des serveurs Proxmox* (aussi la liaison SSH). Aucun profil livré ne les donne, sauf
+Proxmox*, *Gérer les conteneurs Proxmox*, *Relier des serveurs Proxmox* (aussi la liaison SSH). Aucun profil livré ne les donne, sauf
 Administrateur.
 
 ---

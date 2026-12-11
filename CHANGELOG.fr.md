@@ -2,6 +2,10 @@
 
 # Journal des versions
 
+## 2.228.0 — 2026-12-11
+
+- **Choisir les conteneurs Proxmox que loco gère.** La page du serveur gagne une section *Conteneurs LXC* : un interrupteur par conteneur, et *Installer l'agent automatiquement dans les conteneurs* pour tous, nouveaux compris, sauf ceux que vous décochez. Coché, loco pose son agent et le conteneur devient un poste de Mon parc ; décoché, loco désinstalle l'agent et le poste quitte Mon parc ; recoché, l'agent revient. loco aligne les conteneurs à chaque relevé du nœud (toutes les 10 minutes tant que des conteneurs sont gérés), refait plus tard un essai en échec (1 heure, puis 2, 4… jusqu'à 24 heures) ou tout de suite avec *Réessayer*, et ne reprend un conteneur où tourne l'agent d'un autre serveur loco que si vous le cochez vous-même. *Retirer l'agent* ou *Oublier* sur le poste d'un conteneur le décochent. Mon parc ne montre plus que les conteneurs gérés : le bouton *Installer l'agent* et l'action de sélection de la 2.227.0 cèdent la place à cette page, et le droit devient *Gérer les conteneurs Proxmox*.
+
 ## 2.227.0 — 2026-12-11
 
 - **Les conteneurs Proxmox, des postes comme les autres.** Un conteneur LXC qui a l'agent loco est un poste de Mon parc : ses mises à jour sont recherchées seules et comptées, et *Tout mettre à jour*, les planifications, les groupes, les filtres, le terminal, les fichiers et les scripts s'y appliquent ; sa ligne dit quel conteneur il est (*LXC 106 · Proxmox (pve)*) et, arrêté, *Démarrer* le démarre par son nœud. Un conteneur sans l'agent montre son système et son adresse, et *Installer l'agent* (ou *Plus › Installer l'agent dans les conteneurs* pour ceux qui sont cochés) l'installe par la liaison SSH du nœud — rien à taper, et la clé d'inscription n'est jamais gardée sur le nœud. Un agent installé à la main est reconnu au relevé suivant du nœud. Cela remplace les mises à jour sans agent de la 2.226.0, restées « non vérifiées » tant que personne ne cliquait ; le droit devient *Installer l'agent dans les conteneurs Proxmox*.

@@ -531,8 +531,9 @@ class TestFleetFitsItsFrame(BrowserTest):
 
 
 class TestContainersInMyFleet(BrowserTest):
-    """Conteneurs LXC d'un Proxmox relié : sans agent, une ligne qui l'installe d'un clic (seul ou en sélection) ; avec,
-    un poste comme les autres, « Démarrer » quand il est arrêté — sans rien faire déborder, du bureau au téléphone."""
+    """Conteneurs LXC d'un Proxmox relié, choisis sur la page du serveur : ceux que loco gère sont dans Mon parc (poste
+    quand l'agent y est, sinon son installation, son échec ou son attente), les autres non ; « Démarrer » pour un
+    conteneur arrêté ; rien ne déborde, du bureau au téléphone."""
     def setUp(self):
         super().setUp()
         from loco import features
@@ -543,19 +544,27 @@ class TestContainersInMyFleet(BrowserTest):
                "guests": [dict(lxc, vmid=106, name="mc-shatoro", status="running",
                                resources={"cpu": 1.5, "mem": 600 * 2 ** 20, "mem_total": 8 * 2 ** 30, "disk": 3 * 2 ** 30, "disk_total": 10 * 2 ** 30}),
                           dict(lxc, vmid=111, name="seedzone-avec-un-nom-un-peu-long", status="stopped"),
+                          dict(lxc, vmid=112, name="ca-non-gere", status="running"),
                           dict(lxc, vmid=113, name="npm", status="stopped")]}
         survey = {"hostname": "pve", "pve": "9.2.21", "updates": [], "removals": [], "reboot_required": False,
-                  "containers": [{"vmid": 106, "hostname": "mc-shatoro", "ostype": "debian", "ips": ["192.168.42.210"], "running": True,
-                                  "os": "Debian GNU/Linux 12 (bookworm)", "agent": "none"},
+                  "containers": [{"vmid": 106, "hostname": "mc-shatoro", "ostype": "debian", "ips": ["192.168.42.210"], "ifs": ["eth0"],
+                                  "running": True, "os": "Debian GNU/Linux 13 (trixie)", "agent": "none"},
                                  {"vmid": 111, "hostname": "seedzone-avec-un-nom-un-peu-long", "ostype": "debian", "ips": ["192.168.42.207"],
-                                  "running": False, "os": "", "agent": ""}]}
+                                  "ifs": ["eth0"], "running": False, "os": "", "agent": ""},
+                                 {"vmid": 112, "hostname": "ca-non-gere", "ostype": "debian", "ips": ["192.168.42.212"], "ifs": ["eth0"],
+                                  "running": True, "os": "Debian GNU/Linux 13 (trixie)", "agent": "none"}]}
         with transaction() as conn:
             conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (features.OPTIONAL_SETTING, '["proxmox"]'))
             conn.execute("DELETE FROM proxmox_hosts")
             host = conn.execute("INSERT INTO proxmox_hosts (name, host, port, token_id, secret, fingerprint, info, checked, created_at, "
-                                "host_key, sys_info, sys_checked) VALUES ('Proxmox (pve)', '192.0.2.10', 8006, 'loco@pve!loco', 'x', ?, ?, ?, ?, ?, ?, ?)",
+                                "host_key, sys_info, sys_checked, lxc_auto) VALUES ('Proxmox (pve)', '192.0.2.10', 8006, 'loco@pve!loco', 'x', ?, ?, ?, ?, ?, ?, ?, 1)",
                                 ("AB" * 32, json.dumps(api), time.time(), stamp(), "ssh-ed25519 AAAA", json.dumps(survey), time.time())).lastrowid
-        dev_id = add_devices(1, prefix="npm", family="debian", os_name="Debian GNU/Linux 12 (bookworm)", last_seen=stamp(3),
+            conn.execute("INSERT INTO proxmox_lxc (host_id, vmid, managed, changed_by) VALUES (?, 112, 0, 'admin')", (host,))
+            conn.execute("INSERT INTO proxmox_system_jobs (host_id, action, label, state, output, created_at, finished_at, created_by, "
+                         "guest_vmid, guest_node, guest_name) VALUES (?, 'lxc-agent', 'mc-shatoro · LXC 106', 'failed', ?, ?, ?, 'loco', 106, 'pve', 'mc-shatoro')",
+                         (host, "loco-client : server unreachable at https://loco:8443", stamp(), stamp()))
+        self.host = host
+        dev_id = add_devices(1, prefix="npm", family="debian", os_name="Debian GNU/Linux 13 (trixie)", last_seen=stamp(3),
                              lxc_host=host, lxc_vmid=113)[0]
         with transaction() as conn:
             conn.execute("UPDATE devices SET hostname='npm' WHERE id=?", (dev_id,))
@@ -567,34 +576,49 @@ class TestContainersInMyFleet(BrowserTest):
             conn.execute("DELETE FROM proxmox_hosts")
             conn.execute("DELETE FROM settings WHERE key=?", (features.OPTIONAL_SETTING,))
 
-    def test_containers_fit_and_offer_the_agent(self):
+    def fits(self, table):
+        self.assertEqual(self.page.evaluate("(w => w.scrollWidth - w.clientWidth)(document.querySelector(%r).closest('.table-wrap'))" % table), 0)
+        self.assertLessEqual(self.overflow(), 0)
+
+    def test_managed_containers_are_in_my_fleet_and_fit(self):
         for width in (1440, 1024, 760, 390):
             with self.subTest(width=width):
                 self.page.set_viewport_size({"width": width, "height": 900})
                 self.page.goto("/fleet")
-                row = self.page.locator("#fleet-table tbody tr", has_text="mc-shatoro")
-                expect(row.get_by_role("button", name="Installer l'agent")).to_be_visible()
-                expect(row).to_contain_text("Agent loco non installé")
-                expect(row).to_contain_text("Debian 12 (bookworm) · LXC 106 · Proxmox (pve)")
-                expect(row).to_contain_text("192.168.42.210")
+                failed = self.page.locator("#fleet-table tbody tr", has_text="mc-shatoro")
+                expect(failed).to_contain_text("Installation de l'agent en échec")
+                expect(failed).to_contain_text("Debian 13 (trixie) · LXC 106 · Proxmox (pve)")
+                expect(failed.get_by_role("button", name="Réessayer")).to_be_visible()
                 stopped = self.page.locator("#fleet-table tbody tr", has_text="seedzone-avec-un-nom-un-peu-long")
+                expect(stopped).to_contain_text("Conteneur arrêté : agent posé à son démarrage")
                 expect(stopped.get_by_role("button", name="Démarrer")).to_be_visible()
                 device = self.page.locator("#fleet-table tbody tr", has_text="LXC 113")
                 expect(device.get_by_role("button", name="Démarrer")).to_be_visible()     # poste : démarré par son nœud
                 expect(device.locator("svg.device-icon[aria-label='Conteneur LXC']")).to_be_visible()
-                self.assertEqual(self.page.evaluate("(w => w.scrollWidth - w.clientWidth)(document.querySelector('#fleet-table').closest('.table-wrap'))"), 0)
-                self.assertLessEqual(self.overflow(), 0)
+                expect(self.page.locator("#fleet-table")).not_to_contain_text("ca-non-gere")   # non géré : hors de Mon parc
+                self.fits("#fleet-table")
+
+    def test_the_server_page_chooses_the_containers(self):
+        for width in (1440, 760, 390):
+            with self.subTest(width=width):
+                self.page.set_viewport_size({"width": width, "height": 900})
+                self.page.goto(f"/proxmox/{self.host}#conteneurs")
+                section = self.page.locator("#conteneurs")
+                expect(section).to_contain_text("3 gérés par loco")
+                expect(section.get_by_role("switch", name="Installer l'agent automatiquement dans les conteneurs")).to_be_checked()
+                expect(section.get_by_role("switch", name="ca-non-gere géré par loco")).not_to_be_checked()
+                expect(section.get_by_role("switch", name="npm géré par loco")).to_be_checked()
+                expect(section.locator("tr", has_text="npm")).to_contain_text("agent installé")
+                expect(section.locator("tr", has_text="mc-shatoro")).to_contain_text("installation de l'agent en échec")
+                self.fits(".px-lxc")
         self.page.set_viewport_size(DESKTOP)
-        self.page.goto("/fleet")
-        row = self.page.locator("#fleet-table tbody tr", has_text="mc-shatoro")
-        row.get_by_role("button", name="Installer l'agent").click()
-        expect(self.page.locator("dialog[open]")).to_contain_text("Installer l’agent loco dans mc-shatoro ?")
+        self.page.goto(f"/proxmox/{self.host}#conteneurs")
+        switch = self.page.locator("#conteneurs").get_by_role("switch", name="npm géré par loco")
+        switch.scroll_into_view_if_needed()
+        switch.click()
+        expect(self.page.locator("dialog[open]")).to_contain_text("Retirer l’agent de npm ?")
         self.confirm(accept=False)
-        row.locator("[data-select]").check()
-        bar = self.page.locator("[data-select-bar]")
-        expect(bar).to_contain_text("1 poste sélectionné")
-        bar.locator("summary", has_text="Plus").click()
-        expect(bar.get_by_role("menuitem", name="Installer l'agent dans les conteneurs")).to_be_visible()
+        expect(self.page.locator("#conteneurs").get_by_role("switch", name="npm géré par loco")).to_be_checked()
 
 
 class TestRefreshInPlace(BrowserTest):

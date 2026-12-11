@@ -1131,6 +1131,22 @@ MIGRATIONS = [
     CREATE INDEX devices_lxc ON devices(lxc_host, lxc_vmid);
     UPDATE access_roles SET permissions = replace(permissions, '"proxmox.lxc_update"', '"proxmox.lxc_agent"') WHERE builtin = 0;
     """,
+    # 68 : conteneurs LXC gérés par loco (choix explicite par conteneur ; à défaut, l'interrupteur du nœud), agent posé
+    # ou retiré automatiquement. Un conteneur qui a déjà l'agent reste géré.
+    """
+    CREATE TABLE proxmox_lxc (
+        host_id INTEGER NOT NULL REFERENCES proxmox_hosts(id) ON DELETE CASCADE,
+        vmid INTEGER NOT NULL,
+        managed INTEGER NOT NULL,
+        changed_at TEXT NOT NULL DEFAULT '',
+        changed_by TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY (host_id, vmid)
+    );
+    ALTER TABLE proxmox_hosts ADD COLUMN lxc_auto INTEGER NOT NULL DEFAULT 0;
+    INSERT OR IGNORE INTO proxmox_lxc (host_id, vmid, managed, changed_by)
+        SELECT lxc_host, lxc_vmid, 1, 'loco' FROM devices
+        WHERE lxc_host IS NOT NULL AND lxc_vmid IS NOT NULL AND state != 'removed' AND lxc_host IN (SELECT id FROM proxmox_hosts);
+    """,
 ]
 
 
