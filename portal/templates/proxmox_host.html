@@ -224,8 +224,8 @@
       <table class="table-cards hass-table">
         <tbody>
           {% for j in v.jobs %}
-          <tr>
-            <td>{{ actions[j.action] }}
+          <tr id="px-job-{{ j.id }}">
+            <td>{{ actions[j.action] }}{% if j.guest_vmid %} · {{ j.label }}{% endif %}
               {% if j.output %}<details class="hass-output" data-key="px-sortie-{{ j.id }}"{% if j.state == 'running' %} open{% endif %}><summary class="linkbtn">{{ _("Journal") if j.state == 'running' else _("Sortie") }}</summary><pre class="log">{{ j.output }}</pre></details>{% endif %}</td>
             <td data-label="{{ _('État') }}">{{ job_state(j) }}</td>
             <td class="muted" data-label="{{ _('Quand') }}">{{ (j.finished_at or j.started_at or j.created_at)|date_fr }}{% if j.created_by %} <span class="sub">{{ _("par %(who)s", who=j.created_by) }}</span>{% endif %}</td>

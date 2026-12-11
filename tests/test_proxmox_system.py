@@ -36,6 +36,7 @@ class FakePve:
     def __init__(self):
         self.boot, self.sim, self.kernels = str(uuid.uuid4()), SIM, ["7.0.14-15-pve", "7.0.14-23-pve"]
         self.upgrade_rc, self.unreachable, self.calls, self.polls, self.started = 0, False, [], {}, set()
+        self.lxc_modes = {}
         self.uptime, self.same_boot_id, self.pin = 3547934, False, ""
 
     def collect(self):
@@ -53,6 +54,8 @@ class FakePve:
         job = re.search(r"\bid=(\d+)", script)
         if "LOCO_UPGRADE" in script:
             self.started.add(job.group(1))
+            if "pct exec" in script:
+                self.lxc_modes[job.group(1)] = "check" if "loco check" in script else "update"
             return 0, "@@started\n"
         if "@@tail" in script:
             jid = job.group(1)
@@ -60,6 +63,8 @@ class FakePve:
                 return 0, "@@log no\n@@active inactive\n@@tail\n"
             self.polls[jid] = self.polls.get(jid, 0) + 1
             log = "== apt-get update\nHit:1 http://deb.debian.org/debian trixie InRelease\n== apt-get dist-upgrade\nSetting up pve-manager (9.2.22) ...\n"
+            if jid in self.lxc_modes:
+                log = "@@updates " + ("1" if self.lxc_modes[jid] == "check" else "0") + "\n"
             if self.polls[jid] < 2:
                 return 0, "@@log yes\n@@active active\n@@tail\n" + log
             return 0, f"@@log yes\n@@rc {self.upgrade_rc}\n@@active inactive\n@@tail\n" + log + f"== exit code {self.upgrade_rc}\n"
@@ -614,7 +619,7 @@ class TestFleet(ProxmoxSystemTest):
 
     def test_filters_search_and_counts_treat_the_server_like_a_device(self):
         row = self.host()
-        seen = lambda query: f"/proxmox/{row['id']}" in self.admin.c.get("/fleet" + query).get_data(as_text=True)    # noqa: E731
+        seen = lambda query: f'href="/proxmox/{row["id"]}" class="host">pve</a>' in self.admin.c.get("/fleet" + query).get_data(as_text=True)    # noqa: E731
         self.assertTrue(seen(""))
         self.assertTrue(seen("?os=proxmox"))
         self.assertFalse(seen("?os=windows"))
@@ -630,6 +635,44 @@ class TestFleet(ProxmoxSystemTest):
         self.assertIn("redémarrage nécessaire", html)
         found = self.admin.c.get("/fleet/search.json").get_json()["devices"]
         self.assertIn(("pve", f"/proxmox/{row['id']}"), [(d["title"], d["href"]) for d in found])
+
+    def test_lxc_inventory_and_updates_use_only_the_linked_container_node(self):
+        row = self.host()
+        host_id = row["id"]
+        api = json.loads(row["info"])
+        api["guests"] += [dict(api["guests"][1], vmid=117, name="files-lxc", status="running"),
+                          dict(api["guests"][1], vmid=118, name="other-node", status="running", node="pve2"),
+                          dict(api["guests"][1], vmid=119, name="lxc-template", template=True)]
+        with transaction() as conn:
+            conn.execute("UPDATE proxmox_hosts SET info=? WHERE id=?", (json.dumps(api), host_id))
+        path = f"/proxmox/{host_id}/lxc"
+        html = self.admin.c.get("/fleet?os=lxc").get_data(as_text=True)
+        self.assertIn("files-lxc", html)
+        self.assertIn("Conteneur arrêté", html)
+        self.assertIn("Accès SSH au nœud requis", html)
+        self.assertNotIn("lxc-template", html)
+        self.assertIn(f'{path}/117/update', html)
+        self.assertNotIn(f'{path}/116/update', html)
+        self.assertNotIn(f'{path}/118/update', html)
+        self.admin.post(f"{path}/116/update", page="/fleet")
+        self.admin.post(f"{path}/118/update", page="/fleet")
+        self.admin.post(f"{path}/109/update", page="/fleet")
+        self.assertEqual(self.jobs(), [])
+        viewer = self.member("lxc-viewer", ["fleet.view", "proxmox.update"])
+        self.assertEqual(viewer.post(f"{path}/117/update", page="/fleet").status_code, 403)
+        self.assertEqual(self.admin.post(f"{path}/117/check", page="/fleet").status_code, 302)
+        self.idle()
+        self.assertIn("files-lxc", self.admin.c.get("/fleet?voir=systeme&os=lxc").get_data(as_text=True))
+        resp = self.admin.post("/fleet/update-selected", {"ids": [f"lxc-{host_id}-117"], "reboot": "1"}, page="/fleet")
+        self.assertEqual(resp.get_json()["count"], 1)
+        self.idle()
+        jobs = self.jobs()
+        self.assertEqual([(j["action"], j["guest_vmid"], j["state"]) for j in jobs],
+                         [("lxc-check", 117, "success"), ("lxc-update", 117, "success")])
+        launches = [script for script in self.pve.calls if "LOCO_UPGRADE" in script]
+        self.assertEqual(len(launches), 2)
+        self.assertTrue(all('pct status 117' in script and 'pct exec 117 --keep-env 0 -- /bin/sh -c' in script for script in launches))
+        self.assertIn("files-lxc", self.admin.c.get("/fleet/updates").get_data(as_text=True))
 
     def test_the_updates_feed_follows_the_server(self):
         row = self.host()

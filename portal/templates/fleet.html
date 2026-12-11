@@ -16,7 +16,7 @@
 {% include '_fleet_nav.html' %}
 {% set can_select = can('fleet.update') or can('fleet.wake') %}
 {# Home Assistant et Proxmox reliés : montrés même quand aucun poste n'est encore inscrit (hors recherche et filtres). #}
-{% set extra_only = not rows and page == 1 and (ha_rows or px_rows or net_rows) %}
+{% set extra_only = not rows and page == 1 and (ha_rows or px_rows or lxc_rows or net_rows) %}
 <div class="head">
   <div>
     <h1>{{ _("Mon parc") }}{% if selected_group %} <span class="faint">› {{ selected_group.name }}</span>{% endif %}</h1>
@@ -176,6 +176,31 @@
                 <button class="btn sm icon-only" title="{{ _('Redémarrer') }}" aria-label="{{ _('Redémarrer %(name)s', name=px.name) }}"><span class="spin"></span>{{ ui_icon('restart') }}</button>
               </form>{% endif %}
               </div>{% endif %}{% endif %}</td>
+          </tr>
+        {% endfor %}{% endif %}
+        {% if lxc_rows and page == 1 %}{% for ct in lxc_rows %}
+          <tr class="ha-row lxc-row" data-key="{{ ct.id }}">
+            {% if can_select %}<td class="select-col" data-label="{{ _('Sélectionner') }}">{% if ct.ready and not ct.busy and can('fleet.update') and can('proxmox.lxc_update') %}<label class="row-select-label"><input type="checkbox" data-select data-id="{{ ct.id }}" aria-label="{{ _('Sélectionner %(host)s', host=ct.name) }}"></label>{% endif %}</td>{% endif %}
+            <td><span class="host-line"><span class="st {{ 'ok' if ct.online else 'err' }} device-availability" role="img" aria-label="{{ _('En ligne') if ct.online else _('Hors ligne') }}"></span><span class="device-icon ha-fleet-icon" aria-hidden="true">{{ nav_icon('server') }}</span><a class="host" href="{{ url_for('proxmox_system_host', host_id=ct.host_id, _anchor='px-job-' ~ ct.job_id if ct.job_id else None) }}">{{ ct.name }}</a></span>
+              <span class="sub">LXC {{ ct.vmid }} · {{ ct.host }}</span></td>
+            <td data-label="{{ _('Adresse') }}"><span class="mono">{{ ct.node }}</span></td>
+            <td data-label="{{ _('Mises à jour') }}"><span class="fleet-update-state">
+              <span class="st {{ {'green': 'ok', 'orange': 'warn', 'red': 'err'}.get(ct.color, '') }}" aria-hidden="true"></span>
+              {% if ct.busy %}<span class="busy-note"><span class="spin"></span>{{ ct.label }}</span>{% else %}<span>{{ ct.label }}</span>{% endif %}
+            </span>{% if ct.finished %}<span class="sub muted">{{ ct.finished|date_fr }}</span>{% endif %}</td>
+            <td class="hide-sm" data-label="{{ _('Ressources') }}" data-quiet>{{ resources(ct.mon) }}</td>
+            <td class="right nowrap card-action">
+              {% if ct.ready and not ct.busy and can('proxmox.lxc_update') %}<div class="row-actions">
+                <form method="post" action="{{ url_for('proxmox_lxc_action', host_id=ct.host_id, vmid=ct.vmid, action='check') }}" data-ajax>
+                  <input type="hidden" name="csrf" value="{{ csrf }}">
+                  <button class="btn sm icon-only" title="{{ _('Rechercher les mises à jour') }}" aria-label="{{ _('Rechercher les mises à jour') }}"><span class="spin"></span>{{ ui_icon('refresh') }}</button>
+                </form>
+                <form method="post" action="{{ url_for('proxmox_lxc_action', host_id=ct.host_id, vmid=ct.vmid, action='update') }}" data-ajax data-confirm="{{ _('Mettre à jour %(name)s ?', name=ct.name) }}" data-confirm-text="{{ _('Met à jour les paquets de ce conteneur LXC via son nœud Proxmox.') }}" data-confirm-ok="{{ _('Mettre à jour') }}">
+                  <input type="hidden" name="csrf" value="{{ csrf }}">
+                  <button class="btn primary sm"><span class="spin"></span>{{ _('Mettre à jour') }}</button>
+                </form>
+              </div>{% endif %}
+            </td>
           </tr>
         {% endfor %}{% endif %}
         {% if net_rows and page == 1 %}{% for nd in net_rows %}

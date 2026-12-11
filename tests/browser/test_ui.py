@@ -1155,22 +1155,47 @@ class TestAndroidUnlock(BrowserTest):
     def tearDown(self):
         # L'appareil de l'essai ne prend jamais la session : en quittant la page, noVNC journalise l'échec de sa
         # connexion, attendu ici.
+        terminal = self.page.locator("#remote-tab-key").count() != 0
         self.page.goto("/")
         self.page.wait_for_timeout(500)
         self.problems[:] = [p for p in self.problems if "Session fermée." not in p]
+        if terminal:  # Même bruit CSP de xterm que dans TestRelayChannel.
+            self.problems[:] = [p for p in self.problems if "Applying inline style violates" not in p]
         super().tearDown()
 
-    def open_screen(self):
+    def open_remote(self, kind="desktop"):
         from test_android import ANDROID
         agent = Agent(dict(ANDROID, hostname="tablette-verrou"), "192.168.43.81", uid=hashlib.sha256(b"tablette-verrou").hexdigest()[:32])
         agent.enroll()
         dev = device(agent.uid)
         self.page.goto(f"/fleet/{dev['id']}")
-        self.page.locator(".device-actions form", has=self.page.locator("input[name=kind][value=desktop]")).first.locator("button").first.click()
+        self.page.locator(".device-actions form", has=self.page.locator(f"input[name=kind][value={kind}]")).first.locator("button").first.click()
         self.page.wait_for_url(re.compile(r"/fleet/session/"))
+        return agent
+
+    def test_android_shell_sends_tab_from_the_keyboard_and_button(self):
+        agent = self.open_remote("terminal")
+        sid = self.page.url.rsplit("/", 1)[-1]
+
+        def exchange():
+            data = agent.post("/agent/api/remote", {"sessions": [{"id": sid, "state": "active"}]}, agent.token).get_json()
+            return data["sessions"][0]
+
+        exchange()
+        expect(self.page.locator("#remote-status")).to_have_attribute("data-state", "ok")
+        self.page.locator("#remote-tab-key").click()
+        expect(self.page.locator(".xterm-helper-textarea")).to_be_focused()
+        self.page.keyboard.press("Tab")
+        received = b""
+        for _attempt in range(40):
+            received = b"".join(base64.b64decode(p["data"]) for p in exchange()["packets"])
+            if len(received) >= 2:
+                break
+            self.page.wait_for_timeout(50)
+        self.assertEqual(received, b"\t\t")
 
     def test_the_pattern_pad_pin_and_password_then_nothing_is_kept(self):
-        self.open_screen()
+        self.open_remote()
         dialog = self.page.locator("#remote-unlock")
         self.page.locator("#remote-toolbar").get_by_role("button", name="Déverrouiller").click()
         expect(dialog).to_be_visible()
@@ -1201,7 +1226,7 @@ class TestAndroidUnlock(BrowserTest):
     def test_diagonals_are_drawn_like_on_android(self):
         """Un point n'est pris que près de son centre : une diagonale n'accroche pas les voisins ; un point sauté sur une
         ligne droite est pris au passage ; un geste vif ne saute rien."""
-        self.open_screen()
+        self.open_remote()
         dialog = self.page.locator("#remote-unlock")
         self.page.locator("#remote-toolbar").get_by_role("button", name="Déverrouiller").click()
         box = dialog.locator("[data-unlock-pad]").bounding_box()
@@ -1265,7 +1290,7 @@ class TestAndroidUnlock(BrowserTest):
 
     def test_it_fits_a_phone(self):
         self.page.set_viewport_size(PHONE)
-        self.open_screen()
+        self.open_remote()
         self.page.locator("#remote-toolbar").get_by_role("button", name="Déverrouiller").click()
         dialog = self.page.locator("#remote-unlock")
         expect(dialog).to_be_visible()

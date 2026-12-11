@@ -2,6 +2,11 @@
 
 # Changelog
 
+## 2.226.0 — 2026-12-11
+
+- **Proxmox containers in My fleet.** The LXC containers of a linked Proxmox server appear in My fleet, with their node, state, update status and resources. Their packages are checked and updated from the row or from a selection, through the node's SSH link and inside the container; APT, APK and DNF are supported. The container must be running and the node linked by SSH; a permission (`proxmox.lxc_update`) governs the action, and each result is shown in the node's activity.
+- **Tab completes in the Android shell.** The Tab key and the new *Tab* button complete commands and paths in the Android remote terminal: a single match finishes on its own, otherwise the candidates are listed, with quotes and escapes handled.
+
 ## 2.225.0 — 2026-12-10
 
 - **My fleet's actions no longer go out of the frame.** Long device names, *Update to Windows 11, version 26H2* and the note of an action in progress widened the table beyond its frame: the *Update* button ended cut ("Up…") at every screen width, and seemed to have disappeared. Long texts now wrap and cells are tighter, and on a tablet (721 to 900 px) My fleet switches to cards, like on a phone; checked in a browser from 1600 down to 760 px wide.

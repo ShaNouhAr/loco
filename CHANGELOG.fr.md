@@ -2,6 +2,11 @@
 
 # Journal des versions
 
+## 2.226.0 — 2026-12-11
+
+- **Les conteneurs Proxmox dans Mon parc.** Les conteneurs LXC d'un serveur Proxmox relié apparaissent dans Mon parc, avec leur nœud, leur état, l'état de leurs mises à jour et leurs ressources. Leurs paquets se recherchent et se mettent à jour depuis la ligne ou une sélection, par la liaison SSH du nœud et à l'intérieur du conteneur ; APT, APK et DNF sont pris en charge. Le conteneur doit être démarré et son nœud relié par SSH ; un droit (`proxmox.lxc_update`) encadre l'action, et chaque résultat s'affiche dans l'activité du nœud.
+- **Tab qui complète dans le shell Android.** La touche Tab et le nouveau bouton *Tab* complètent les commandes et les chemins du terminal distant Android : une seule correspondance se termine seule, sinon les candidates sont listées, guillemets et échappements compris.
+
 ## 2.225.0 — 2026-12-10
 
 - **Les actions de Mon parc ne sortent plus du cadre.** De longs noms d'appareil, *Mettre à jour vers Windows 11, version 26H2* et la note d'une action en cours élargissaient le tableau au-delà de son cadre : le bouton *Mettre à jour* finissait coupé (« Me… ») à toutes les largeurs d'écran, et semblait avoir disparu. Les longs textes passent désormais à la ligne et les cellules sont resserrées, et sur une tablette (721 à 900 px) Mon parc passe en cartes, comme sur un téléphone ; vérifié dans un navigateur de 1600 à 760 px de large.

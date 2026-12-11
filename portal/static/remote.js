@@ -255,6 +255,11 @@ if (['terminal', 'adb'].includes(root.dataset.kind)) {
   }).observe(screen);
   terminal.onData(data => send(encoder.encode(data)));
   terminal.onBinary(data => send(Uint8Array.from(data, c => c.charCodeAt(0) & 255)));
+  document.getElementById('remote-tab-key')?.addEventListener('click', () => {
+    if (!running) return;
+    send(Uint8Array.of(9));
+    terminal.focus();
+  });
 
   // ---- presse-papiers : copie à la sélection, Ctrl+Maj+C / Ctrl+Maj+V, Ctrl+C avec une sélection, clic droit
   const notice = text => { lastLabel = ''; message(text, 'ok'); setTimeout(() => { if (running) connectedMessage(); }, 1400); };

@@ -1733,7 +1733,7 @@ def upgrade_summary(output):
 
 SYSTEM_JOB_ACTIONS = {"homeassistant": ("update-core", "update-os", "update-supervisor", "update-addon", "update-hacs",
                                        "restart-core", "reboot-host"),
-                      "proxmox": ("update", "reboot", "reboot-after", "reboot-wait", "reboot-needed")}
+                      "proxmox": ("update", "reboot", "reboot-after", "reboot-wait", "reboot-needed", "lxc-update", "lxc-check")}
 
 
 def system_activity():
@@ -1754,10 +1754,14 @@ def system_activity():
         for j in db().execute(f"SELECT j.*, h.name AS host_name FROM {jobs} j JOIN {hosts} h ON h.id=j.host_id "
                               f"WHERE j.action IN ({marks}) AND (j.state IN ('queued', 'running') OR j.finished_at>=?) "
                               f"ORDER BY j.id", (*SYSTEM_JOB_ACTIONS[key], since)).fetchall():
-            label = title(j) + (f" · {j['label']}" if j["label"] else "")
+            lxc = key == "proxmox" and j["guest_vmid"] is not None
+            if lxc and not scope.whole():
+                continue
+            label = title(j) + (f" · {j['label']}" if j["label"] and not lxc else "")
             lines = [line.strip() for line in (j["output"] or "").splitlines() if line.strip()]
-            item = {"id": f"{icon}-{j['id']}", "href": url_for(endpoint, host_id=j["host_id"]), "icon": icon,
-                    "hostname": j["host_name"], "os_short": system, "label": label, "state": j["state"],
+            item = {"id": f"{icon}-{j['id']}", "href": url_for(endpoint, host_id=j["host_id"], _anchor=f"px-job-{j['id']}" if lxc else None), "icon": icon,
+                    "hostname": j["guest_name"] if lxc else j["host_name"], "os_short": f"LXC {j['guest_vmid']}" if lxc else system,
+                    "label": label, "state": j["state"],
                     "action": "system", "by": j["created_by"], "online": True, "progress": None}
             if j["state"] == "running":
                 running.append(dict(item, step=lines[-1][:160] if lines else _("En cours"), since=ago_text(j["started_at"] or j["created_at"])))
@@ -2756,19 +2760,20 @@ def _search(rows, query, names):
 
 # Home Assistant, Proxmox et équipements réseau : lignes de Mon parc à côté des postes, filtrées et comptées comme eux.
 # Ils ne sont membres d'aucun groupe, n'ont pas de distribution ; leur famille de système est la leur.
-EXTRA_FAMILIES = (("homeassistant", "Home Assistant"), ("proxmox", "Proxmox VE"), ("network", L_("Équipements réseau")))
+EXTRA_FAMILIES = (("homeassistant", "Home Assistant"), ("proxmox", "Proxmox VE"), ("lxc", "LXC"), ("network", L_("Équipements réseau")))
 
 
 def _extra_items(extras):
     """(genre, famille, ligne, texte cherchable) de chaque ligne hors postes."""
-    for kind, family, base in (("ha", "homeassistant", "Home Assistant"), ("px", "proxmox", "Proxmox VE"), ("nd", "network", "")):
+    for kind, family, base in (("ha", "homeassistant", "Home Assistant"), ("px", "proxmox", "Proxmox VE"),
+                               ("lxc", "lxc", "Proxmox"), ("nd", "network", "")):
         for x in extras[kind]:
-            words = [str(x.get(k) or "") for k in ("name", "hostname", "node", "address", "version", "system", "model", "family")]
+            words = [str(x.get(k) or "") for k in ("name", "host", "hostname", "node", "address", "version", "system", "model", "family")]
             yield kind, family, x, _fold(" ".join(words + [base]))
 
 
 def _keep_extras(extras, test):
-    kept = {"ha": [], "px": [], "nd": []}
+    kept = {key: [] for key in extras}
     for kind, family, x, text in _extra_items(extras):
         if test(family, x, text):
             kept[kind].append(x)
@@ -2811,7 +2816,7 @@ def _net_fleet_rows():
 @login_required
 def fleet():
     rows = _rows()
-    from . import groups
+    from . import groups, proxmox_system
     group_id = request.args.get("group", "")
     selected_group = None
     if group_id:
@@ -2819,9 +2824,9 @@ def fleet():
         selected_group = groups._group("device", group_id)
         member_ids = {r[0] for r in db().execute("SELECT device_id FROM device_group_members WHERE group_id=?", (group_id,))}
         rows = [r for r in rows if r["d"]["id"] in member_ids]
-    others = {"ha": [], "px": [], "nd": []}
+    others = {"ha": [], "px": [], "nd": [], "lxc": []}
     if not selected_group:
-        others = {"ha": _ha_fleet_rows(), "px": _px_fleet_rows(), "nd": _net_fleet_rows()}
+        others = {"ha": _ha_fleet_rows(), "px": _px_fleet_rows(), "nd": _net_fleet_rows(), "lxc": proxmox_system.lxc_rows()}
     elif scope.whole():
         for key, kind, load in (("ha", "homeassistant", _ha_fleet_rows), ("px", "proxmox", _px_fleet_rows)):
             hosts = {r[0] for r in db().execute(f"SELECT host_id FROM {kind}_group_members WHERE group_id=?", (group_id,))}
@@ -2837,7 +2842,7 @@ def fleet():
         sum(1 for x in others["ha"] if x["updates"] and not x["busy"] and can("homeassistant.update"))
         + sum(1 for x in others["px"] if x["updates"] and x["ssh"] and not x["busy"] and not x["blocked"] and can("proxmox.update")))
     updating = sum(1 for r in rows if r["updating"]) + (0 if selected_group else
-               sum(1 for k in ("ha", "px") for x in others[k] if x["busy"]))
+               sum(1 for k in ("ha", "px", "lxc") for x in others[k] if x["busy"]))
     names = _group_names()
     query = request.args.get("q", "").strip()[:100]
     rows = _search(rows, query, names)
@@ -2897,7 +2902,7 @@ def fleet():
                                            counts, [[f["key"], f["count"], [[d["key"], d["count"], [[v["key"], v["count"]] for v in d["versions"]]] for d in f["dists"]]] for f in systems],
                                            extras, shown, to_update, updating,
                                            [[k, x["id"], x["color"], x["label"], x["busy"], x["online"], x.get("updates"),
-                                             x.get("reboot_required")] for k in ("ha", "px", "nd") for x in others[k]]]).encode()).hexdigest()[:16]
+                                             x.get("reboot_required"), x.get("ready"), x.get("job_id")] for k in others for x in others[k]]]).encode()).hexdigest()[:16]
     if request.headers.get("X-Requested-With") == "fetch":
         return {"signature": signature, "seen": seen_map(r["d"] for r in rows), "now": time.time()}
     rows = _enrich(rows, names)
@@ -2918,7 +2923,7 @@ def fleet():
                            signature=signature, families=FAMILIES, actions=ACTIONS, to_update=to_update, updating=updating,
                            to_update_devices=to_update_devices, devices_total=devices_total, managed=managed,
                            checkin=CHECKIN, online_minutes=ONLINE_SECONDS // 60, red_threshold=red_threshold(),
-                           ha_rows=others["ha"], px_rows=others["px"], net_rows=others["nd"])
+                           ha_rows=others["ha"], px_rows=others["px"], lxc_rows=others["lxc"], net_rows=others["nd"])
 
 
 @app.route("/fleet/search.json")
@@ -3530,16 +3535,33 @@ def fleet_group_windows_update(group_id):
 
 def _split_selection(raw_ids):
     """Sépare la sélection de Mon parc : ids de postes (entiers), d'instances Home Assistant (« ha-<id> ») et de serveurs
-    Proxmox (« px-<id> »)."""
-    devices, ha, px = set(), set(), set()
+    Proxmox (« px-<id> »), et de conteneurs (« lxc-<hôte>-<vmid> »)."""
+    devices, ha, px, lxc = set(), set(), set(), set()
     for i in raw_ids:
         text = str(i)
+        if text.startswith("lxc-"):
+            match = re.fullmatch(r"lxc-([0-9]{1,18})-([0-9]{3,9})", text)
+            if match:
+                lxc.add((int(match[1]), int(match[2])))
+            continue
         target, text = (ha, text[3:]) if text.startswith("ha-") else (px, text[3:]) if text.startswith("px-") else (devices, text)
         try:
             target.add(int(text))
         except (ValueError, TypeError):
             pass
-    return devices, ha, px
+    return devices, ha, px, lxc
+
+
+def _lxc_bulk(targets, action):
+    if not targets or not scope.whole() or not features.enabled("proxmox") or not can("proxmox.lxc_update"):
+        return 0
+    from . import proxmox_system
+    count = 0
+    for host_id, vmid in sorted(targets):
+        row = db().execute("SELECT * FROM proxmox_hosts WHERE id=? AND fingerprint!=''", (host_id,)).fetchone()
+        if row is not None:
+            count += proxmox_system.lxc_action(row, vmid, action)
+    return count
 
 
 def _px_bulk(px_ids, what="update", reboot=False):
@@ -3608,7 +3630,7 @@ def fleet_update_selected():
     raw = request.form.getlist("ids")
     if not raw or len(raw) > 5000:
         abort(400)
-    ids, ha_ids, px_ids = _split_selection(raw)
+    ids, ha_ids, px_ids, lxc_ids = _split_selection(raw)
     reboot = request.form.get("reboot") == "1"
     if reboot:
         require("fleet.reboot")
@@ -3624,11 +3646,11 @@ def fleet_update_selected():
             count += 1
             kept += dev_id in blocked
     _report_reserved(kept)
-    ha_count = _ha_bulk(ha_ids, "update") + _px_bulk(px_ids, "update", reboot)
+    count += _ha_bulk(ha_ids, "update") + _px_bulk(px_ids, "update", reboot) + _lxc_bulk(lxc_ids, "lxc-update")
     db().commit()
-    audit("parc.mise-a-jour-selection", f"{counted(count + ha_count, 'poste')}{', système seulement' if system_only else ''}"
+    audit("parc.mise-a-jour-selection", f"{counted(count, 'poste')}{', système seulement' if system_only else ''}"
                                         f"{', avec redémarrage' if reboot else ''}{_kept_text(kept)}")
-    return {"ok": True, "count": count + ha_count}
+    return {"ok": True, "count": count}
 
 
 @app.route("/fleet/scan-selected", methods=["POST"])
@@ -3641,16 +3663,16 @@ def fleet_scan_selected():
     raw = request.form.getlist("ids")
     if not raw or len(raw) > 5000:
         abort(400)
-    ids, ha_ids, px_ids = _split_selection(raw)
+    ids, _ha_ids, px_ids, lxc_ids = _split_selection(raw)
     rows = {r["d"]["id"]: r for r in _rows() if r["d"]["id"] in ids}
     count = 0
     for dev_id in ids:
         r = rows.get(dev_id)
         if r and r["d"]["state"] == "active" and r["d"]["os_family"] != "android" and queue(r["d"], "scan", {}):
             count += 1
-    count += _px_bulk(px_ids, "check")
+    count += _px_bulk(px_ids, "check") + _lxc_bulk(lxc_ids, "lxc-check")
     db().commit()
-    total = len(ids) + len(px_ids)
+    total = len(ids) + len(px_ids) + len(lxc_ids)
     audit("parc.recherche-selection", f"{counted(count, 'poste')} sur {counted(total, 'sélectionné')}")
     if count:
         flash(n_("Recherche des mises à jour demandée sur %(num)s poste : faite à son prochain contact.",
@@ -3671,7 +3693,7 @@ def fleet_reboot_selected():
     raw = request.form.getlist("ids")
     if not raw or len(raw) > 5000:
         abort(400)
-    ids, ha_ids, px_ids = _split_selection(raw)
+    ids, ha_ids, px_ids, _lxc_ids = _split_selection(raw)
     rows = {r["d"]["id"]: r for r in _rows() if r["d"]["id"] in ids}
     count = 0
     from . import reservations

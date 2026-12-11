@@ -11,7 +11,7 @@ import java.io.OutputStream
 /**
  * Terminal distant d'Android, avec les droits de l'application (pas de root). Android ne donne pas de
  * pseudo-terminal aux applications : chaque ligne est exécutée par `sh -c` dans le dossier courant, et l'édition de
- * ligne est faite ici (écho, effacement, Ctrl+C, Ctrl+U, Ctrl+L, historique). `cd` est conservé d'une commande à
+ * ligne est faite ici (écho, effacement, complétion, Ctrl+C, Ctrl+U, Ctrl+L, historique). `cd` est conservé d'une commande à
  * l'autre, pas les variables. Les programmes plein écran (vi, top interactif) ne fonctionnent pas.
  */
 class Terminal(private val context: Context, private val cols: Int, private val rows: Int) {
@@ -103,6 +103,7 @@ class Terminal(private val context: Context, private val cols: Int, private val 
             b == 0x1b -> escape = 1
             b == 0x0d || (b == 0x0a && !cr) -> enter()
             b == 0x0a -> {}                                             // \n qui suit \r : même Entrée
+            b == 0x09 -> if (running == null) complete()
             b == 0x7f || b == 0x08 -> backspace()
             b == 0x03 -> interrupt()
             b == 0x04 -> if (running != null) closeInput() else if (line.isEmpty()) { say("exit\r\n"); ended = true }
@@ -114,6 +115,77 @@ class Terminal(private val context: Context, private val cols: Int, private val 
     }
 
     private fun typed(s: String) { line.append(s); say(s) }
+
+    private data class Word(val start: Int, val text: String, val quote: Char?)
+
+    private fun lastWord(input: String): Word? {
+        val text = StringBuilder()
+        var start = 0
+        var quote: Char? = null
+        var escaped = false
+        var expansion = false
+        for ((i, c) in input.withIndex()) {
+            when {
+                escaped -> {
+                    if (quote == '"' && c !in DOUBLE_QUOTE_SPECIAL) text.append('\\')
+                    text.append(c)
+                    escaped = false
+                }
+                c == quote -> quote = null
+                c == '\\' && quote != '\'' -> escaped = true
+                quote != null -> {
+                    if (quote == '"' && c in "`$") expansion = true
+                    text.append(c)
+                }
+                c == '\'' || c == '"' -> quote = c
+                c.isWhitespace() || c in ";&|<>()" -> { start = i + 1; text.setLength(0); expansion = false }
+                else -> {
+                    if (c in "`$") expansion = true
+                    text.append(c)
+                }
+            }
+        }
+        return if (escaped || expansion) null else Word(start, text.toString(), quote)
+    }
+
+    private fun complete() {
+        val input = line.toString()
+        val word = lastWord(input) ?: return
+        val prefix = word.text
+        val head = input.substring(0, word.start).trim()
+        val slash = prefix.lastIndexOf('/') + 1
+        val base = prefix.substring(slash)
+        val candidates = if (head.isEmpty() && slash == 0) {
+            val paths = System.getenv("PATH").orEmpty().split(File.pathSeparator).filter { it.isNotEmpty() }
+            val executables = paths.flatMap { dir ->
+                File(dir).listFiles { file -> file.name.startsWith(base) && file.isFile && file.canExecute() }
+                    ?.map { it.name }.orEmpty()
+            }
+            (BUILTINS + executables).filter { it.startsWith(base) }
+        } else {
+            val parent = if (slash == 0) cwd else resolvePath(prefix.substring(0, slash))
+            parent.listFiles { file ->
+                file.name.startsWith(base) && (base.startsWith('.') || !file.name.startsWith('.')) &&
+                    (head != "cd" || file.isDirectory)
+            }?.map { it.name + if (it.isDirectory) "/" else "" }.orEmpty()
+        }.filter { name -> name.none { it.isISOControl() } }.distinct().sorted()
+        if (candidates.isEmpty()) { say("\u0007"); return }
+        val common = candidates.first().commonPrefixWith(candidates.last())
+        if (common.length > base.length || candidates.size == 1) {
+            val suffix = common.substring(base.length)
+            val escaped = when (word.quote) {
+                '\'' -> suffix.replace("'", "'\\''")
+                '"' -> suffix.map { if (it in DOUBLE_QUOTE_SPECIAL) "\\$it" else it.toString() }.joinToString("")
+                else -> SHELL_SPECIAL.replace(suffix) { "\\${it.value}" }
+            }
+            val end = if (candidates.size != 1) "" else word.quote?.toString().orEmpty() + (if (common.endsWith('/')) "" else " ")
+            typed(escaped + end)
+        } else {
+            say("\r\n" + candidates.take(100).joinToString("  ") + if (candidates.size > 100) "  …\r\n" else "\r\n")
+            prompt()
+            say(input)
+        }
+    }
 
     private fun backspace() {
         if (line.isEmpty()) return
@@ -160,22 +232,33 @@ class Terminal(private val context: Context, private val cols: Int, private val 
 
     // --- commandes ---------------------------------------------------------------
     private fun execute(cmd: String) {
+        val directory = cdArgument(cmd)
         when {
             cmd.isEmpty() -> prompt()
             cmd == "exit" -> ended = true
             cmd == "clear" -> { say("\u001b[H\u001b[2J"); prompt() }
-            CD.matches(cmd) -> { changeDir(CD.find(cmd)!!.groupValues[1].trim()); prompt() }
+            directory != null -> { changeDir(directory); prompt() }
             else -> run(cmd)
         }
     }
 
+    private fun cdArgument(cmd: String): String? {
+        val command = CD.find(cmd) ?: return null
+        val arg = cmd.substring(command.range.last + 1)
+        val word = lastWord(arg)
+        if (word != null && word.start == 0 && word.quote == null) return word.text
+        return arg.takeIf { path -> path.none { it in ";&|<>`$" } }
+    }
+
+    private fun resolvePath(arg: String) = when {
+        arg.isEmpty() || arg == "~" -> storage
+        arg.startsWith("~/") -> File(storage, arg.substring(2))
+        arg.startsWith("/") -> File(arg)
+        else -> File(cwd, arg)
+    }.absoluteFile.normalize()
+
     private fun changeDir(arg: String) {
-        val target = when {
-            arg.isEmpty() || arg == "~" -> storage
-            arg.startsWith("~/") -> File(storage, arg.substring(2))
-            arg.startsWith("/") -> File(arg)
-            else -> File(cwd, arg)
-        }.absoluteFile.normalize()
+        val target = resolvePath(arg)
         when {
             !target.isDirectory -> say("cd: $arg: dossier introuvable\r\n")
             !target.canExecute() -> say("cd: $arg: accès refusé\r\n")
@@ -220,6 +303,9 @@ class Terminal(private val context: Context, private val cols: Int, private val 
     }
 
     private companion object {
-        val CD = Regex("^cd(?:\\s+([^;&|<>`$]*))?$")
+        val CD = Regex("""^cd(?:\s+|$)""")
+        val SHELL_SPECIAL = Regex("""[\s\\;&|<>(){}\[\]*?!'"`$#~]""")
+        const val DOUBLE_QUOTE_SPECIAL = "\\\"`$"
+        val BUILTINS = listOf("alias", "cd", "clear", "echo", "exit", "export", "printf", "pwd", "read", "set", "test", "type", "umask", "unset")
     }
 }

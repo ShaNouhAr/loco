@@ -1117,6 +1117,13 @@ MIGRATIONS = [
         PRIMARY KEY (device_id, package)
     );
     """,
+    # 66 : actions sur les conteneurs d'un nœud Proxmox dans la même file que son système.
+    """
+    ALTER TABLE proxmox_system_jobs ADD COLUMN guest_vmid INTEGER;
+    ALTER TABLE proxmox_system_jobs ADD COLUMN guest_node TEXT NOT NULL DEFAULT '';
+    ALTER TABLE proxmox_system_jobs ADD COLUMN guest_name TEXT NOT NULL DEFAULT '';
+    CREATE INDEX proxmox_system_jobs_guest ON proxmox_system_jobs(host_id, guest_vmid, id);
+    """,
 ]
 
 

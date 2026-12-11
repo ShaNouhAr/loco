@@ -47,6 +47,8 @@ MAX_UPDATES = 3000
 ACTIONS = {
     "update": L_("Mise à jour du système"),
     "check": L_("Recherche des mises à jour"),
+    "lxc-update": L_("Mise à jour du conteneur"),
+    "lxc-check": L_("Recherche des mises à jour du conteneur"),
     "reboot": L_("Redémarrage du serveur"),
     "reboot-after": L_("Redémarrage après la mise à jour"),
     "reboot-wait": L_("Redémarrage après les mises à jour du parc"),
@@ -64,18 +66,16 @@ UPGRADE_START = r'''d=/var/lib/loco-upgrade; id=__ID__
 mkdir -p "$d" && chmod 700 "$d" || exit 1
 if [ -e "$d/$id.rc" ] || [ -e "$d/$id.log" ]; then echo "@@started"; exit 0; fi
 cat > "$d/$id.sh" <<'LOCO_UPGRADE'
-export LC_ALL=C DEBIAN_FRONTEND=noninteractive APT_LISTCHANGES_FRONTEND=none
 d=/var/lib/loco-upgrade; id=__ID__
-echo "== apt-get update"
-apt-get update -q || echo "loco: apt-get update failed, upgrading from the package lists already there"
-echo "== apt-get dist-upgrade"
-apt-get -y -q -o DPkg::Lock::Timeout=900 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold dist-upgrade
+(
+__BODY__
+)
 rc=$?
 echo "== exit code $rc"
 echo "$rc" > "$d/$id.rc.new" && mv "$d/$id.rc.new" "$d/$id.rc"
 LOCO_UPGRADE
 : > "$d/$id.log"
-find "$d" -name '*.log' -mtime +30 -delete 2>/dev/null
+find "$d" \( -name '*.log' -o -name '*.sh' -o -name '*.rc' \) -mtime +30 -delete 2>/dev/null
 if command -v systemd-run >/dev/null 2>&1; then
   systemd-run --quiet --collect --unit="loco-upgrade-$id" --description="loco: system upgrade" \
     -p StandardOutput="append:$d/$id.log" -p StandardError="append:$d/$id.log" /bin/sh "$d/$id.sh" || exit 1
@@ -83,6 +83,41 @@ else
   setsid nohup /bin/sh "$d/$id.sh" >>"$d/$id.log" 2>&1 </dev/null &
 fi
 echo "@@started"
+'''
+UPGRADE_HOST = r'''export LC_ALL=C DEBIAN_FRONTEND=noninteractive APT_LISTCHANGES_FRONTEND=none
+echo "== apt-get update"
+apt-get update -q || echo "loco: apt-get update failed, upgrading from the package lists already there"
+echo "== apt-get dist-upgrade"
+apt-get -y -q -o DPkg::Lock::Timeout=900 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold dist-upgrade
+'''
+LXC_PACKAGES = r'''set -e
+export LC_ALL=C DEBIAN_FRONTEND=noninteractive APT_LISTCHANGES_FRONTEND=none
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+if command -v apt-get >/dev/null; then
+    apt-get -q -o APT::Update::Error-Mode=any update
+    if [ "$1" = update ]; then
+        apt-get -y -q -o DPkg::Lock::Timeout=900 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold --with-new-pkgs upgrade
+    fi
+    listing=$(apt-get -s -q --with-new-pkgs upgrade)
+    printf '%s\n' "$listing" | awk '/^Inst / { found=1 } END { print "@@updates " found+0 }'
+elif command -v apk >/dev/null; then
+    apk update
+    if [ "$1" = update ]; then apk upgrade; fi
+    listing=$(apk version -l '<')
+    printf '%s\n' "$listing" | awk '/[[:space:]]<[[:space:]]/ { found=1 } END { print "@@updates " found+0 }'
+elif command -v dnf >/dev/null; then
+    if [ "$1" = update ]; then dnf -y --refresh upgrade; fi
+    rc=0
+    dnf -q --refresh check-update || rc=$?
+    case "$rc" in
+        0) echo "@@updates 0" ;;
+        100) echo "@@updates 1" ;;
+        *) exit "$rc" ;;
+    esac
+else
+    echo "@@unsupported"
+    exit 2
+fi
 '''
 UPGRADE_POLL = r'''d=/var/lib/loco-upgrade; id=__ID__
 if [ -e "$d/$id.log" ]; then echo "@@log yes"; else echo "@@log no"; fi
@@ -393,15 +428,31 @@ def _poll(out):
     return exists, rc, unit, log
 
 
+def _lxc_command(job):
+    vmid = int(job["guest_vmid"])
+    node, name = (shlex.quote(job[key]) for key in ("guest_node", "guest_name"))
+    # Vérifier la cible au dernier moment, y compris si le conteneur a migré depuis l'inventaire de l'API.
+    mode = "update" if job["action"] == "lxc-update" else "check"
+    return f'''export LC_ALL=C PATH="$PATH:/usr/sbin:/sbin"
+if [ "$(hostname -s)" != {node} ]; then echo "Proxmox node changed"; exit 1; fi
+if [ "$(pct status {vmid})" != 'status: running' ]; then echo "LXC {vmid} is not running on this node"; exit 1; fi
+config=$(pct config {vmid}) || exit 1
+name=$(printf '%s\\n' "$config" | sed -n 's/^hostname: //p')
+if [ "${{name:-{vmid}}}" != {name} ]; then echo "LXC {vmid} no longer matches the selected container"; exit 1; fi
+pct exec {vmid} --keep-env 0 -- /bin/sh -c {shlex.quote(LXC_PACKAGES)} loco {mode}'''
+
+
 def _upgrade(conn, row, job, resumed):
-    """apt-get dist-upgrade détaché sur l'hôte, suivi jusqu'à son code de sortie."""
+    """Action détachée sur l'hôte, suivie jusqu'à son code de sortie."""
     jid = str(int(job["id"]))
+    container = job["guest_vmid"] is not None
     script = UPGRADE_POLL.replace("__ID__", jid)
     if resumed:
         code, out = run(row, script)
         if code == 0 and not _poll(out)[0] and _age(job) > FORGOTTEN:
             return "failed", _("Interrompue par l'arrêt de loco avant d'être lancée : rien n'a été changé sur Proxmox.")
-    code, out = run(row, UPGRADE_START.replace("__ID__", jid))
+    body = _lxc_command(job) if container else UPGRADE_HOST
+    code, out = run(row, UPGRADE_START.replace("__ID__", jid).replace("__BODY__", body))
     if code != 0 and "@@started" not in out and not (code == 255 and not UNREACHED.search(out)):
         return "failed", explain(out) if code == 255 else out.strip()[-2000:] or _("La mise à jour n'a pas pu être lancée.")
     deadline, lost, missing, gone, last = time.time() + UPGRADE_MAX, None, 0, 0, job["output"] or ""
@@ -423,10 +474,11 @@ def _upgrade(conn, row, job, resumed):
             last = log
             _save_output(conn, job["id"], log)
         if rc is not None:
-            try:
-                run(row, UPGRADE_DONE.replace("__ID__", jid))
-            except LinkError:
-                pass
+            if not container:
+                try:
+                    run(row, UPGRADE_DONE.replace("__ID__", jid))
+                except LinkError:
+                    pass
             return ("success" if rc == 0 else "failed"), log.strip() or last
         missing = 0 if exists else missing + 1
         if missing >= 3:
@@ -434,7 +486,9 @@ def _upgrade(conn, row, job, resumed):
         # Unité systemd partie sans écrire de code de sortie : processus tué, ou serveur redémarré en cours de route.
         gone = gone + 1 if unit not in ("active", "activating", "reloading", "none", "") else 0
         if gone >= 3:
-            return "failed", (log.strip() + "\n" + _("Mise à jour interrompue : son processus s'est arrêté sans conclure. Sur Proxmox : dpkg --configure -a puis apt-get dist-upgrade.")).strip()
+            reason = (_("La tâche du conteneur s'est arrêtée sans compte rendu.") if container else
+                      _("Mise à jour interrompue : son processus s'est arrêté sans conclure. Sur Proxmox : dpkg --configure -a puis apt-get dist-upgrade."))
+            return "failed", (log.strip() + "\n" + reason).strip()
     return "failed", (last + "\n" + _("Mise à jour toujours en cours au bout de quatre heures : vérifiez-la sur le serveur (journal : /var/lib/loco-upgrade/%(id)s.log).", id=jid)).strip()
 
 
@@ -518,7 +572,8 @@ def _reboot_fleet(conn, row, job, resumed):
     return _reboot(conn, row, job, resumed)
 
 
-HANDLERS = {"update": _upgrade, "check": _check, "reboot": _reboot, "reboot-after": _reboot,
+HANDLERS = {"update": _upgrade, "check": _check, "lxc-update": _upgrade, "lxc-check": _upgrade,
+            "reboot": _reboot, "reboot-after": _reboot,
             "reboot-wait": _reboot_fleet, "reboot-needed": _reboot_fleet}
 
 
@@ -556,7 +611,8 @@ def _work(host_id):
                     conn.execute("UPDATE proxmox_system_jobs SET state='failed', finished_at=?, output=? WHERE host_id=? "
                                  "AND action IN ('reboot-after', 'reboot-needed') AND state='queued'",
                                  (_stamp(), _("Annulé : la mise à jour qui le précédait a échoué, Proxmox n'a pas été redémarré."), host_id))
-            refresh(host_id, conn)
+            if job["guest_vmid"] is None:
+                refresh(host_id, conn)
     finally:
         conn.close()
         with _GUARD:
@@ -698,8 +754,10 @@ def view(row):
     """Un serveur tel que sa page le montre : relevé du système, ressources (API), tâches en cours et récentes."""
     info = sys_info(row)
     api = proxmox.info(row)
-    jobs = db().execute("SELECT * FROM proxmox_system_jobs WHERE host_id=? ORDER BY id DESC LIMIT 12", (row["id"],)).fetchall()
-    running = [j for j in reversed(jobs) if j["state"] in ("queued", "running")]
+    from . import scope
+    guest_filter = "" if scope.whole() else " AND guest_vmid IS NULL"
+    jobs = db().execute("SELECT * FROM proxmox_system_jobs WHERE host_id=?" + guest_filter + " ORDER BY id DESC LIMIT 12", (row["id"],)).fetchall()
+    running = [j for j in active(db(), row["id"]) if j["guest_vmid"] is None]
     busy = {j["action"] for j in running}
     node = _node(api, info)
     color, label = state_of(row, info, running)
@@ -738,7 +796,7 @@ def fleet_rows(*, include_pending=False):
         if row["fingerprint"] and now - (row["checked"] or 0) > API_STALE:
             proxmox.refresh_soon(row["id"])
         info, api = sys_info(row), proxmox.info(row)
-        running = active(db(), row["id"])
+        running = [job for job in active(db(), row["id"]) if job["guest_vmid"] is None]
         color, label = state_of(row, info, running)
         updates = len(info["updates"]) if info and row["host_key"] else 0
         out.append({"id": row["id"], "name": row["name"], "address": ssh_host(row), "version": (info or {}).get("pve") or (api or {}).get("version") or "",
@@ -750,6 +808,83 @@ def fleet_rows(*, include_pending=False):
                     "self": bool(info and info.get("self")),
                     "color": color, "label": label, "mon": resources(_node(api, info), row["checked"])})
     return out
+
+
+def _lxc_guests(row):
+    return [guest for guest in (proxmox.info(row) or {}).get("guests", [])
+            if guest["type"] == "lxc" and not guest["template"]]
+
+
+def _lxc_ready(row, guest):
+    info = sys_info(row) or {}
+    node = info.get("hostname", "").split(".", 1)[0]
+    return (guest["status"] == "running" and not row["error"] and bool(row["host_key"]) and not row["sys_error"]
+            and node == guest["node"])
+
+
+def _lxc_state(row, guest, job):
+    if job is not None and job["state"] in ("queued", "running"):
+        return "orange", _("en cours") if job["state"] == "running" else _("en attente"), False
+    if guest["status"] != "running":
+        return "grey", _("Conteneur arrêté"), False
+    if row["error"] or row["sys_error"]:
+        return "red", _("liaison en échec") if row["error"] else _("liaison SSH en échec"), False
+    if not _lxc_ready(row, guest):
+        return "grey", _("Accès SSH au nœud requis"), False
+    if job is None:
+        return "grey", _("Mises à jour non vérifiées"), False
+    if job["state"] == "failed":
+        label = _("Gestionnaire de paquets non pris en charge") if "@@unsupported" in job["output"] else _("Dernière action en échec")
+        return "red", label, False
+    results = re.findall(r"^@@updates ([01])$", job["output"], re.M)
+    if not results:
+        return "grey", _("Mises à jour non vérifiées"), False
+    if results[-1] == "1":
+        return "orange", _("Mises à jour disponibles"), True
+    return "green", _("à jour"), False
+
+
+def lxc_rows():
+    """Conteneurs découverts par le jeton Proxmox, même sans agent installé dans le conteneur."""
+    from . import features, scope
+    if not features.enabled("proxmox") or not can("proxmox.view") or not scope.whole():
+        return []
+    conn = db()
+    rows = []
+    for row in conn.execute("SELECT * FROM proxmox_hosts WHERE fingerprint!='' ORDER BY name COLLATE NOCASE, id").fetchall():
+        jobs = {(j["guest_vmid"], j["guest_node"], j["guest_name"]): j for j in conn.execute(
+            "SELECT * FROM proxmox_system_jobs WHERE id IN (SELECT MAX(id) FROM proxmox_system_jobs "
+            "WHERE host_id=? AND guest_vmid IS NOT NULL GROUP BY guest_vmid, guest_node, guest_name)", (row["id"],))}
+        for guest in _lxc_guests(row):
+            vmid, node, name = (guest[key] for key in ("vmid", "node", "name"))
+            job = jobs.get((vmid, node, name))
+            color, label, updates = _lxc_state(row, guest, job)
+            rows.append({"id": f"lxc-{row['id']}-{vmid}", "host_id": row["id"], "host": row["name"],
+                         "vmid": vmid, "name": name, "node": node, "system": f"LXC {vmid}", "address": node,
+                         "online": guest["status"] == "running" and not row["error"], "ready": _lxc_ready(row, guest),
+                         "job_id": job["id"] if job else None, "busy": bool(job and job["state"] in ("queued", "running")),
+                         "finished": job["finished_at"] if job else "", "color": color, "label": label,
+                         "updates": updates, "mon": resources(guest.get("resources"), row["checked"] if not row["error"] else 0)})
+    return rows
+
+
+def lxc_action(row, vmid, action):
+    """Ajoute une seule tâche par conteneur. Le worker vérifie de nouveau le nœud et le conteneur avant pct exec."""
+    guest = next((guest for guest in _lxc_guests(row) if guest["vmid"] == vmid), None)
+    if guest is None or not _lxc_ready(row, guest):
+        return False
+    conn = db()
+    with conn:
+        cursor = conn.execute("INSERT INTO proxmox_system_jobs (host_id, action, label, created_at, created_by, "
+                              "guest_vmid, guest_node, guest_name) SELECT ?,?,?,?,?,?,?,? WHERE NOT EXISTS "
+                              "(SELECT 1 FROM proxmox_system_jobs WHERE host_id=? AND guest_vmid=? AND state IN ('queued','running'))",
+                              (row["id"], action, f"{guest['name']} · LXC {vmid}", _stamp(), g.user["username"], vmid,
+                               guest["node"], guest["name"], row["id"], vmid))
+        if not cursor.rowcount:
+            return False
+        audit("proxmox." + action, f"{row['name']} · LXC {vmid} · {guest['name']}", commit=False)
+    work_soon(row["id"])
+    return True
 
 
 def update_host(host_id, reboot=False, conn=None, user=None):
@@ -982,6 +1117,19 @@ def proxmox_fleet_update(host_id):
     info, error = _ready(row)
     count = _launch(row, ["update"]) if info else 0
     flash(_("Mise à jour lancée.") if count else error or _("Une mise à jour est déjà en cours."), "ok" if count else "error")
+    return back("fleet")
+
+
+@app.route("/proxmox/<int:host_id>/lxc/<int:vmid>/<action>", methods=["POST"])
+@login_required
+def proxmox_lxc_action(host_id, vmid, action):
+    from . import scope
+    if not scope.whole():
+        abort(403)
+    if action not in ("update", "check"):
+        abort(404)
+    started = lxc_action(_host(host_id), vmid, "lxc-" + action)
+    flash(_("Tâche du conteneur lancée.") if started else _("Conteneur indisponible ou tâche déjà en cours."), "ok" if started else "error")
     return back("fleet")
 
 

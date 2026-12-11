@@ -250,6 +250,12 @@ def _collect(row):
         found["guests"].append({"vmid": vmid, "name": _text(v.get("name"), 64) or str(vmid), "type": v["type"],
                                 "node": v["node"], "status": _text(v.get("status"), 20), "template": bool(_int(v.get("template"))),
                                 "backups": mine[:MAX_BACKUPS], "count": len(mine)})
+        if v["type"] == "lxc" and v.get("status") == "running":
+            cpu = v.get("cpu")
+            found["guests"][-1]["resources"] = {
+                "cpu": round(cpu * 100, 1) if isinstance(cpu, (int, float)) else None,
+                "mem": _int(v.get("mem")), "mem_total": _int(v.get("maxmem")),
+                "disk": _int(v.get("disk")), "disk_total": _int(v.get("maxdisk"))}
         nodes.add(v["node"])
     found["guests"].sort(key=lambda v: v["vmid"])
     found["storages"].sort(key=lambda s: (not s["backup"], s["storage"], s["node"]))

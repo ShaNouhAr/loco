@@ -20,6 +20,7 @@
         <button type="button" class="btn" id="remote-font-dec" title="{{ _('Réduire le texte') }}" aria-label="{{ _('Réduire le texte') }}">A−</button>
         <button type="button" class="btn" id="remote-font-inc" title="{{ _('Agrandir le texte') }}" aria-label="{{ _('Agrandir le texte') }}">A+</button>
       </div>{% endif %}
+      {% if android and term %}<button type="button" class="btn" id="remote-tab-key" title="{{ _('Envoyer une tabulation au terminal') }}">Tab</button>{% endif %}
       {% if detached %}<a class="btn" href="{{ origin.back }}" target="_blank" rel="noopener" title="{{ origin.page }}">{{ ui_icon('external') }}<span>{{ origin.page }}</span></a>{% endif %}
       <button class="btn" id="remote-fullscreen" aria-pressed="false" title="{{ _('Plein écran : commandes dans un panneau latéral rétractable') }}" data-title="{{ _('Plein écran : commandes dans un panneau latéral rétractable') }}">{{ ui_icon('expand') }}{{ ui_icon('collapse') }}<span>{{ _("Plein écran") }}</span></button>
       <form method="post" action="{{ origin.open }}" target="_blank" rel="noopener">
