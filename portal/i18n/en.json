@@ -5601,6 +5601,7 @@
  "installé, pas encore accepté par le manager": "installed, not accepted by the manager yet",
  "installée": "installed",
  "installée à la main": "installed by hand",
+ "installée, attend le redémarrage": "installed, waiting for the restart",
  "installées": "installed",
  "installés depuis les dépôts loco": "installed from the loco repositories",
  "instance": "instance",

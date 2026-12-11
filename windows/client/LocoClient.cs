@@ -1497,7 +1497,41 @@ namespace Loco
             foreach (object kb in u.KBArticleIDs) kbs.Add("KB" + kb);
             return new Dictionary<string, object> { { "name", Convert.ToString(u.Title) },
                 { "version", string.Join(" ", kbs) }, { "security", IsSecurity(u) }, { "driver", IsDriver(u) },
-                { "id", Convert.ToString(u.Identity.UpdateID) } };
+                { "id", Convert.ToString(u.Identity.UpdateID) }, { "pending_reboot", AwaitsReboot(u) } };
+        }
+
+        // Mise à jour déjà installée qui n'attend plus que le redémarrage de Windows : la recherche la rend encore « non
+        // installée » jusque-là. Rien à installer, seulement à redémarrer (loco ne la compte plus à mettre à jour). Windows
+        // le dit (RebootRequired), et l'agent se souvient de celles qu'il vient d'installer, jusqu'au prochain démarrage.
+        static bool AwaitsReboot(dynamic u)
+        {
+            try { if ((bool)u.RebootRequired) return true; }
+            catch (Exception) { }
+            try { return AwaitingReboot().Contains(Convert.ToString(u.Identity.UpdateID)); }
+            catch (Exception) { return false; }
+        }
+
+        static readonly string AwaitingRebootPath = Path.Combine(Root, "awaiting-reboot.json");
+
+        // Identifiants des mises à jour installées par l'agent qui attendent le redémarrage — vides après un redémarrage.
+        static HashSet<string> AwaitingReboot()
+        {
+            var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var saved = ReadJson(AwaitingRebootPath);
+            object boot, list;
+            long then;
+            if (saved == null || !saved.TryGetValue("boot", out boot) || !saved.TryGetValue("ids", out list)
+                || !long.TryParse(Convert.ToString(boot), out then) || Math.Abs(then - BootTime()) > 120) return ids;
+            if (list is ArrayList) foreach (object id in (ArrayList)list) ids.Add(Convert.ToString(id));
+            return ids;
+        }
+
+        static void RememberAwaitingReboot(string id)
+        {
+            var ids = AwaitingReboot();
+            if (!ids.Add(id)) return;
+            try { SaveJson(AwaitingRebootPath, new Dictionary<string, object> { { "boot", BootTime() }, { "ids", ids.ToList() } }); }
+            catch (Exception e) { Log("awaiting-reboot.json : " + e.Message); }
         }
 
         // ------------------------------------------------------------ mises à jour bloquées dans loco
@@ -3605,6 +3639,7 @@ namespace Loco
                 if (IsBlocked(u)) { lines.Add(Lang.T("Bloquée dans loco, non installée : ", "Blocked in loco, not installed: ", "Bloqueada en loco, no instalada: ") + Convert.ToString(u.Title)); HideUpdate(u); continue; }
                 if (IsUpgrade(u)) continue;             // nouvelle version de Windows : seulement sur demande (InstallWindowsUpgrade)
                 if ((bool)u.InstallationBehavior.CanRequestUserInput) { lines.Add(Lang.T("Ignorée (interactive) : ", "Skipped (interactive): ", "Omitida (interactiva): ") + u.Title); continue; }
+                if (AwaitsReboot(u)) { lines.Add(Lang.T("Déjà installée, en attente du redémarrage : ", "Already installed, waiting for the restart: ", "Ya instalada, a la espera del reinicio: ") + Convert.ToString(u.Title)); continue; }
                 if (!(bool)u.EulaAccepted) u.AcceptEula();
                 chosen.Add(u);
             }
@@ -3638,6 +3673,8 @@ namespace Loco
                     string state = code == 2 ? "OK" : code == 3 ? Lang.T("OK avec erreurs", "OK with errors", "OK con errores") : code == 4 ? Lang.T("ÉCHEC", "FAILED", "FALLO") : code == 5 ? Lang.T("ANNULÉE", "CANCELLED", "CANCELADA") : "code " + code;
                     if (code >= 4) ok = false;
                     if (markPkg != null) markPkg(title, code >= 4 ? "failed" : "ok");
+                    try { if ((code == 2 || code == 3) && ((bool)r.RebootRequired || (bool)result.RebootRequired)) RememberAwaitingReboot(Convert.ToString(u.Identity.UpdateID)); }
+                    catch (Exception) { }
                     int hr = (int)r.HResult;
                     lines.Add("  " + state + (hr != 0 ? string.Format(" (0x{0:X8})", hr) : "") + " : " + title);
                     string hint = code >= 4 ? UpdateHint(hr) : "";

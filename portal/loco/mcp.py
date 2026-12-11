@@ -363,9 +363,11 @@ def _get_device(args):
            "contact_address": dev["ip"], "online": fleet.presence(dev)["online"], "last_seen": dev["last_seen"] or None,
            "last_inventory": dev["last_scan"] or None, "enrolled_at": dev["enrolled_at"], "status": STATUS[color],
            "status_detail": reason, "agent_state": dev["state"], "reboot_required": fleet.reboot_needed(dev),
-           "inventory_error": inv.get("error") or None, "inventory_warning": inv.get("warning") or None, "pending_updates_total": len(updates),
+           "inventory_error": inv.get("error") or None, "inventory_warning": inv.get("warning") or None,
+           "pending_updates_total": sum(1 for u in updates if isinstance(u, dict) and not u.get("pending_reboot")),
            "pending_updates": [{"name": u.get("name"), "version": u.get("version"), "security": bool(u.get("security")),
-                                **({"id": u["id"]} if u.get("id") else {}), **({"blocked": True} if u.get("blocked") else {})}
+                                **({"id": u["id"]} if u.get("id") else {}), **({"blocked": True} if u.get("blocked") else {}),
+                                **({"installed_awaiting_reboot": True} if u.get("pending_reboot") else {})}
                                for u in updates[:200] if isinstance(u, dict)],
            "updates_selectable": fleet.selectable(dev), "wake": _wake_state(dev), "network": _network_view(dev),
            "flatpak_updates": int(inv.get("flatpak") or 0),

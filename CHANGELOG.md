@@ -2,6 +2,10 @@
 
 # Changelog
 
+## 2.228.2 — 2026-12-11
+
+- **A Windows update waiting for the restart asks for a restart.** An update already installed that only waits for Windows to restart was still counted as an update to install: My fleet offered *Update* again, which installed it a second time, when only a restart was missing. The Windows agent now says which updates only wait for the restart — Windows tells it, and the agent also remembers those it has just installed, until the next restart —, loco no longer counts them, the device offers *Restart*, and its page shows them as *installed, waiting for the restart*. An update started anyway no longer installs them again.
+
 ## 2.228.1 — 2026-12-11
 
 - **All containers managed by default.** *Install the agent automatically in the containers* is now on by default, servers already linked included: loco installs its agent in every running container of the node linked over SSH, except those you uncheck on the server's page.

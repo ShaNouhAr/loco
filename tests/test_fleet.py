@@ -473,6 +473,30 @@ class TestActions(FleetTest):
         self.assertEqual(actions(page, device(restart_only.uid)["id"]), ["reboot"])
         self.assertIn("Le poste redémarre tout de suite, dès qu'il reçoit l'ordre", page)   # confirmation
 
+    def test_an_update_waiting_for_the_restart_asks_for_a_restart_not_an_update(self):
+        """Retour de l'utilisateur : une mise à jour Windows installée qui n'attend que le redémarrage faisait encore
+        proposer « Mettre à jour » (et la réinstallait). Elle ne compte plus : seul le redémarrage est proposé."""
+        a = Agent(WINDOWS, "192.168.43.65")
+        a.enroll()
+        installed = {"name": "2026-12 Correctif de sécurité (KB5143579)", "version": "KB5143579", "security": True,
+                     "id": "0d7f9b2c-1111-4c3e-9a55-2f6b3a1d8e01", "pending_reboot": True}
+        a.checkin({"updates": [installed], "apps": [], "reboot_required": True})
+        dev = device(a.uid)
+        self.assertEqual((dev["updates"], dev["security_updates"], dev["reboot_required"]), (0, 0, 1))
+        page = self.admin.c.get("/fleet").get_data(as_text=True)
+        row = page[page.index(f'/fleet/{dev["id"]}/action"'):]
+        self.assertEqual(re.findall(r'name="action" value="(\w+)"', row[:row.index("</td>")]), ["reboot"])
+        sheet = self.admin.c.get(f"/fleet/{dev['id']}").get_data(as_text=True)
+        self.assertIn("installée, attend le redémarrage", sheet)
+        self.assertNotIn('value="0d7f9b2c-1111-4c3e-9a55-2f6b3a1d8e01"', sheet)       # rien à cocher pour l'installer
+        with self.assertRaises(ValueError):
+            with fleet.app.test_request_context("/"):
+                fleet.select_updates(device(a.uid), ["KB5143579"])
+        other = dict(installed, name="Outil de suppression de logiciels malveillants", version="KB890830",
+                     id="0d7f9b2c-2222-4c3e-9a55-2f6b3a1d8e02", security=False, pending_reboot=False)
+        a.checkin({"updates": [installed, other], "apps": [], "reboot_required": True})
+        self.assertEqual(device(a.uid)["updates"], 1)                                  # la vraie reste à installer
+
     def test_restart_from_the_list_stays_on_the_list_and_shows_in_progress(self):
         a = Agent(LINUX, "192.168.43.63")
         a.enroll()

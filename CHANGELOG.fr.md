@@ -2,6 +2,10 @@
 
 # Journal des versions
 
+## 2.228.2 — 2026-12-11
+
+- **Une mise à jour Windows qui attend le redémarrage demande un redémarrage.** Une mise à jour déjà installée qui n'attend plus que le redémarrage de Windows comptait encore comme à installer : Mon parc proposait de nouveau *Mettre à jour*, qui la réinstallait, alors qu'il ne manquait qu'un redémarrage. L'agent Windows dit désormais quelles mises à jour n'attendent que le redémarrage — Windows le lui indique, et l'agent se souvient aussi de celles qu'il vient d'installer, jusqu'au prochain démarrage —, loco ne les compte plus, le poste propose *Redémarrer*, et sa fiche les montre *installée, attend le redémarrage*. Une mise à jour lancée quand même ne les réinstalle plus.
+
 ## 2.228.1 — 2026-12-11
 
 - **Tous les conteneurs gérés par défaut.** *Installer l'agent automatiquement dans les conteneurs* est désormais allumé par défaut, serveurs déjà reliés compris : loco pose son agent dans chaque conteneur qui tourne sur le nœud relié par SSH, sauf ceux que vous décochez sur la page du serveur.

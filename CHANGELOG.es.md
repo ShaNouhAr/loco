@@ -2,6 +2,10 @@
 
 # Registro de cambios
 
+## 2.228.2 — 2026-12-11
+
+- **Una actualización de Windows a la espera del reinicio pide un reinicio.** Una actualización ya instalada que solo espera el reinicio de Windows seguía contando como pendiente de instalar: Mi parque volvía a ofrecer *Actualizar*, que la instalaba otra vez, cuando solo faltaba reiniciar. El agente de Windows indica ahora qué actualizaciones solo esperan el reinicio — Windows se lo dice, y el agente también recuerda las que acaba de instalar, hasta el siguiente arranque —, loco ya no las cuenta, el equipo ofrece *Reiniciar* y su ficha las muestra como *instalada, a la espera del reinicio*. Una actualización lanzada de todos modos ya no las reinstala.
+
 ## 2.228.1 — 2026-12-11
 
 - **Todos los contenedores gestionados por defecto.** *Instalar el agente automáticamente en los contenedores* está ahora activado por defecto, incluidos los servidores ya vinculados: loco instala su agente en cada contenedor en marcha del nodo vinculado por SSH, salvo los que desmarque en la página del servidor.

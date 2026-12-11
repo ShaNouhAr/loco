@@ -678,7 +678,8 @@ def select_updates(dev, wanted, flatpak=False, software=()):
         raise ValueError(_("Choisir les mises à jour une par une demande l'agent %(v)s.0 ou plus récent sur ce poste.",
                            v=".".join(map(str, SELECT_UPDATES))))
     from . import update_blocks
-    updates = [u for u in update_blocks.annotate(db(), dev, inventory(dev).get("updates") or []) if not u.get("blocked")]
+    updates = [u for u in update_blocks.annotate(db(), dev, inventory(dev).get("updates") or [])
+               if not u.get("blocked") and not u.get("pending_reboot")]
     wanted = [str(w).strip() for w in wanted if str(w).strip()]
     if dev["os_family"] == "windows":
         def matches(u, w):
@@ -922,7 +923,9 @@ def _store_inventory(dev, inv):
     clean = {
         "updates": [{"name": _text(u.get("name")), "version": _text(u.get("version"), 80),
                      "security": bool(u.get("security")), "driver": bool(u.get("driver")),
-                     **({"id": _text(u.get("id"), 64)} if UPDATE_ID_RE.fullmatch(str(u.get("id") or "")) else {})}
+                     **({"id": _text(u.get("id"), 64)} if UPDATE_ID_RE.fullmatch(str(u.get("id") or "")) else {}),
+                     # Windows (agents 2.228.2 et plus) : déjà installée, n'attend que le redémarrage — pas à installer.
+                     **({"pending_reboot": True} if u.get("pending_reboot") is True else {})}
                     for u in updates],
         "apps": [{"name": _text(a.get("name")), "version": _text(a.get("version"), 80),
                   "publisher": _text(a.get("publisher"), 120),

@@ -79,8 +79,10 @@ def for_device(conn, dev):
 
 
 def _counts(found, family, inv):
-    """(à installer, dont sécurité, bloquées) d'un inventaire : ce qui est bloqué ne compte plus comme en attente."""
-    updates = [u for u in inv.get("updates") or [] if isinstance(u, dict)]
+    """(à installer, dont sécurité, bloquées) d'un inventaire : ce qui est bloqué ne compte plus comme en attente, ni ce
+    qui est déjà installé et n'attend que le redémarrage (Windows) — le poste demande alors un redémarrage, pas une mise
+    à jour."""
+    updates = [u for u in inv.get("updates") or [] if isinstance(u, dict) and not u.get("pending_reboot")]
     open_updates = [u for u in updates if not rule_of(found, family, u)]
     flatpak = inv.get("flatpak") if isinstance(inv.get("flatpak"), int) else 0
     return len(open_updates) + flatpak, sum(bool(u.get("security")) for u in open_updates), len(updates) - len(open_updates)
