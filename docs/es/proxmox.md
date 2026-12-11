@@ -69,6 +69,22 @@ configurados para arrancar con él vuelven después. loco espera a que el servid
 identificador de arranque). Si loco funciona en este Proxmox, también se detiene unos minutos y retoma el seguimiento a
 su vuelta.
 
+## Contenedores LXC
+
+Los contenedores LXC del nodo vinculado por SSH aparecen en Mi parque. Un contenedor **con el agente de loco es un
+equipo como cualquier otro**: sus actualizaciones se buscan solas y se cuentan, y *Actualizar todo*, las
+planificaciones, los grupos, los filtros, el terminal, los archivos y los scripts se le aplican; su fila indica qué
+contenedor es (*LXC 106 · Proxmox (pve)*). Si está detenido, *Iniciar* (en lugar de *Despertar*) lo inicia a través de
+su nodo.
+
+Un contenedor **sin el agente** tiene su propia fila, con su sistema y su dirección, y un botón *Instalar el agente*
+(*Más › Instalar el agente en los contenedores* para los marcados): loco envía el instalador del agente Linux al
+contenedor por el vínculo SSH del nodo (`pct push` y luego `pct exec`; se añade python3 si falta), lo inscribe con la
+clave del servidor y el contenedor se une a los equipos. El instalador, que lleva la clave de inscripción, se escribe en
+el nodo solo para root y se borra enseguida. Un agente instalado a mano también se reconoce, en el siguiente análisis
+del nodo. El contenedor debe estar en marcha, en el nodo vinculado por SSH, con systemd (Debian, Ubuntu, Rocky Linux,
+AlmaLinux…).
+
 ## Terminal
 
 *Terminal* abre un shell **root** en el nodo, mantenido por loco como el de Home Assistant (sesión registrada en el diario).
@@ -76,7 +92,7 @@ su vuelta.
 ## Permisos
 
 *Consultar Proxmox*, *Actualizar Proxmox* (buscar e instalar), *Reiniciar Proxmox*, *Abrir un terminal
-de Proxmox*, *Vincular servidores Proxmox* (también el vínculo SSH). Ningún perfil incluido los concede, salvo
+de Proxmox*, *Instalar el agente en los contenedores Proxmox*, *Vincular servidores Proxmox* (también el vínculo SSH). Ningún perfil incluido los concede, salvo
 Administrador.
 
 ---

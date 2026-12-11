@@ -97,6 +97,8 @@ def device_kind(dev):
             return dev[name] or ""
         except (KeyError, IndexError, TypeError):
             return ""
+    if field("lxc_vmid"):
+        return "container"                 # conteneur LXC d'un Proxmox relié
     if field("os_family") != "android":
         return "pc"
     form = field("form")
@@ -104,6 +106,8 @@ def device_kind(dev):
 
 
 def device_kind_label(kind):
+    if kind == "container":
+        return _("Conteneur LXC")
     return str(FORMS[kind]) if kind in FORMS else _("Ordinateur")
 
 
@@ -1733,7 +1737,7 @@ def upgrade_summary(output):
 
 SYSTEM_JOB_ACTIONS = {"homeassistant": ("update-core", "update-os", "update-supervisor", "update-addon", "update-hacs",
                                        "restart-core", "reboot-host"),
-                      "proxmox": ("update", "reboot", "reboot-after", "reboot-wait", "reboot-needed", "lxc-update", "lxc-check")}
+                      "proxmox": ("update", "reboot", "reboot-after", "reboot-wait", "reboot-needed", "lxc-agent", "lxc-start")}
 
 
 def system_activity():
@@ -2244,6 +2248,12 @@ def _check_key():
 @app.route("/agent/linux.sh")
 def agent_linux_installer():
     return Response(_linux_script(_check_key()), mimetype="text/x-shellscript")
+
+
+def linux_installer():
+    """Installeur de l'agent Linux avec la clé du serveur, tel que /agent/linux.sh le sert : loco le pose lui-même dans
+    les conteneurs LXC d'un Proxmox relié."""
+    return _linux_script(enroll_key())
 
 
 def _linux_script(key):
@@ -2892,6 +2902,7 @@ def fleet():
     except ValueError:
         page = 1
     rows = rows[(page - 1) * PAGE_SIZE:page * PAGE_SIZE]
+    lxc = proxmox_system.lxc_links({r["d"]["id"] for r in rows}) if rows else {}
     # Sans l'heure du dernier contact : elle changeait à chaque minute et refaisait toute la liste pour rien (« vu il y a »
     # avance seul dans le navigateur) ; les jauges de ressources suivent au plus toutes les QUIET_EVERY secondes.
     from . import remote
@@ -2901,6 +2912,7 @@ def fleet():
                                             for r in rows],
                                            counts, [[f["key"], f["count"], [[d["key"], d["count"], [[v["key"], v["count"]] for v in d["versions"]]] for d in f["dists"]]] for f in systems],
                                            extras, shown, to_update, updating,
+                                           [[i, c["running"], c["starting"], c["startable"]] for i, c in sorted(lxc.items())],
                                            [[k, x["id"], x["color"], x["label"], x["busy"], x["online"], x.get("updates"),
                                              x.get("reboot_required"), x.get("ready"), x.get("job_id")] for k in others for x in others[k]]]).encode()).hexdigest()[:16]
     if request.headers.get("X-Requested-With") == "fetch":
@@ -2912,8 +2924,11 @@ def fleet():
     for r in rows:
         r["mon"] = monitoring.latest(r["d"])
         r["reserved_by"] = held.get(r["d"]["id"])
-        # Proposé seulement si le poste est éteint, branché en Ethernet, et si quelque chose peut émettre sur son réseau.
-        r["wake"] = (can("fleet.wake") and r["d"]["state"] == "active" and not is_online(r["d"]) and wake.offer(r["d"], senders)["ok"])
+        r["lxc"] = lxc.get(r["d"]["id"])
+        # Proposé seulement si le poste est éteint, branché en Ethernet, et si quelque chose peut émettre sur son réseau ;
+        # un conteneur arrêté, lui, est démarré par son nœud Proxmox.
+        r["wake"] = (can("fleet.wake") and r["d"]["state"] == "active" and not is_online(r["d"])
+                     and (r["lxc"]["startable"] if r["lxc"] else wake.offer(r["d"], senders)["ok"]))
     from .auth import scope_summary
     limit = None if scope.whole() else scope_summary(db(), *scope.declared(db(), g.user["role"]))
     return render_template("fleet.html", device_groups=groups.listing("device", include_hosts=True), selected_group=selected_group, rows=rows,
@@ -3140,8 +3155,10 @@ def fleet_device(dev_id):
                            (dev_id,)).fetchall()
     waiting = pending(dev_id)
     busy = in_progress(dev, waiting)
+    from . import proxmox_system
+    lxc = proxmox_system.lxc_links({dev_id}).get(dev_id) if dev["lxc_vmid"] else None
     signature = hashlib.sha256(json.dumps([int(time.time() // QUIET_EVERY), dev["last_scan"], availability["online"], busy,
-                                           [(c["id"], c["state"]) for c in history]]).encode()).hexdigest()[:16]
+                                           [(c["id"], c["state"]) for c in history], lxc]).encode()).hexdigest()[:16]
     if request.headers.get("X-Requested-With") == "fetch":
         return {"signature": signature, "seen": seen_map([dev]), "now": time.time()}
     apps = catalog_state(inv) if dev["os_family"] == "windows" else []
@@ -3184,7 +3201,7 @@ def fleet_device(dev_id):
     if availability["online"] and not relayed and seen_at and seen_at + CHECKIN > time.time():
         next_contact = time.strftime("%H:%M", time.localtime(seen_at + CHECKIN))
     from . import remote
-    return render_template("fleet_device.html", software_aside=_aside_view(dev, inv), android_view=android_view, adb_view=adb_view, address=ipv["main"], ipv=ipv, mon=mon,
+    return render_template("fleet_device.html", software_aside=_aside_view(dev, inv), android_view=android_view, adb_view=adb_view, address=ipv["main"], ipv=ipv, mon=mon, lxc=lxc,
                            remote_channel=remote.channel(dev), inherited_scope=device_scope(dict(dev, status_scope="")),
                            soft_failures=_failures_view(dev), today=time.strftime("%Y-%m-%d"),
                            lazy_tabs=lazy_tabs, relayed=relayed, next_contact=next_contact,
@@ -3295,6 +3312,14 @@ def fleet_action(dev_id):
     if action not in ACTIONS or action == "wake-relay" or dev["state"] != "active":
         abort(400)
     if action == "wake":
+        from . import proxmox_system
+        started, skipped, _others = proxmox_system.start_devices([dev])
+        if started or skipped:            # conteneur LXC : démarré par son nœud Proxmox, pas réveillé par le réseau
+            flash(_("Démarrage du conteneur %(dev)s lancé : son agent reprend contact dans la minute.", dev=dev["hostname"]) if started
+                  else _("loco ne peut pas démarrer ce conteneur : son nœud Proxmox doit être relié par SSH, ou un démarrage est déjà en cours."),
+                  "ok" if started else "error")
+            audit("parc.wake", dev["hostname"] + (" (conteneur LXC)" if started else " (conteneur LXC non démarré)"))
+            return _back_to_origin(dev_id)
         result = wake.wake([dev])
         _report_wake(result)
         audit("parc.wake", dev["hostname"] + (f" ({result['skipped'][0][1]})" if result["skipped"] else ""))
@@ -3552,16 +3577,33 @@ def _split_selection(raw_ids):
     return devices, ha, px, lxc
 
 
-def _lxc_bulk(targets, action):
-    if not targets or not scope.whole() or not features.enabled("proxmox") or not can("proxmox.lxc_update"):
-        return 0
-    from . import proxmox_system
+@app.route("/fleet/lxc-agent-selected", methods=["POST"])
+@login_required
+def fleet_lxc_agent_selected():
+    """Installe l'agent loco dans les conteneurs LXC cochés (« lxc-<hôte>-<vmid> ») : chacun devient un poste. Les
+    postes, Home Assistant et Proxmox cochés sont laissés."""
+    require("proxmox.lxc_agent")
+    raw = request.form.getlist("ids")
+    if not raw or len(raw) > 5000:
+        abort(400)
+    targets = _split_selection(raw)[3]
+    if not targets:
+        flash(_("Aucun conteneur sans agent dans la sélection : seuls les conteneurs LXC pas encore inscrits sont concernés."), "error")
+        return {"ok": True, "count": 0}
     count = 0
-    for host_id, vmid in sorted(targets):
-        row = db().execute("SELECT * FROM proxmox_hosts WHERE id=? AND fingerprint!=''", (host_id,)).fetchone()
-        if row is not None:
-            count += proxmox_system.lxc_action(row, vmid, action)
-    return count
+    if scope.whole() and features.enabled("proxmox"):
+        from . import proxmox_system
+        for host_id, vmid in sorted(targets):
+            row = db().execute("SELECT * FROM proxmox_hosts WHERE id=? AND fingerprint!=''", (host_id,)).fetchone()
+            if row is not None:
+                count += proxmox_system.lxc_action(row, vmid, "lxc-agent")
+    if count:
+        flash(n_("Installation de l'agent lancée dans %(num)s conteneur : il rejoint les postes de Mon parc dès son inscription.",
+                 "Installation de l'agent lancée dans %(num)s conteneurs : ils rejoignent les postes de Mon parc dès leur inscription.", count), "ok")
+    if len(targets) > count:
+        flash(n_("%(num)s conteneur laissé : arrêté, nœud non relié par SSH, ou installation déjà en cours.",
+                 "%(num)s conteneurs laissés : arrêtés, nœud non relié par SSH, ou installation déjà en cours.", len(targets) - count), "error")
+    return {"ok": True, "count": count}
 
 
 def _px_bulk(px_ids, what="update", reboot=False):
@@ -3630,7 +3672,7 @@ def fleet_update_selected():
     raw = request.form.getlist("ids")
     if not raw or len(raw) > 5000:
         abort(400)
-    ids, ha_ids, px_ids, lxc_ids = _split_selection(raw)
+    ids, ha_ids, px_ids, _lxc_ids = _split_selection(raw)     # conteneurs sans agent : rien à mettre à jour d'ici
     reboot = request.form.get("reboot") == "1"
     if reboot:
         require("fleet.reboot")
@@ -3646,7 +3688,7 @@ def fleet_update_selected():
             count += 1
             kept += dev_id in blocked
     _report_reserved(kept)
-    count += _ha_bulk(ha_ids, "update") + _px_bulk(px_ids, "update", reboot) + _lxc_bulk(lxc_ids, "lxc-update")
+    count += _ha_bulk(ha_ids, "update") + _px_bulk(px_ids, "update", reboot)
     db().commit()
     audit("parc.mise-a-jour-selection", f"{counted(count, 'poste')}{', système seulement' if system_only else ''}"
                                         f"{', avec redémarrage' if reboot else ''}{_kept_text(kept)}")
@@ -3663,16 +3705,16 @@ def fleet_scan_selected():
     raw = request.form.getlist("ids")
     if not raw or len(raw) > 5000:
         abort(400)
-    ids, _ha_ids, px_ids, lxc_ids = _split_selection(raw)
+    ids, _ha_ids, px_ids, _lxc_ids = _split_selection(raw)
     rows = {r["d"]["id"]: r for r in _rows() if r["d"]["id"] in ids}
     count = 0
     for dev_id in ids:
         r = rows.get(dev_id)
         if r and r["d"]["state"] == "active" and r["d"]["os_family"] != "android" and queue(r["d"], "scan", {}):
             count += 1
-    count += _px_bulk(px_ids, "check") + _lxc_bulk(lxc_ids, "lxc-check")
+    count += _px_bulk(px_ids, "check")
     db().commit()
-    total = len(ids) + len(px_ids) + len(lxc_ids)
+    total = len(ids) + len(px_ids)
     audit("parc.recherche-selection", f"{counted(count, 'poste')} sur {counted(total, 'sélectionné')}")
     if count:
         flash(n_("Recherche des mises à jour demandée sur %(num)s poste : faite à son prochain contact.",
@@ -3794,14 +3836,19 @@ def fleet_wake_selected():
     if not ids or len(ids) > 5000:
         abort(400)
     devices = [d for d in db().execute("SELECT * FROM devices WHERE state='active'" + scope.sql()).fetchall() if d["id"] in ids]
+    from . import proxmox_system
+    started, kept, devices = proxmox_system.start_devices(devices)      # conteneurs LXC : démarrés par leur nœud
     result = wake.wake(devices)
     done = len(result["direct"]) + len(result["relayed"])
-    audit("parc.wake", f"{counted(done, 'poste')} sur {counted(len(ids), 'sélectionné')}")
+    skipped = len(result["skipped"]) + kept
+    audit("parc.wake", f"{counted(done + started, 'poste')} sur {counted(len(ids), 'sélectionné')}")
     if done:
         flash(n_("Réveil envoyé à %(num)s poste : il devrait reprendre contact d'ici quelques minutes.", "Réveil envoyé à %(num)s postes : ils devraient reprendre contact d'ici quelques minutes.", done), "ok")
-    if result["skipped"]:
-        flash(n_("%(num)s poste n'a pas été réveillé : déjà allumé, ou pas branché en Ethernet sur un réseau joignable.", "%(num)s postes n'ont pas été réveillés : déjà allumés, ou pas branchés en Ethernet sur un réseau joignable.", len(result["skipped"])), "error")
-    return {"ok": True, "count": done, "skipped": len(result["skipped"])}
+    if started:
+        flash(n_("Démarrage lancé pour %(num)s conteneur LXC : son agent reprend contact dans la minute.", "Démarrage lancé pour %(num)s conteneurs LXC : leurs agents reprennent contact dans la minute.", started), "ok")
+    if skipped:
+        flash(n_("%(num)s poste n'a pas été réveillé : déjà allumé, ou pas branché en Ethernet sur un réseau joignable.", "%(num)s postes n'ont pas été réveillés : déjà allumés, ou pas branchés en Ethernet sur un réseau joignable.", skipped), "error")
+    return {"ok": True, "count": done + started, "skipped": skipped}
 
 
 @app.route("/fleet/key", methods=["POST"])

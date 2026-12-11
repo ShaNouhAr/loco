@@ -113,12 +113,13 @@
         {% if can('fleet.wake') %}<button type="button" class="btn sm" data-select-submit data-action="{{ url_for('fleet_wake_selected') }}" data-csrf="{{ csrf }}" data-confirm="{{ _('Réveiller les postes sélectionnés ?') }}" data-confirm-text="{{ _('Seuls les postes éteints et branchés en Ethernet sur un réseau joignable seront réveillés.') }}" data-confirm-ok="{{ _('Réveiller') }}"><span class="spin"></span>{{ _("Réveiller") }}</button>{% endif %}
         {% if can('fleet.reboot') %}<button type="button" class="btn sm" data-select-submit data-action="{{ url_for('fleet_reboot_selected') }}" data-csrf="{{ csrf }}" data-confirm="{{ _('Redémarrer les postes sélectionnés ?') }}" data-confirm-text="{{ _('Chaque poste redémarre une minute après son prochain contact ; un message prévient la personne connectée. Les appareils Android ne sont pas concernés.') }}{% if managed.px %} {{ _('Un serveur Proxmox coché redémarre après la fin des mises à jour en cours sur les postes du parc, avec toutes ses machines.') }}{% endif %}" data-confirm-ok="{{ _('Redémarrer') }}"><span class="spin"></span>{{ _("Redémarrer") }}</button>{% endif %}
         {% if can('fleet.scan') %}<button type="button" class="btn sm" data-select-submit data-action="{{ url_for('fleet_scan_selected') }}" data-csrf="{{ csrf }}" title="{{ _('Faire chercher tout de suite les mises à jour (elles sont recherchées seules toutes les %(n)s h)', n=scan_hours) }}">{{ _("Rechercher les mises à jour") }}</button>{% endif %}
-        {% if can('fleet.update') or can('fleet.wake') %}
+        {% if can('fleet.update') or can('fleet.wake') or (lxc_rows and can('proxmox.lxc_agent')) %}
         <details class="menu">
           <summary class="btn sm" aria-label="{{ _('Autres actions sur la sélection') }}">{{ _("Plus") }}</summary>
           <div class="menu-list" role="menu">
             {% if can('fleet.update') %}<button type="button" class="menu-item" role="menuitem" data-select-submit data-system-only data-action="{{ url_for('fleet_update_selected') }}" data-csrf="{{ csrf }}" data-confirm="{{ _('Mettre à jour le système des postes sélectionnés ?') }}" data-confirm-text="{{ _('Windows Update, APT, DNF et Flatpak seulement, sans les logiciels (catalogue de loco, winget), au prochain contact de chaque poste.') }}" data-confirm-ok="{{ _('Mettre à jour') }}">{{ _("Mettre à jour le système seulement") }}</button>{% endif %}
             {% if can('fleet.update') and can('fleet.reboot') %}<button type="button" class="menu-item" role="menuitem" data-select-submit data-reboot data-action="{{ url_for('fleet_update_selected') }}" data-csrf="{{ csrf }}" data-confirm="{{ _('Mettre à jour les postes sélectionnés, puis les redémarrer si nécessaire ?') }}" data-confirm-text="{{ _('Système (Windows Update, APT, DNF, Flatpak) et logiciels (catalogue de loco, et winget sous Windows), au prochain contact de chaque poste ; ceux qui en ont besoin redémarrent ensuite.') }}{% if managed.px %} {{ _('Un serveur Proxmox coché attend pour redémarrer la fin des mises à jour en cours sur les postes du parc.') }}{% endif %}" data-confirm-ok="{{ _('Mettre à jour') }}">{{ _("Mettre à jour puis redémarrer si nécessaire") }}</button>{% endif %}
+            {% if lxc_rows and can('proxmox.lxc_agent') %}<button type="button" class="menu-item" role="menuitem" data-select-submit data-action="{{ url_for('fleet_lxc_agent_selected') }}" data-csrf="{{ csrf }}" data-confirm="{{ _('Installer l’agent loco dans les conteneurs sélectionnés ?') }}" data-confirm-text="{{ _('loco pose son agent dans chaque conteneur LXC coché par la liaison SSH de son nœud Proxmox, et l’inscrit : chacun devient un poste de Mon parc, géré comme les autres. Les postes cochés ne sont pas concernés.') }}" data-confirm-ok="{{ _('Installer l’agent') }}">{{ _("Installer l'agent dans les conteneurs") }}</button>{% endif %}
             {% if can('fleet.wake') %}<button type="button" class="menu-item" role="menuitem" data-select-submit data-action="{{ url_for('fleet_wake_policy_selected') }}" data-csrf="{{ csrf }}" data-confirm="{{ _('Activer le réveil à distance sur les postes sélectionnés ?') }}" data-confirm-text="{{ _('L’agent active le réveil sur leurs cartes Ethernet à son prochain contact, puis le maintient. Sous Windows, la carte peut redémarrer : quelques secondes de coupure. Il doit aussi être autorisé dans le BIOS.') }}" data-confirm-ok="{{ _('Activer le réveil') }}">{{ _("Activer le réveil à distance…") }}</button>{% endif %}
           </div>
         </details>
@@ -179,25 +180,29 @@
           </tr>
         {% endfor %}{% endif %}
         {% if lxc_rows and page == 1 %}{% for ct in lxc_rows %}
+          {# Conteneur LXC sans agent loco : il devient un poste comme les autres dès que l'agent y est installé (un clic). #}
           <tr class="ha-row lxc-row" data-key="{{ ct.id }}">
-            {% if can_select %}<td class="select-col" data-label="{{ _('Sélectionner') }}">{% if ct.ready and not ct.busy and can('fleet.update') and can('proxmox.lxc_update') %}<label class="row-select-label"><input type="checkbox" data-select data-id="{{ ct.id }}" aria-label="{{ _('Sélectionner %(host)s', host=ct.name) }}"></label>{% endif %}</td>{% endif %}
-            <td><span class="host-line"><span class="st {{ 'ok' if ct.online else 'err' }} device-availability" role="img" aria-label="{{ _('En ligne') if ct.online else _('Hors ligne') }}"></span><span class="device-icon ha-fleet-icon" aria-hidden="true">{{ nav_icon('server') }}</span><a class="host" href="{{ url_for('proxmox_system_host', host_id=ct.host_id, _anchor='px-job-' ~ ct.job_id if ct.job_id else None) }}">{{ ct.name }}</a></span>
-              <span class="sub">LXC {{ ct.vmid }} · {{ ct.host }}</span></td>
-            <td data-label="{{ _('Adresse') }}"><span class="mono">{{ ct.node }}</span></td>
+            {% if can_select %}<td class="select-col" data-label="{{ _('Sélectionner') }}">{% if ct.ready and can('proxmox.lxc_agent') %}<label class="row-select-label"><input type="checkbox" data-select data-lxc data-id="{{ ct.id }}" aria-label="{{ _('Sélectionner %(host)s', host=ct.name) }}"></label>{% endif %}</td>{% endif %}
+            <td><span class="host-line"><span class="st {{ 'ok' if ct.online else 'err' }} device-availability" role="img" aria-label="{{ _('En ligne') if ct.online else _('Hors ligne') }}"></span>{{ device_icon({'lxc_vmid': ct.vmid}) }}<a class="host" href="{{ url_for('proxmox_system_host', host_id=ct.host_id, _anchor='px-job-' ~ ct.job_id if ct.job_id else None) }}">{{ ct.name }}</a></span>
+              <span class="sub"{% if ct.os %} title="{{ ct.os }}"{% endif %}>{% if ct.system %}{{ ct.system }} · {% endif %}LXC {{ ct.vmid }} · {{ ct.host }}</span></td>
+            <td class="nowrap" data-label="{{ _('Adresse') }}"><span class="mono">{{ ct.address or '—' }}</span></td>
             <td data-label="{{ _('Mises à jour') }}"><span class="fleet-update-state">
-              <span class="st {{ {'green': 'ok', 'orange': 'warn', 'red': 'err'}.get(ct.color, '') }}" aria-hidden="true"></span>
-              {% if ct.busy %}<span class="busy-note"><span class="spin"></span>{{ ct.label }}</span>{% else %}<span>{{ ct.label }}</span>{% endif %}
-            </span>{% if ct.finished %}<span class="sub muted">{{ ct.finished|date_fr }}</span>{% endif %}</td>
+              <span class="st {{ {'green': 'ok', 'orange': 'warn', 'red': 'err'}.get(ct.color, '') }}" role="img" aria-label="{{ ct.label }}"></span>
+              <span class="fleet-updates">{% if ct.busy %}<span class="busy-note"><span class="spin"></span>{{ ct.label }}</span>
+              {% elif ct.needs_ssh and can('proxmox.manage') %}<a class="muted" href="{{ url_for('proxmox_system_host', host_id=ct.host_id) }}#ssh" title="{{ ct.detail }}">{{ ct.label }}</a>
+              {% else %}<span{% if ct.color == 'grey' %} class="muted"{% endif %}{% if ct.detail %} title="{{ ct.detail }}"{% endif %}>{{ ct.label }}</span>{% endif %}</span>
+            </span></td>
             <td class="hide-sm" data-label="{{ _('Ressources') }}" data-quiet>{{ resources(ct.mon) }}</td>
             <td class="right nowrap card-action">
-              {% if ct.ready and not ct.busy and can('proxmox.lxc_update') %}<div class="row-actions">
-                <form method="post" action="{{ url_for('proxmox_lxc_action', host_id=ct.host_id, vmid=ct.vmid, action='check') }}" data-ajax>
+              {% if ct.ready and can('proxmox.lxc_agent') %}<div class="row-acts">
+                <form method="post" action="{{ url_for('proxmox_lxc_action', host_id=ct.host_id, vmid=ct.vmid, action='agent') }}" data-ajax data-confirm="{{ _('Installer l’agent loco dans %(name)s ?', name=ct.name) }}" data-confirm-text="{{ _('loco pose son agent dans le conteneur par la liaison SSH de Proxmox (python3 est ajouté s’il manque) et l’inscrit : le conteneur devient un poste de Mon parc, avec ses mises à jour, son terminal, ses fichiers et ses scripts, comme les autres.') }}" data-confirm-ok="{{ _('Installer l’agent') }}">
                   <input type="hidden" name="csrf" value="{{ csrf }}">
-                  <button class="btn sm icon-only" title="{{ _('Rechercher les mises à jour') }}" aria-label="{{ _('Rechercher les mises à jour') }}"><span class="spin"></span>{{ ui_icon('refresh') }}</button>
+                  <button class="btn sm"><span class="spin"></span>{{ _("Installer l'agent") }}</button>
                 </form>
-                <form method="post" action="{{ url_for('proxmox_lxc_action', host_id=ct.host_id, vmid=ct.vmid, action='update') }}" data-ajax data-confirm="{{ _('Mettre à jour %(name)s ?', name=ct.name) }}" data-confirm-text="{{ _('Met à jour les paquets de ce conteneur LXC via son nœud Proxmox.') }}" data-confirm-ok="{{ _('Mettre à jour') }}">
+              </div>{% elif ct.startable and can('fleet.wake') %}<div class="row-acts">
+                <form method="post" action="{{ url_for('proxmox_lxc_action', host_id=ct.host_id, vmid=ct.vmid, action='start') }}" data-ajax>
                   <input type="hidden" name="csrf" value="{{ csrf }}">
-                  <button class="btn primary sm"><span class="spin"></span>{{ _('Mettre à jour') }}</button>
+                  <button class="btn sm"><span class="spin"></span>{{ _("Démarrer") }}</button>
                 </form>
               </div>{% endif %}
             </td>
@@ -223,7 +228,7 @@
             {% if can_select %}<td class="select-col" data-label="{{ _('Sélectionner') }}"><label class="row-select-label"><input type="checkbox" data-select data-id="{{ d.id }}" aria-label="{{ _('Sélectionner %(host)s', host=devname) }}"></label></td>{% endif %}
             <td><span class="host-line"><span class="st {{ 'ok' if r.presence.online else 'err' }} device-availability" role="img" aria-label="{{ r.presence.label }}" title="{{ _('%(label)s · %(detail)s · dernier contact : %(seen)s', label=r.presence.label, detail=r.presence.detail, seen=r.seen) }}"></span>{{ device_icon(d) }}<a href="{{ url_for('fleet_device', dev_id=d.id) }}" class="host">{{ devname }}</a>{% if r.reserved_by %}<span class="reserve-mark" role="img" aria-label="{{ _('Réservé par %(owner)s', owner=r.reserved_by) }}" title="{{ _('Réservé par %(owner)s : terminal, bureau à distance, fichiers et redémarrage sous le mot de passe de la réservation', owner=r.reserved_by) }}">{{ ui_icon('lock') }}</span>{% endif %}</span>
               {% if d.label and d.hostname and d.label != d.hostname %}<span class="sub mono" title="{{ _('Nom d’hôte') }}">{{ d.hostname }}</span>{% endif %}
-              <span class="sub" title="{{ d.os_name }}">{{ r.os_short }}</span>
+              <span class="sub" title="{{ d.os_name }}">{{ r.os_short }}{% if r.lxc %} · LXC {{ r.lxc.vmid }} · {{ r.lxc.host }}{% endif %}</span>
               {% if r.groups %}<span class="fleet-groups">{% for g in r.groups %}<a class="tag" href="{{ url_for('fleet', group=g.id) }}">{{ g.name }}</a>{% endfor %}</span>{% endif %}</td>
             <td class="nowrap" data-label="{{ _('Adresse') }}"><span class="mono">{{ r.address or '—' }}</span>{% if r.via %}<span class="sub" title="{{ _('Adresse par laquelle loco voit le poste (routeur ou NAT)') }}">{{ _("via %(via)s", via=r.via) }}</span>{% endif %}<span class="sub" title="{{ d.last_seen }}" data-quiet>{{ live_ago(d.last_seen, "vu %(seen)s", device=d.id) }}</span>{% if r.channel and r.channel.state == 'silent' %}<span class="sub warn-text" title="{{ _('Contact régulier reçu, mais l’application loco de l’appareil ne relève plus ses sessions%(since)s : terminal, écran et fichiers ne s’ouvriraient pas. Elle relance son canal au contact suivant (application 2.225 et plus).', since=(' ' ~ _('depuis %(t)s', t=channel_since(r.channel))) if r.channel.since else '') }}">{{ _("accès à distance coupé") }}</span>{% endif %}</td>
             <td data-label="{{ _('Mises à jour') }}">
@@ -253,15 +258,16 @@
                  laissent « Mettre à jour » (la mise à jour attend alors l'agent à jour, comme sur la fiche). #}
               {% set row_update = can('fleet.update') and r.needs_update and not r.updating and not r.upgrading %}
               {% set row_reboot = can('fleet.reboot') and reboot_needed(d) and d.state == 'active' and not r.rebooting %}
-              {% if r.pending or r.rebooting or row_update or row_reboot or r.wake %}
+              {% if r.pending or r.rebooting or row_update or row_reboot or r.wake or (r.lxc and r.lxc.starting) %}
               <div class="row-acts">
                 {% if r.pending and r.pending[0].state == 'queued' %}<span class="st warn small" title="{% for c in r.pending %}{{ actions[c.action] }}{{ ', ' if not loop.last }}{% endfor %}">{{ _("%(v)s en attente", v=actions[r.pending[0].action]|lower) }}</span>
                 {% elif r.pending %}<span class="busy-note" title="{% for c in r.pending %}{{ actions[c.action] }}{{ ', ' if not loop.last }}{% endfor %}"><span class="spin"></span>{{ _("%(v)s en cours", v=actions[r.pending[0].action]|lower) }}</span>
-                {% elif r.rebooting %}<span class="busy-note"><span class="spin"></span>{{ _("redémarrage en cours") }}</span>{% endif %}
+                {% elif r.rebooting %}<span class="busy-note"><span class="spin"></span>{{ _("redémarrage en cours") }}</span>
+                {% elif r.lxc and r.lxc.starting %}<span class="busy-note"><span class="spin"></span>{{ _("démarrage en cours") }}</span>{% endif %}
                 {% if r.wake %}
                 <form method="post" action="{{ url_for('fleet_action', dev_id=d.id) }}" data-ajax>
                   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="wake"><input type="hidden" name="return" value="{{ request.full_path }}">
-                  <button class="btn sm"><span class="spin"></span>{{ _("Réveiller") }}</button>
+                  <button class="btn sm"><span class="spin"></span>{{ _("Démarrer") if r.lxc else _("Réveiller") }}</button>
                 </form>
                 {% endif %}
                 {% if row_update %}

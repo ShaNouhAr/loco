@@ -2,6 +2,11 @@
 
 # Registro de cambios
 
+## 2.227.0 — 2026-12-11
+
+- **Los contenedores Proxmox, equipos como los demás.** Un contenedor LXC con el agente de loco es un equipo de Mi parque: sus actualizaciones se buscan solas y se cuentan, y *Actualizar todo*, las planificaciones, los grupos, los filtros, el terminal, los archivos y los scripts se le aplican; su fila indica qué contenedor es (*LXC 106 · Proxmox (pve)*) y, si está detenido, *Iniciar* lo inicia a través de su nodo. Un contenedor sin el agente muestra su sistema y su dirección, e *Instalar el agente* (o *Más › Instalar el agente en los contenedores* para los marcados) lo instala por el vínculo SSH del nodo — nada que escribir, y la clave de inscripción nunca se guarda en el nodo. Un agente instalado a mano se reconoce en el siguiente análisis del nodo. Esto sustituye a las actualizaciones sin agente de la 2.226.0, que seguían «no comprobadas» mientras nadie hacía clic; el permiso pasa a ser *Instalar el agente en los contenedores Proxmox*.
+- **El reinicio de un contenedor se ve.** En un contenedor LXC, el agente Linux da el instante de arranque del contenedor y no el del host, que nunca cambia: loco ve enseguida volver un contenedor reiniciado y puede decir que una acción quedó cortada por un reinicio.
+
 ## 2.226.0 — 2026-12-11
 
 - **Los contenedores Proxmox en Mi parque.** Los contenedores LXC de un servidor Proxmox vinculado aparecen en Mi parque, con su nodo, su estado, el estado de sus actualizaciones y sus recursos. Sus paquetes se buscan y se actualizan desde la fila o una selección, por el enlace SSH del nodo y dentro del contenedor; se admiten APT, APK y DNF. El contenedor debe estar iniciado y su nodo vinculado por SSH; un permiso (`proxmox.lxc_update`) encuadra la acción, y cada resultado se muestra en la actividad del nodo.

@@ -69,6 +69,20 @@ set to start with it come back afterwards. loco waits for the server to answer a
 boot identifier). If loco runs on this Proxmox, it also stops for a few minutes and resumes tracking when
 it comes back.
 
+## LXC containers
+
+The LXC containers of the node linked over SSH appear in My fleet. A container **with the loco agent is a device like
+any other**: its updates are checked on their own and counted, and *Update all*, schedules, groups, filters, terminal,
+files and scripts apply to it; its row says which container it is (*LXC 106 · Proxmox (pve)*). When it is stopped,
+*Start* (in place of *Wake*) starts it through its node.
+
+A container **without the agent** has a row of its own, with its system and address, and an *Install the agent* button
+(*More › Install the agent in the containers* for the checked ones): loco pushes the Linux agent's installer into the
+container over the node's SSH link (`pct push`, then `pct exec`; python3 is added if missing), enrolls it with the
+server's key, and the container joins the devices. The installer, which carries the enrollment key, is written on the
+node for root only and deleted right after. An agent installed by hand is recognized too, at the next scan of the node.
+The container must be running, on the node linked over SSH, with systemd (Debian, Ubuntu, Rocky Linux, AlmaLinux…).
+
 ## Terminal
 
 *Terminal* opens a **root** shell on the node, held by loco like the Home Assistant one (session recorded in the audit log).
@@ -76,7 +90,7 @@ it comes back.
 ## Rights
 
 *View Proxmox*, *Update Proxmox* (check and install), *Restart Proxmox*, *Open a Proxmox
-terminal*, *Link Proxmox servers* (also the SSH link). No shipped profile grants them, except
+terminal*, *Install the agent in Proxmox containers*, *Link Proxmox servers* (also the SSH link). No shipped profile grants them, except
 Administrator.
 
 ---

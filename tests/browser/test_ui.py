@@ -530,6 +530,73 @@ class TestFleetFitsItsFrame(BrowserTest):
                 self.assertLessEqual(self.overflow(), 0)
 
 
+class TestContainersInMyFleet(BrowserTest):
+    """Conteneurs LXC d'un Proxmox relié : sans agent, une ligne qui l'installe d'un clic (seul ou en sélection) ; avec,
+    un poste comme les autres, « Démarrer » quand il est arrêté — sans rien faire déborder, du bureau au téléphone."""
+    def setUp(self):
+        super().setUp()
+        from loco import features
+        lxc = {"type": "lxc", "node": "pve", "template": False, "backups": [], "count": 0}
+        api = {"version": "9.2.21", "storages": [], "nodes": ["pve"], "missing": [],
+               "node_status": {"pve": {"online": True, "cpu": 12.5, "cpus": 8, "mem": 8 * 2 ** 30, "mem_total": 32 * 2 ** 30,
+                                       "disk": 20 * 2 ** 30, "disk_total": 100 * 2 ** 30, "uptime": 3600}},
+               "guests": [dict(lxc, vmid=106, name="mc-shatoro", status="running",
+                               resources={"cpu": 1.5, "mem": 600 * 2 ** 20, "mem_total": 8 * 2 ** 30, "disk": 3 * 2 ** 30, "disk_total": 10 * 2 ** 30}),
+                          dict(lxc, vmid=111, name="seedzone-avec-un-nom-un-peu-long", status="stopped"),
+                          dict(lxc, vmid=113, name="npm", status="stopped")]}
+        survey = {"hostname": "pve", "pve": "9.2.21", "updates": [], "removals": [], "reboot_required": False,
+                  "containers": [{"vmid": 106, "hostname": "mc-shatoro", "ostype": "debian", "ips": ["192.168.42.210"], "running": True,
+                                  "os": "Debian GNU/Linux 12 (bookworm)", "agent": "none"},
+                                 {"vmid": 111, "hostname": "seedzone-avec-un-nom-un-peu-long", "ostype": "debian", "ips": ["192.168.42.207"],
+                                  "running": False, "os": "", "agent": ""}]}
+        with transaction() as conn:
+            conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (features.OPTIONAL_SETTING, '["proxmox"]'))
+            conn.execute("DELETE FROM proxmox_hosts")
+            host = conn.execute("INSERT INTO proxmox_hosts (name, host, port, token_id, secret, fingerprint, info, checked, created_at, "
+                                "host_key, sys_info, sys_checked) VALUES ('Proxmox (pve)', '192.0.2.10', 8006, 'loco@pve!loco', 'x', ?, ?, ?, ?, ?, ?, ?)",
+                                ("AB" * 32, json.dumps(api), time.time(), stamp(), "ssh-ed25519 AAAA", json.dumps(survey), time.time())).lastrowid
+        dev_id = add_devices(1, prefix="npm", family="debian", os_name="Debian GNU/Linux 12 (bookworm)", last_seen=stamp(3),
+                             lxc_host=host, lxc_vmid=113)[0]
+        with transaction() as conn:
+            conn.execute("UPDATE devices SET hostname='npm' WHERE id=?", (dev_id,))
+        self.addCleanup(self.forget)
+
+    def forget(self):
+        from loco import features
+        with transaction() as conn:
+            conn.execute("DELETE FROM proxmox_hosts")
+            conn.execute("DELETE FROM settings WHERE key=?", (features.OPTIONAL_SETTING,))
+
+    def test_containers_fit_and_offer_the_agent(self):
+        for width in (1440, 1024, 760, 390):
+            with self.subTest(width=width):
+                self.page.set_viewport_size({"width": width, "height": 900})
+                self.page.goto("/fleet")
+                row = self.page.locator("#fleet-table tbody tr", has_text="mc-shatoro")
+                expect(row.get_by_role("button", name="Installer l'agent")).to_be_visible()
+                expect(row).to_contain_text("Agent loco non installé")
+                expect(row).to_contain_text("Debian 12 (bookworm) · LXC 106 · Proxmox (pve)")
+                expect(row).to_contain_text("192.168.42.210")
+                stopped = self.page.locator("#fleet-table tbody tr", has_text="seedzone-avec-un-nom-un-peu-long")
+                expect(stopped.get_by_role("button", name="Démarrer")).to_be_visible()
+                device = self.page.locator("#fleet-table tbody tr", has_text="LXC 113")
+                expect(device.get_by_role("button", name="Démarrer")).to_be_visible()     # poste : démarré par son nœud
+                expect(device.locator("svg.device-icon[aria-label='Conteneur LXC']")).to_be_visible()
+                self.assertEqual(self.page.evaluate("(w => w.scrollWidth - w.clientWidth)(document.querySelector('#fleet-table').closest('.table-wrap'))"), 0)
+                self.assertLessEqual(self.overflow(), 0)
+        self.page.set_viewport_size(DESKTOP)
+        self.page.goto("/fleet")
+        row = self.page.locator("#fleet-table tbody tr", has_text="mc-shatoro")
+        row.get_by_role("button", name="Installer l'agent").click()
+        expect(self.page.locator("dialog[open]")).to_contain_text("Installer l’agent loco dans mc-shatoro ?")
+        self.confirm(accept=False)
+        row.locator("[data-select]").check()
+        bar = self.page.locator("[data-select-bar]")
+        expect(bar).to_contain_text("1 poste sélectionné")
+        bar.locator("summary", has_text="Plus").click()
+        expect(bar.get_by_role("menuitem", name="Installer l'agent dans les conteneurs")).to_be_visible()
+
+
 class TestRefreshInPlace(BrowserTest):
     """Mon parc suit le parc sans se recharger : seules les zones marquées [data-refresh] sont remplacées."""
 

@@ -495,17 +495,42 @@ def os_name(rel):
     return name
 
 
+def in_container():
+    """Vrai dans un conteneur (LXC…) : le noyau, son identifiant de démarrage et son btime y sont ceux de l'hôte."""
+    try:
+        with open("/run/systemd/container") as f:
+            if f.read().strip():
+                return True
+    except OSError:
+        pass
+    try:
+        with open("/proc/1/environ", "rb") as f:
+            return b"container=" in f.read()
+    except OSError:
+        return False
+
+
 def boot_time():
     """Instant de démarrage du poste (secondes Unix, lu du noyau) : le serveur voit ainsi qu'un redémarrage annoncé a eu
-    lieu, et transmet alors les actions qui l'attendaient."""
+    lieu, et transmet alors les actions qui l'attendaient. Dans un conteneur, celui de son init : btime y est celui de
+    l'hôte, qui ne bouge pas quand le conteneur redémarre."""
+    btime = 0
     try:
         with open("/proc/stat") as f:
             for line in f:
                 if line.startswith("btime "):
-                    return int(line.split()[1])
+                    btime = int(line.split()[1])
+                    break
     except (OSError, ValueError, IndexError):
-        pass
-    return 0
+        return 0
+    if btime and in_container():
+        try:
+            with open("/proc/1/stat") as f:
+                ticks = int(f.read().rsplit(")", 1)[1].split()[19])    # 22e champ : début de l'init, en tops depuis le démarrage de l'hôte
+            return btime + ticks // os.sysconf("SC_CLK_TCK")
+        except (OSError, ValueError, IndexError):
+            pass
+    return btime
 
 
 def trust_sha():
@@ -1680,7 +1705,10 @@ def _read(path, limit=1024 * 1024):
 
 
 def boot_id():
-    """Identifiant du démarrage en cours (change à chaque redémarrage)."""
+    """Identifiant du démarrage en cours (change à chaque redémarrage) ; dans un conteneur, son instant de démarrage
+    (l'identifiant du noyau est celui de l'hôte)."""
+    if in_container():
+        return str(boot_time())
     try:
         return _read("/proc/sys/kernel/random/boot_id").strip()
     except OSError:

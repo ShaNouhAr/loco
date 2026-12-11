@@ -31,6 +31,7 @@
     {% if dev.label and dev.hostname and dev.label != dev.hostname %}<p class="small muted mono device-hostname">{{ dev.hostname }}</p>{% endif %}
     <p class="device-meta">
       <span>{{ dev.os_name or families.get(dev.os_family, '—') }}</span>
+      {% if lxc %}{% if can('proxmox.view') %}<a class="tag" href="{{ url_for('proxmox_system_host', host_id=lxc.host_id) }}" title="{{ _('Conteneur LXC du serveur Proxmox %(host)s, nœud %(node)s', host=lxc.host, node=lxc.node) }}">LXC {{ lxc.vmid }} · {{ lxc.host }}</a>{% else %}<span class="tag">LXC {{ lxc.vmid }} · {{ lxc.host }}</span>{% endif %}{% endif %}
       {% if soft.system and soft.system.battery %}<span class="tag battery-tag{{ ' low' if soft.system.battery.percent <= 15 and not soft.system.battery.charging }}" title="{{ _('Batterie %(p)s %%%(c)s', p=soft.system.battery.percent, c=(' · ' + _('en charge')) if soft.system.battery.charging else '') }}">{{ ui_icon('battery-charging' if soft.system.battery.charging else 'battery') }}{{ soft.system.battery.percent }} %</span>{% endif %}
       {% if soft.system and soft.system.power and not soft.system.power.unrestricted %}<span class="tag warn" title="{{ _('Android peut mettre l\'application loco en veille : le contact se perd alors quand l\'appareil dort. Dans l\'application loco, touchez « Autoriser l\'arrière-plan » (sur un appareil appairé en adb, loco le fait lui-même).') }}">{{ _("Veille non levée") }}</span>{% endif %}
       {% if release and active and not android %}<a class="tag up" href="#maj">{{ ui_icon('release') }}{{ _("Mettre à jour vers %(name)s", name=release.name) }}</a>{% endif %}
@@ -69,7 +70,8 @@
     <button type="button" class="btn" data-open="#adb-setup" title="{{ adb_view.text|capitalize }}">{{ _("Terminal adb") }}</button>
     {% endif %}
     {% endif %}
-    {% if active and wake_offer.ok and not presence.online and can('fleet.wake') %}{{ action('wake', _('Réveiller'), 'btn primary') }}{% endif %}
+    {% if lxc %}{% if active and not presence.online and can('fleet.wake') and (lxc.startable or lxc.starting) %}{{ action('wake', _('Démarrer'), 'btn primary', busy=_('Démarrage en cours') if lxc.starting else '') }}{% endif %}
+    {% elif active and wake_offer.ok and not presence.online and can('fleet.wake') %}{{ action('wake', _('Réveiller'), 'btn primary') }}{% endif %}
     {% if active and can('fleet.update') and not android %}<div class="split-action">{{ action('update', _('Mettre à jour'), 'btn primary' if needs_update else 'btn', busy=(_('Mise à jour en attente') if updating == 'queued' else _('Mise à jour en cours')) if updating else '') }}<button type="button" class="btn icon" data-open="#plan-update" title="{{ _('Planifier une mise à jour') }}" aria-label="{{ _('Planifier une mise à jour') }}">{{ plan_icon('calendar') }}</button></div>{% endif %}
     {% if active and can('fleet.reboot') and not android %}<div class="split-action">{% if upgrading %}<button type="button" class="btn" disabled title="{{ _('Le poste redémarre de lui-même à la fin de la mise à jour vers la nouvelle version.') }}">{{ _("Redémarrer") }}</button>{% else %}{{ action('reboot', _('Redémarrer'), 'btn', confirm=_('Redémarrer %(name)s ?', name=devname), text=_('Le poste redémarre tout de suite, dès qu\'il reçoit l\'ordre : les applications ouvertes sont fermées sans enregistrer.'), ok=_('Redémarrer'), busy=_('Redémarrage en cours') if rebooting else '') }}{% endif %}{% if not (reservation and not reservation.mine) %}<button type="button" class="btn icon" data-open="#plan-reboot" title="{{ _('Planifier un redémarrage') }}" aria-label="{{ _('Planifier un redémarrage') }}">{{ plan_icon('calendar') }}</button>{% endif %}</div>{% endif %}
     {# L'agent cherche seul toutes les SCAN_HOURS heures et après chaque action ; ce bouton le fait faire tout de suite. #}
@@ -644,7 +646,9 @@
         </tbody>
       </table></div>
       {% endif %}
-      {% if net.cards is defined %}
+      {% if lxc %}
+      <p class="hint wake-hint">{{ _("Conteneur LXC %(vmid)s du serveur Proxmox %(host)s : arrêté, loco le démarre par la liaison SSH de son nœud (%(node)s), sans réveil par le réseau.", vmid=lxc.vmid, host=lxc.host, node=lxc.node) }}</p>
+      {% elif net.cards is defined %}
       <div class="panel-h sub"><h2>{{ _("Cartes réseau") }}</h2></div>
       {% if net.cards %}
       <div class="table-wrap"><table>

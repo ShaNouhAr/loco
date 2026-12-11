@@ -97,12 +97,13 @@
 {%- endmacro %}
 
 {% macro device_icon(dev) -%}
-{#- Petite icône du type de poste : ordinateur, ou pour Android téléphone, tablette, téléviseur. -#}
+{#- Petite icône du type de poste : ordinateur, conteneur LXC, ou pour Android téléphone, tablette, téléviseur. -#}
 {%- set kind = device_kind(dev) -%}
 <svg class="device-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="{{ device_kind_label(kind) }}" focusable="false"><title>{{ device_kind_label(kind) }}</title>
 {%- if kind == 'phone' %}<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>
 {%- elif kind == 'tablet' %}<rect x="4" y="3" width="16" height="18" rx="2.5"/><path d="M11 17.5h2"/>
 {%- elif kind == 'tv' %}<rect x="2.5" y="7" width="19" height="12" rx="2"/><path d="M8 22h8M8.5 3.5 12 7l3.5-3.5"/>
+{%- elif kind == 'container' %}<rect x="2.5" y="6.5" width="19" height="11" rx="1.5"/><path d="M6.3 9.5v5M10.1 9.5v5M13.9 9.5v5M17.7 9.5v5"/>
 {%- else %}<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>
 {%- endif %}</svg>
 {%- endmacro %}

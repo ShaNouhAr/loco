@@ -4,6 +4,7 @@ On charge loco-client.py comme un module et on simule « run » (les commandes l
 de leurs sorties, sans rien installer ni appeler le réseau."""
 
 import importlib.util
+import io
 import os
 from pathlib import Path
 import ssl
@@ -564,6 +565,22 @@ class TestWhatEachContactAnnounces(unittest.TestCase):
     def test_boot_time_survives_an_unreadable_kernel_file(self):
         with mock.patch("builtins.open", side_effect=OSError):
             self.assertEqual(agent.boot_time(), 0)
+
+    def test_in_a_container_the_boot_is_the_one_of_its_init(self):
+        """LXC (relevé sur un vrai Proxmox) : /proc/stat y donne le btime de l'hôte, qui ne change pas quand le conteneur
+        redémarre ; le début de son init, lui, change. L'identifiant de démarrage du noyau est aussi celui de l'hôte."""
+        init = "1 (systemd) S 0 1 1 0 -1 4194560 " + " ".join(["0"] * 12) + " 156706975 23000000 3000\n"
+        files = {"/proc/stat": "cpu  1 2 3 4\nbtime 1795385278\n", "/proc/1/stat": init}
+        real_open = open
+
+        def fake_open(path, *args, **kwargs):
+            return io.StringIO(files[path]) if path in files else real_open(path, *args, **kwargs)
+        with mock.patch("builtins.open", fake_open), mock.patch.object(agent.os, "sysconf", return_value=100):
+            with mock.patch.object(agent, "in_container", return_value=True):
+                self.assertEqual(agent.boot_time(), 1795385278 + 1567069)
+                self.assertEqual(agent.boot_id(), str(1795385278 + 1567069))
+            with mock.patch.object(agent, "in_container", return_value=False):
+                self.assertEqual(agent.boot_time(), 1795385278)
 
 
 class TestDesktopDeps(unittest.TestCase):

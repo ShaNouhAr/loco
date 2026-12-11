@@ -4,6 +4,7 @@ démarrage, lignes de Mon parc et sélection, droits. Le serveur SSH est simulé
 import base64
 import json
 import re
+import subprocess
 import time
 import unittest
 import uuid
@@ -11,7 +12,7 @@ from unittest import mock
 
 import test_portal as fixture
 from test_mcp import Client, create
-from loco import auth, features, fleet, ha, homeassistant, permissions, proxmox_system, scripts
+from loco import auth, features, fleet, ha, homeassistant, permissions, proxmox, proxmox_system, scripts
 from loco.db import transaction
 
 PASSWORD = "Proxmox-Systeme-2026"
@@ -36,26 +37,43 @@ class FakePve:
     def __init__(self):
         self.boot, self.sim, self.kernels = str(uuid.uuid4()), SIM, ["7.0.14-15-pve", "7.0.14-23-pve"]
         self.upgrade_rc, self.unreachable, self.calls, self.polls, self.started = 0, False, [], {}, set()
-        self.lxc_modes = {}
+        self.installs, self.agent_uid, self.started_lxc, self.containers = {}, "", [], []
         self.uptime, self.same_boot_id, self.pin = 3547934, False, ""
 
     def collect(self):
         return "\n".join(["@@host pve", "@@kernel 7.0.14-15-pve", f"@@boot {self.boot}", "@@uptime 3547934.26",
                           "@@pve pve-manager/9.2.21/4f6e0ac86f9e8c7f (running kernel: 7.0.14-15-pve)"]
                          + [f"@@kernelfile {k}" for k in self.kernels] + [f"@@pin {self.pin}", "@@nextpin "]
-                         + ["@@lists 1795295284", "@@self 109.conf", "@@sim", self.sim, "@@simrc 0"]) + "\n"
+                         + ["@@lists 1795295284", "@@self 109.conf"] + self.survey() + ["@@sim", self.sim, "@@simrc 0"]) + "\n"
 
-    def run(self, row, script, timeout=40):
+    def survey(self):
+        """Ce que le relevé lit des conteneurs du nœud (configuration, et pour ceux qui tournent : système, agent)."""
+        lines = []
+        for ct in self.containers:
+            lines += [f"@@ct {ct['vmid']}", f"@@cthostname {ct['hostname']}", f"@@ctostype {ct.get('ostype', 'debian')}",
+                      f"@@ctip {ct.get('ip', 'dhcp')}"]
+            if ct.get("running"):
+                lines += ["@@ctrun", f"@@ctos {ct.get('os', '')}", f"@@ctagent {ct.get('agent', 'none')}"]
+        return lines
+
+    def run(self, row, script, timeout=40, *, stdin_script=False):
         self.calls.append(script)
         if self.unreachable:
             return 255, "ssh: connect to host 192.0.2.10 port 22: Connection refused"
+        if "pct start " in script:
+            self.started_lxc.append(int(re.search(r"pct start (\d+)", script).group(1)))
+            return 0, "@@running\n"
         if script.startswith("export LC_ALL=C PATH="):
             return 0, self.collect()
         job = re.search(r"\bid=(\d+)", script)
         if "LOCO_UPGRADE" in script:
             self.started.add(job.group(1))
-            if "pct exec" in script:
-                self.lxc_modes[job.group(1)] = "check" if "loco check" in script else "update"
+            if "pct push" in script:
+                self.installs[job.group(1)] = (script, stdin_script)
+                vmid = int(re.search(r"pct push (\d+)", script).group(1))
+                for ct in self.containers:              # l'agent posé, le relevé suivant le trouve
+                    if ct["vmid"] == vmid and self.agent_uid:
+                        ct["agent"] = self.agent_uid
             return 0, "@@started\n"
         if "@@tail" in script:
             jid = job.group(1)
@@ -63,8 +81,8 @@ class FakePve:
                 return 0, "@@log no\n@@active inactive\n@@tail\n"
             self.polls[jid] = self.polls.get(jid, 0) + 1
             log = "== apt-get update\nHit:1 http://deb.debian.org/debian trixie InRelease\n== apt-get dist-upgrade\nSetting up pve-manager (9.2.22) ...\n"
-            if jid in self.lxc_modes:
-                log = "@@updates " + ("1" if self.lxc_modes[jid] == "check" else "0") + "\n"
+            if jid in self.installs:
+                log = "Installing python3...\nAgent loco installed.\n" + (f"@@uid {self.agent_uid}\n" if self.agent_uid else "")
             if self.polls[jid] < 2:
                 return 0, "@@log yes\n@@active active\n@@tail\n" + log
             return 0, f"@@log yes\n@@rc {self.upgrade_rc}\n@@active inactive\n@@tail\n" + log + f"== exit code {self.upgrade_rc}\n"
@@ -296,6 +314,40 @@ class TestSummary(unittest.TestCase):
         self.assertIn("bc:24:11:41:65:50", script)
         self.assertNotIn("rm -rf", script)                                              # adresses MAC validées
         self.assertNotRegex(script, r"apt-get (?!-s)\S*\s*(?:install|upgrade|dist-upgrade|update)")
+
+    def test_containers_are_read_from_the_survey(self):
+        pve = FakePve()
+        pve.containers = [{"vmid": 116, "hostname": "web", "ip": "dhcp"},
+                          {"vmid": 117, "hostname": "files", "ip": "192.0.2.117/24", "running": True,
+                           "os": "Debian GNU/Linux 12 (bookworm)", "agent": "0123456789abcdef0123456789abcdef"},
+                          {"vmid": 118, "hostname": "odd", "ip": "fe80::1/64", "running": True, "agent": "../../etc/passwd"}]
+        found = proxmox_system.summarize(pve.collect())["containers"]
+        self.assertEqual([(c["vmid"], c["hostname"], c["running"], c["ips"], c["os"], c["agent"]) for c in found],
+                         [(116, "web", False, [], "", ""),
+                          (117, "files", True, ["192.0.2.117"], "Debian GNU/Linux 12 (bookworm)", "0123456789abcdef0123456789abcdef"),
+                          (118, "odd", True, [], "", "unreadable")])                  # lien local ignoré, identifiant douteux refusé
+
+    def test_only_the_addresses_of_the_container_cards_count(self):
+        """Relevé réel (anonymisé) : un conteneur avec Docker ou Tailscale annonce aussi leurs adresses ; seules celles de
+        ses cartes à lui (configuration) comptent, IPv4 d'abord ; un conteneur en DHCP donne l'adresse reçue."""
+        text = "\n".join(["@@ct 113", "@@cthostname npm", "@@ctif eth0", "@@ctip 192.0.2.13/24", "@@ctostype debian", "@@ctrun",
+                          "@@ctos Debian GNU/Linux 13 (trixie)", "@@ctaddr eth0 2001:db8::13/64", "@@ctaddr docker0 172.17.0.1/16",
+                          "@@ctaddr br-a58f56511078 172.18.0.1/16", "@@ctaddr eth0 192.0.2.13/24", "@@ctagent none",
+                          "@@ct 115", "@@cthostname tailscale", "@@ctif eth0", "@@ctip dhcp", "@@ctrun",
+                          "@@ctaddr tailscale0 100.64.0.15/32", "@@ctaddr eth0@if27 192.0.2.15/24", "@@ctagent none",
+                          "@@sim", "@@simrc 0"])
+        found = {c["vmid"]: c["ips"] for c in proxmox_system.summarize(text)["containers"]}
+        self.assertEqual(found, {113: ["192.0.2.13", "2001:db8::13"], 115: ["192.0.2.15"]})
+
+    def test_scripts_sent_to_the_node_are_valid_shell(self):
+        job = {"id": 7, "guest_vmid": 117, "guest_node": "pve", "guest_name": "files; rm -rf /"}
+        start = (proxmox_system.UPGRADE_START.replace("__ID__", "7").replace("__BODY__", proxmox_system._lxc_install(job))
+                 .replace("__PAYLOAD__", proxmox_system.PAYLOAD.replace("__INSTALLER__", "#!/bin/sh\necho 'installeur'\n")))
+        for script in (proxmox_system.collect_script(["bc:24:11:41:65:50"]), start):
+            for shell in ("sh", "bash"):
+                done = subprocess.run([shell, "-n"], input=script.encode(), capture_output=True)
+                self.assertEqual(done.returncode, 0, done.stderr.decode())
+        self.assertIn("'files; rm -rf /'", start)                                       # nom du conteneur cité
 
 
 class TestLink(ProxmoxSystemTest):
@@ -636,44 +688,6 @@ class TestFleet(ProxmoxSystemTest):
         found = self.admin.c.get("/fleet/search.json").get_json()["devices"]
         self.assertIn(("pve", f"/proxmox/{row['id']}"), [(d["title"], d["href"]) for d in found])
 
-    def test_lxc_inventory_and_updates_use_only_the_linked_container_node(self):
-        row = self.host()
-        host_id = row["id"]
-        api = json.loads(row["info"])
-        api["guests"] += [dict(api["guests"][1], vmid=117, name="files-lxc", status="running"),
-                          dict(api["guests"][1], vmid=118, name="other-node", status="running", node="pve2"),
-                          dict(api["guests"][1], vmid=119, name="lxc-template", template=True)]
-        with transaction() as conn:
-            conn.execute("UPDATE proxmox_hosts SET info=? WHERE id=?", (json.dumps(api), host_id))
-        path = f"/proxmox/{host_id}/lxc"
-        html = self.admin.c.get("/fleet?os=lxc").get_data(as_text=True)
-        self.assertIn("files-lxc", html)
-        self.assertIn("Conteneur arrêté", html)
-        self.assertIn("Accès SSH au nœud requis", html)
-        self.assertNotIn("lxc-template", html)
-        self.assertIn(f'{path}/117/update', html)
-        self.assertNotIn(f'{path}/116/update', html)
-        self.assertNotIn(f'{path}/118/update', html)
-        self.admin.post(f"{path}/116/update", page="/fleet")
-        self.admin.post(f"{path}/118/update", page="/fleet")
-        self.admin.post(f"{path}/109/update", page="/fleet")
-        self.assertEqual(self.jobs(), [])
-        viewer = self.member("lxc-viewer", ["fleet.view", "proxmox.update"])
-        self.assertEqual(viewer.post(f"{path}/117/update", page="/fleet").status_code, 403)
-        self.assertEqual(self.admin.post(f"{path}/117/check", page="/fleet").status_code, 302)
-        self.idle()
-        self.assertIn("files-lxc", self.admin.c.get("/fleet?voir=systeme&os=lxc").get_data(as_text=True))
-        resp = self.admin.post("/fleet/update-selected", {"ids": [f"lxc-{host_id}-117"], "reboot": "1"}, page="/fleet")
-        self.assertEqual(resp.get_json()["count"], 1)
-        self.idle()
-        jobs = self.jobs()
-        self.assertEqual([(j["action"], j["guest_vmid"], j["state"]) for j in jobs],
-                         [("lxc-check", 117, "success"), ("lxc-update", 117, "success")])
-        launches = [script for script in self.pve.calls if "LOCO_UPGRADE" in script]
-        self.assertEqual(len(launches), 2)
-        self.assertTrue(all('pct status 117' in script and 'pct exec 117 --keep-env 0 -- /bin/sh -c' in script for script in launches))
-        self.assertIn("files-lxc", self.admin.c.get("/fleet/updates").get_data(as_text=True))
-
     def test_the_updates_feed_follows_the_server(self):
         row = self.host()
         self.admin.post(f"/proxmox/{row['id']}/fleet-update", {}, page="/fleet")
@@ -721,6 +735,175 @@ class TestFleet(ProxmoxSystemTest):
         self.assertNotIn("px-row", self.admin.c.get("/fleet").get_data(as_text=True))
         self.assertEqual(self.admin.c.get(f"/proxmox/{row['id']}").status_code, 403)
 
+
+
+UID = "0123456789abcdef0123456789abcdef"
+
+
+class TestContainers(ProxmoxSystemTest):
+    """Conteneurs LXC : sans agent, une ligne qui propose de l'installer d'un clic ; avec, un poste comme un autre, que
+    loco démarre par son nœud quand il est arrêté."""
+
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch.object(proxmox, "refresh_soon", lambda host_id: None)       # pas d'API réelle à relire
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.addCleanup(self.forget)
+        self.pve.containers = [{"vmid": 116, "hostname": "web", "ip": "dhcp"},
+                               {"vmid": 117, "hostname": "files-lxc", "ip": "192.0.2.117/24", "running": True,
+                                "os": "Debian GNU/Linux 12 (bookworm)", "agent": "none"}]
+
+    def forget(self):
+        with transaction() as conn:
+            conn.execute("DELETE FROM devices WHERE uid LIKE '0123456789abcdef%'")
+
+    def lxc_host(self):
+        row = self.host()
+        api = json.loads(row["info"])
+        api["guests"] += [dict(api["guests"][1], vmid=117, name="files-lxc", status="running"),
+                          dict(api["guests"][1], vmid=118, name="other-node", status="running", node="pve2"),
+                          dict(api["guests"][1], vmid=119, name="lxc-template", template=True)]
+        with transaction() as conn:
+            conn.execute("UPDATE proxmox_hosts SET info=? WHERE id=?", (json.dumps(api), row["id"]))
+        proxmox_system.refresh(row["id"])
+        return self.row(row["id"])
+
+    def enrolled(self, uid=UID, seen=True):
+        """Le poste que l'agent inscrit depuis le conteneur (le vrai le fait pendant l'installation)."""
+        now = time.strftime("%Y-%m-%d %H:%M:%S")
+        with transaction() as conn:
+            return conn.execute("INSERT INTO devices (uid, token_hash, hostname, os_family, os_name, enrolled_at, last_seen) "
+                                "VALUES (?, 'x', 'files-lxc', 'debian', 'Debian GNU/Linux 12 (bookworm)', ?, ?)",
+                                (uid, now, now if seen else "2026-01-01 00:00:00")).lastrowid
+
+    def link(self, dev_id):
+        with transaction() as conn:
+            return conn.execute("SELECT lxc_host, lxc_vmid FROM devices WHERE id=?", (dev_id,)).fetchone()
+
+    def test_a_container_without_agent_offers_it(self):
+        row = self.lxc_host()
+        path = f"/proxmox/{row['id']}/lxc"
+        html = self.admin.c.get("/fleet?os=lxc").get_data(as_text=True)
+        for text in ("files-lxc", "Agent loco non installé", "Debian 12 (bookworm)", "192.0.2.117", "Conteneur arrêté",
+                     "Sur un autre nœud que celui relié par SSH", f"{path}/117/agent", f"{path}/116/start"):
+            self.assertIn(text, html)
+        for text in ("lxc-template", f"{path}/116/agent", f"{path}/118/agent", "Mises à jour non vérifiées", f"{path}/117/update"):
+            self.assertNotIn(text, html)
+        self.assertIn('aria-label="Conteneur LXC"', html)
+        self.assertIn("Installer l'agent dans les conteneurs", html)                    # cochés : depuis « Plus »
+        unlinked = self.host(ssh=False)
+        api = json.loads(unlinked["info"])
+        api["guests"][1].update(vmid=130, name="no-ssh", status="running")
+        with transaction() as conn:
+            conn.execute("UPDATE proxmox_hosts SET info=?, name='pve-b' WHERE id=?", (json.dumps(api), unlinked["id"]))
+        html = self.admin.c.get("/fleet?os=lxc").get_data(as_text=True)
+        self.assertIn("Liaison SSH du nœud requise", html)
+        self.assertIn(f'/proxmox/{unlinked["id"]}#ssh', html)
+
+    def test_installing_the_agent_makes_the_container_a_device(self):
+        row = self.lxc_host()
+        host_id, path = row["id"], f"/proxmox/{row['id']}/lxc"
+        viewer = self.member("lxc-viewer", ["fleet.view", "proxmox.update"])
+        self.assertEqual(viewer.post(f"{path}/117/agent", page="/fleet").status_code, 403)
+        for vmid in (116, 118, 109, 119):                       # arrêté, autre nœud, machine virtuelle, modèle
+            self.admin.post(f"{path}/{vmid}/agent", page="/fleet")
+        self.assertEqual(self.jobs(), [])
+        dev_id = self.enrolled()
+        self.pve.agent_uid = UID
+        self.assertEqual(self.admin.post(f"{path}/117/agent", page="/fleet").status_code, 302)
+        self.idle()
+        jobs = self.jobs()
+        self.assertEqual([(j["action"], j["guest_vmid"], j["state"]) for j in jobs], [("lxc-agent", 117, "success")])
+        self.assertIn("Agent loco installed.", jobs[0]["output"])
+        self.assertNotIn("@@uid", jobs[0]["output"])
+        launch, stdin = self.pve.installs[str(jobs[0]["id"])]
+        self.assertTrue(stdin)                                   # l'installeur passe par l'entrée de ssh
+        with proxmox_system.app.test_request_context("/"):
+            key = fleet.enroll_key()
+        installer, _sep, task = launch.partition("cat > \"$d/$id.sh\" <<'LOCO_UPGRADE'")
+        self.assertIn(f"LOCO_ENROLL_KEY='{key}'", installer)    # la clé dans l'installeur, écrit à part puis effacé…
+        self.assertNotIn(key, task)                             # …jamais dans le script de la tâche, gardé un mois
+        self.assertIn("pct push 117", task)
+        self.assertIn("rm -f \"$d/$id.agent\"", task)
+        self.assertEqual(tuple(self.link(dev_id)), (host_id, 117))
+        html = self.admin.c.get("/fleet").get_data(as_text=True)
+        self.assertNotIn(f"{path}/117/agent", html)             # plus de ligne « sans agent » : un poste
+        self.assertIn("LXC 117 · pve", html)
+        self.assertIn(f'href="/fleet/{dev_id}"', html)
+        page = self.admin.c.get(f"/fleet/{dev_id}").get_data(as_text=True)
+        self.assertIn(f'href="/proxmox/{host_id}"', page)
+        self.assertIn("LXC 117 · pve", page)
+        feed = self.admin.c.get("/fleet/updates").get_data(as_text=True)
+        self.assertIn("Installation de l&#39;agent loco", feed)                     # échappé : texte, pas balisage
+
+    def test_an_install_without_enrollment_says_so(self):
+        row = self.lxc_host()
+        self.admin.post(f"/proxmox/{row['id']}/lxc/117/agent", page="/fleet")
+        self.idle()
+        job = self.jobs()[0]
+        self.assertEqual(job["state"], "success")
+        self.assertIn("inscription n'a pas été retrouvée", job["output"])
+
+    def test_selected_containers_get_the_agent(self):
+        row = self.lxc_host()
+        dev_id = self.enrolled(uid="0123456789abcdef0123456789abcd99")
+        answer = self.admin.post("/fleet/lxc-agent-selected", {"ids": [f"lxc-{row['id']}-117", f"lxc-{row['id']}-116", str(dev_id)]},
+                                 page="/fleet").get_json()
+        self.assertEqual(answer["count"], 1)
+        self.idle()
+        self.assertEqual([(j["action"], j["guest_vmid"]) for j in self.jobs()], [("lxc-agent", 117)])
+        answer = self.admin.post("/fleet/lxc-agent-selected", {"ids": [str(dev_id)]}, page="/fleet").get_json()
+        self.assertEqual(answer["count"], 0)
+        viewer = self.member("lxc-operator", ["fleet.view", "fleet.update"])
+        self.assertEqual(viewer.post("/fleet/lxc-agent-selected", {"ids": [f"lxc-{row['id']}-117"]}, page="/fleet").status_code, 403)
+
+    def test_a_stopped_container_starts_instead_of_waking(self):
+        row = self.lxc_host()
+        dev_id = self.enrolled(seen=False)
+        with transaction() as conn:
+            proxmox_system.link_device(conn, row["id"], 116, UID)
+        html = self.admin.c.get("/fleet").get_data(as_text=True)
+        self.assertIn("LXC 116 · pve", html)
+        self.assertIn(">Démarrer</button>", html.replace('<span class="spin"></span>', ""))
+        page = self.admin.c.get(f"/fleet/{dev_id}").get_data(as_text=True)
+        self.assertIn("loco le démarre par la liaison SSH de son nœud", page)
+        self.admin.post(f"/fleet/{dev_id}/action", {"action": "wake"}, page=f"/fleet/{dev_id}")
+        self.idle()
+        self.assertEqual([(j["action"], j["guest_vmid"], j["state"]) for j in self.jobs()], [("lxc-start", 116, "success")])
+        self.assertEqual(self.pve.started_lxc, [116])
+        answer = self.admin.post("/fleet/wake-selected", {"ids": [str(dev_id)]}, page="/fleet").get_json()
+        self.assertEqual(answer["count"], 1)                     # en sélection aussi (l'API le dit encore arrêté)
+        self.idle()
+        operator = self.member("lxc-waker", ["fleet.view"])
+        self.assertEqual(operator.post(f"/proxmox/{row['id']}/lxc/116/start", page="/fleet").status_code, 403)
+
+    def test_a_task_left_by_the_agentless_updates_fails_plainly(self):
+        """Mise à jour sans agent (2.226) encore en file au passage à cette version : refusée, dite, rien de lancé."""
+        row = self.lxc_host()
+        with transaction() as conn:
+            conn.execute("INSERT INTO proxmox_system_jobs (host_id, action, label, created_at, created_by, guest_vmid, guest_node, guest_name) "
+                         "VALUES (?, 'lxc-update', 'files-lxc · LXC 117', '2026-12-11 01:00:00', 'admin', 117, 'pve', 'files-lxc')", (row["id"],))
+        proxmox_system.work_soon(row["id"])
+        self.idle()
+        job = self.jobs()[0]
+        self.assertEqual(job["state"], "failed")
+        self.assertIn("n'existe plus dans cette version", job["output"])
+        self.assertFalse([s for s in self.pve.calls if "pct" in s and "@@ct" not in s])
+
+    def test_the_survey_finds_an_agent_installed_by_hand(self):
+        row = self.lxc_host()
+        dev_id = self.enrolled()
+        self.pve.containers[1]["agent"] = UID
+        proxmox_system.refresh(row["id"])
+        self.assertEqual(tuple(self.link(dev_id)), (row["id"], 117))
+        self.pve.containers[1]["running"] = False                # arrêté : son poste lui reste
+        proxmox_system.refresh(row["id"])
+        self.assertEqual(tuple(self.link(dev_id)), (row["id"], 117))
+        self.pve.containers[1].update(running=True, agent="none")   # agent retiré à la main : le conteneur redevient à installer
+        proxmox_system.refresh(row["id"])
+        self.assertEqual(tuple(self.link(dev_id)), (None, None))
+        self.assertIn(f"/proxmox/{row['id']}/lxc/117/agent", self.admin.c.get("/fleet").get_data(as_text=True))
 
 
 class TestTerminal(ProxmoxSystemTest):

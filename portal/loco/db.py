@@ -1124,6 +1124,13 @@ MIGRATIONS = [
     ALTER TABLE proxmox_system_jobs ADD COLUMN guest_name TEXT NOT NULL DEFAULT '';
     CREATE INDEX proxmox_system_jobs_guest ON proxmox_system_jobs(host_id, guest_vmid, id);
     """,
+    # 67 : poste qui est un conteneur LXC d'un Proxmox relié (agent posé par loco, ou retrouvé par le relevé du nœud).
+    """
+    ALTER TABLE devices ADD COLUMN lxc_host INTEGER;
+    ALTER TABLE devices ADD COLUMN lxc_vmid INTEGER;
+    CREATE INDEX devices_lxc ON devices(lxc_host, lxc_vmid);
+    UPDATE access_roles SET permissions = replace(permissions, '"proxmox.lxc_update"', '"proxmox.lxc_agent"') WHERE builtin = 0;
+    """,
 ]
 
 

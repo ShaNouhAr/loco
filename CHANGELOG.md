@@ -2,6 +2,11 @@
 
 # Changelog
 
+## 2.227.0 — 2026-12-11
+
+- **Proxmox containers are devices like the others.** An LXC container with the loco agent is a device of My fleet: its updates are checked on their own and counted, and *Update all*, schedules, groups, filters, terminal, files and scripts apply to it; its row says which container it is (*LXC 106 · Proxmox (pve)*) and, when it is stopped, *Start* starts it through its node. A container without the agent shows its system and address, and *Install the agent* (or *More › Install the agent in the containers* for the checked ones) installs it over the node's SSH link — nothing to type, and the enrollment key is never kept on the node. An agent installed by hand is recognized at the next scan of the node. This replaces the agentless updates of 2.226.0, whose status stayed "not checked" until someone clicked; the right becomes *Install the agent in Proxmox containers*.
+- **A restarted container is seen.** In an LXC container, the Linux agent gives the start time of the container rather than the host's, which never changes: loco sees a restarted container come back at once, and can tell that an action was cut by a restart.
+
 ## 2.226.0 — 2026-12-11
 
 - **Proxmox containers in My fleet.** The LXC containers of a linked Proxmox server appear in My fleet, with their node, state, update status and resources. Their packages are checked and updated from the row or from a selection, through the node's SSH link and inside the container; APT, APK and DNF are supported. The container must be running and the node linked by SSH; a permission (`proxmox.lxc_update`) governs the action, and each result is shown in the node's activity.

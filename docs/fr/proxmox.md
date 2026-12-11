@@ -69,6 +69,20 @@ réglés pour démarrer avec lui repartent ensuite. loco attend que le serveur r
 identifiant de démarrage). Si loco tourne sur ce Proxmox, il s'arrête aussi quelques minutes et reprend le suivi à
 son retour.
 
+## Conteneurs LXC
+
+Les conteneurs LXC du nœud relié par SSH apparaissent dans Mon parc. Un conteneur **qui a l'agent loco est un poste
+comme les autres** : ses mises à jour sont recherchées seules et comptées, et *Tout mettre à jour*, les planifications,
+les groupes, les filtres, le terminal, les fichiers et les scripts s'y appliquent ; sa ligne dit quel conteneur il est
+(*LXC 106 · Proxmox (pve)*). Arrêté, *Démarrer* (à la place de *Réveiller*) le démarre par son nœud.
+
+Un conteneur **sans l'agent** a sa propre ligne, avec son système et son adresse, et un bouton *Installer l'agent*
+(*Plus › Installer l'agent dans les conteneurs* pour ceux qui sont cochés) : loco pousse l'installeur de l'agent Linux
+dans le conteneur par la liaison SSH du nœud (`pct push`, puis `pct exec` ; python3 est ajouté s'il manque), l'inscrit
+avec la clé du serveur, et le conteneur rejoint les postes. L'installeur, qui porte la clé d'inscription, est écrit sur
+le nœud pour root seul et effacé aussitôt. Un agent installé à la main est reconnu aussi, au relevé suivant du nœud. Le
+conteneur doit tourner, sur le nœud relié par SSH, avec systemd (Debian, Ubuntu, Rocky Linux, AlmaLinux…).
+
 ## Terminal
 
 *Terminal* ouvre un shell **root** sur le nœud, tenu par loco comme celui de Home Assistant (session journalisée).
@@ -76,7 +90,7 @@ son retour.
 ## Droits
 
 *Consulter Proxmox*, *Mettre à jour Proxmox* (rechercher et installer), *Redémarrer Proxmox*, *Ouvrir un terminal
-Proxmox*, *Relier des serveurs Proxmox* (aussi la liaison SSH). Aucun profil livré ne les donne, sauf
+Proxmox*, *Installer l'agent dans les conteneurs Proxmox*, *Relier des serveurs Proxmox* (aussi la liaison SSH). Aucun profil livré ne les donne, sauf
 Administrateur.
 
 ---

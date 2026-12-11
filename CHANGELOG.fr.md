@@ -2,6 +2,11 @@
 
 # Journal des versions
 
+## 2.227.0 — 2026-12-11
+
+- **Les conteneurs Proxmox, des postes comme les autres.** Un conteneur LXC qui a l'agent loco est un poste de Mon parc : ses mises à jour sont recherchées seules et comptées, et *Tout mettre à jour*, les planifications, les groupes, les filtres, le terminal, les fichiers et les scripts s'y appliquent ; sa ligne dit quel conteneur il est (*LXC 106 · Proxmox (pve)*) et, arrêté, *Démarrer* le démarre par son nœud. Un conteneur sans l'agent montre son système et son adresse, et *Installer l'agent* (ou *Plus › Installer l'agent dans les conteneurs* pour ceux qui sont cochés) l'installe par la liaison SSH du nœud — rien à taper, et la clé d'inscription n'est jamais gardée sur le nœud. Un agent installé à la main est reconnu au relevé suivant du nœud. Cela remplace les mises à jour sans agent de la 2.226.0, restées « non vérifiées » tant que personne ne cliquait ; le droit devient *Installer l'agent dans les conteneurs Proxmox*.
+- **Le redémarrage d'un conteneur se voit.** Dans un conteneur LXC, l'agent Linux donne l'instant de démarrage du conteneur et non celui de l'hôte, qui ne change jamais : loco voit tout de suite un conteneur redémarré revenir, et peut dire qu'une action a été coupée par un redémarrage.
+
 ## 2.226.0 — 2026-12-11
 
 - **Les conteneurs Proxmox dans Mon parc.** Les conteneurs LXC d'un serveur Proxmox relié apparaissent dans Mon parc, avec leur nœud, leur état, l'état de leurs mises à jour et leurs ressources. Leurs paquets se recherchent et se mettent à jour depuis la ligne ou une sélection, par la liaison SSH du nœud et à l'intérieur du conteneur ; APT, APK et DNF sont pris en charge. Le conteneur doit être démarré et son nœud relié par SSH ; un droit (`proxmox.lxc_update`) encadre l'action, et chaque résultat s'affiche dans l'activité du nœud.
