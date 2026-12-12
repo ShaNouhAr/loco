@@ -1,0 +1,61 @@
+// Réglages communs aux deux applications Android de loco : l'agent (app/) et le portail d'administration (admin/).
+// Appliqué par chacune après ses plugins ; chacune garde son espace de noms et son identifiant.
+android {
+    compileSdk 34
+
+    defaultConfig {
+        minSdk 26
+        targetSdk 34
+        // Version alignée sur loco : les deux applications font partie de loco et évoluent avec lui. Injectée au build
+        // (-PappVersion) ; le serveur s'appuie dessus pour les seuils de capacités de l'agent et pour proposer la mise
+        // à jour de l'application d'administration.
+        def appVersion = (project.findProperty('appVersion') ?: '0.0.1').toString()
+        def parts = (appVersion.replaceAll('[^0-9.].*$', '').split('\\.') + ['0', '0', '0'])
+        versionCode parts[0].toInteger() * 1000000 + parts[1].toInteger() * 1000 + parts[2].toInteger()
+        versionName appVersion
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    // Police, logo, couleurs et thème du portail, communs aux deux applications (shared/).
+    sourceSets {
+        main {
+            res.srcDirs += [rootProject.file('shared/res')]
+            assets.srcDirs += [rootProject.file('shared/assets')]
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+    // Signature de release : clé stable hors dépôt (LOCO_KEYSTORE_DIR, par défaut ~/android-keystore), la même pour
+    // les deux applications. Mots de passe lus dans des fichiers 0600, jamais écrits dans le dépôt ni en clair ici.
+    def ksDir = System.getenv('LOCO_KEYSTORE_DIR') ?: "${System.getProperty('user.home')}/android-keystore"
+    def ksProps = new File(ksDir, 'keystore.properties')
+    def ksSigned = ksProps.exists()
+    if (ksSigned) {
+        signingConfigs {
+            release {
+                def props = new Properties()
+                ksProps.withInputStream { props.load(it) }
+                def pw = new File(ksDir, 'pw.store').text.trim()
+                storeFile file(props.getProperty('storeFile'))
+                keyAlias props.getProperty('keyAlias')
+                storePassword pw
+                keyPassword pw
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (ksSigned) signingConfig signingConfigs.release
+        }
+    }
+}

@@ -235,7 +235,7 @@ Behind a company proxy? That works too.
 
 ### <img src="docs/media/icones/mobile.svg" width="26" align="top" alt=""> &nbsp;In your pocket
 
-**An alert at 10 pm?** The portal installs like an app and fits in one hand.
+**An alert at 10 pm?** The portal installs like an app — from the browser, or as an [Android app](docs/accounts.md#android-app) already set up for your server — and fits in one hand.
 
 <img src="docs/media/en/mobile.webp" width="100%" alt="The portal on a phone: overview, My fleet, updates in progress and a device page">
 

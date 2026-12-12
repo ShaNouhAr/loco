@@ -18,6 +18,7 @@
 | **Duplicar** el servidor | [Alta disponibilidad](high-availability.md) |
 | **Conectar un asistente de IA** o un **script / una supervisión** | [MCP y API](mcp.md) |
 | Gestionar dispositivos **Android** | [Android](android.md) |
+| Usar el portal desde un **teléfono Android** | [Aplicación Android](accounts.md#aplicación-android) |
 | Seguir **Home Assistant** | [Home Assistant](homeassistant.md) |
 | Actualizar un **Proxmox VE** y abrir su terminal | [Proxmox VE](proxmox.md) |
 | Instalar el **agente Wazuh** en los equipos | [Agente Wazuh](wazuh.md) |

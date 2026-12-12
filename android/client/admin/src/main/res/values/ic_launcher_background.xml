@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Fond de l'icône de l'application web (PWA) du portail : on reconnaît le portail, à côté de l'agent. -->
+    <color name="ic_launcher_background">#0D1322</color>
+</resources>

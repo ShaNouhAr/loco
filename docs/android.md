@@ -26,7 +26,8 @@ In **My fleet › Enrollment**, **Android** tab: download the APK and open it on
 asks to allow installing from this source; no Google account is needed. You can also
 open the download link straight from the device's browser (an HTTP address is
 offered for a first connection, before loco's authority has been imported). The app installs
-under the name **Agent loco** and requires Android 8 (API 26) or later.
+under the name **Agent loco** and requires Android 8 (API 26) or later. Not to be confused with the **loco** app,
+which shows the portal itself on a phone: see [Android app](accounts.md#android-app).
 
 ## Automatic enrollment (APK ready to enroll)
 
@@ -444,6 +445,8 @@ holder of that key**, and applies to every loco instance — none has a Google a
    key** (`LOCO_KEYSTORE_DIR` folder, `~/android-keystore` by default). `android/client/build.sh` then embeds it
    in the release APK (`assets/adi-registration.properties`); send that APK to the console to prove
    you hold the key.
+4. Same for the portal app ([Android app](accounts.md#android-app)): package name `org.loco.admin`, same key,
+   token saved in `adi-registration-admin.properties` next to the key.
 
 The update can also **be installed from the app**, without waiting: as soon as loco offers one,
 the app's screen shows *App update* with the available version and the

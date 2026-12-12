@@ -18,6 +18,7 @@ Where to start? With what you want to do.
 | **Double** the server | [High availability](high-availability.md) |
 | **Connect an AI assistant** or a **script / monitoring tool** | [MCP and API](mcp.md) |
 | Manage **Android** devices | [Android](android.md) |
+| Use the portal from an **Android phone** | [Android app](accounts.md#android-app) |
 | Follow **Home Assistant** | [Home Assistant](homeassistant.md) |
 | Update a **Proxmox VE** server and open its terminal | [Proxmox VE](proxmox.md) |
 | Install the **Wazuh agent** on devices | [Wazuh agent](wazuh.md) |

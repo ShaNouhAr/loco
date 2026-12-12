@@ -1,0 +1,20 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+// Version de loco, signature, ressources partagées avec l'agent : voir ../loco-app.gradle.
+apply from: rootProject.file('loco-app.gradle')
+
+android {
+    // Application d'administration : le portail loco dans une application, à côté de l'agent (identifiant distinct :
+    // les deux s'installent sur le même appareil).
+    namespace 'org.loco.admin'
+
+    defaultConfig {
+        applicationId 'org.loco.admin'
+    }
+}
+
+dependencies {
+}

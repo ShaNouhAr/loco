@@ -26,7 +26,8 @@ Dans **Mon parc › Enrôlement**, onglet **Android** : télécharger l'APK et l
 demande d'autoriser l'installation depuis cette source ; aucun compte Google n'est nécessaire. On peut aussi
 ouvrir directement le lien de téléchargement depuis le navigateur de l'appareil (une adresse HTTP est
 proposée pour un premier branchement, avant d'avoir importé l'autorité de loco). L'application s'installe
-sous le nom **Agent loco** et demande Android 8 (API 26) ou plus récent.
+sous le nom **Agent loco** et demande Android 8 (API 26) ou plus récent. À ne pas confondre avec l'application
+**loco**, qui affiche le portail lui-même sur un téléphone : voir [Application Android](accounts.md#application-android).
 
 ## Inscription automatique (APK prêt à inscrire)
 
@@ -446,6 +447,8 @@ détenteur de cette clé**, et vaut pour toutes les instances de loco — aucune
    signature** (dossier `LOCO_KEYSTORE_DIR`, par défaut `~/android-keystore`). `android/client/build.sh` l'embarque
    alors dans l'APK de release (`assets/adi-registration.properties`) ; envoyez cet APK à la console pour prouver
    la possession de la clé.
+4. De même pour l'application du portail ([Application Android](accounts.md#application-android)) : nom de paquet
+   `org.loco.admin`, même clé, jeton enregistré dans `adi-registration-admin.properties` à côté de la clé.
 
 La mise à jour peut aussi **s'installer depuis l'application**, sans attendre : dès que loco en propose une,
 l'écran de l'application affiche *Mise à jour de l'application* avec la version disponible et le bouton

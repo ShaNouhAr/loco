@@ -337,7 +337,7 @@ function relayBackend() {
     },
     async download(entry, path, t) {
       const parts = await readAll(path, 0, (done, total) => { t.set(done, total); progress(t); });
-      saveBlob(new Blob(parts), entry.name);
+      await saveBlob(new Blob(parts), entry.name);
       function progress(x) { if (x.cancelled) throw new Error(tr('Annulé.')); }
     },
   };
@@ -481,6 +481,17 @@ function shareBackend() {
     },
     download(entry, path) { goFrame(this.url(path, true) + '&_=' + Date.now()); },
     zip(dir, names) {
+      // Application Android : la réponse d'un formulaire ne s'y télécharge pas ; l'archive est demandée ici, puis confiée
+      // à l'application.
+      if (inApp()) {
+        const body = new FormData();
+        body.append('csrf', csrf); body.append('path', dir); names.forEach(n => body.append('names', n));
+        return fetch(BASE + '/zip', { method: 'POST', body, credentials: 'same-origin' }).then(async r => {
+          if (!r.ok) await answer(r);
+          const cd = r.headers.get('Content-Disposition') || '', exact = cd.match(/filename\*=UTF-8''([^;]+)/i);
+          await saveBlob(await r.blob(), exact ? decodeURIComponent(exact[1]) : 'archive.zip');
+        }).catch(err => toast(err.message, 'error'));
+      }
       const frame = hiddenFrame(), form = document.createElement('form');
       root.appendChild(frame);
       form.method = 'post'; form.action = BASE + '/zip'; form.target = frame.name; form.hidden = true;
@@ -500,11 +511,30 @@ function shareBackend() {
   return api;
 }
 
-function saveBlob(blob, name) {
+// Application Android d'administration (son pont LocoAdmin) : le WebView n'enregistre pas un fichier assemblé par la
+// page ; il passe à l'application par morceaux, jusqu'à Téléchargements.
+const inApp = () => !!(window.LocoAdmin && window.LocoAdmin.begin);
+
+async function saveBlob(blob, name) {
+  if (inApp()) return sendToApp(blob, name);
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+async function sendToApp(blob, name) {
+  const app = window.LocoAdmin, id = app.begin(name, blob.type || '', blob.size), PIECE = 768 * 1024;
+  if (id < 0) return;
+  try {
+    for (let offset = 0; offset < blob.size; offset += PIECE) {
+      const bytes = new Uint8Array(await blob.slice(offset, offset + PIECE).arrayBuffer());
+      let text = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      if (!app.chunk(id, btoa(text))) return;
+    }
+    app.end(id, true);
+  } catch (err) { app.end(id, false); throw err; }
 }
 
 const backend = root.dataset.backend === 'share' ? shareBackend() : relayBackend();

@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">loco</string>
+
+    <string name="error_title">loco ne répond pas</string>
+    <string name="error_dns">Cette adresse est introuvable depuis l\'appareil. Vérifiez le réseau (Wi-Fi de l\'entreprise, VPN).</string>
+    <string name="error_connect">Le serveur ne répond pas depuis l\'appareil. Vérifiez le réseau (Wi-Fi de l\'entreprise, VPN).</string>
+    <string name="error_certificate">Le certificat présenté n\'est pas celui de ce serveur loco : la connexion est refusée.</string>
+    <string name="error_other">La page n\'a pas pu s\'ouvrir.</string>
+    <string name="retry">Réessayer</string>
+    <string name="change_server">Changer de serveur</string>
+    <string name="cancel">Annuler</string>
+    <string name="close">Fermer</string>
+    <string name="open">Ouvrir</string>
+    <string name="no_app">Aucune application de l\'appareil ne sait ouvrir ceci.</string>
+
+    <string name="setup_title">Se connecter à loco</string>
+    <string name="setup_text">L\'adresse de votre serveur loco, celle que vous ouvrez dans le navigateur.</string>
+    <string name="setup_label">Adresse du serveur</string>
+    <string name="setup_hint">loco.exemple.fr</string>
+    <string name="setup_continue">Continuer</string>
+    <string name="setup_pinned">Autorité de loco reconnue par l\'application</string>
+    <string name="setup_version">Application loco %1$s</string>
+    <string name="setup_invalid">Saisissez une adresse, par exemple loco.exemple.fr ou 192.168.1.10.</string>
+    <string name="setup_checking">Connexion au serveur…</string>
+    <string name="setup_not_loco">Cette adresse répond, mais pas comme un serveur loco.</string>
+    <string name="setup_unreachable">Le serveur ne répond pas depuis l\'appareil. %1$s</string>
+    <string name="setup_no_authority">Impossible de récupérer l\'autorité de ce serveur. Téléchargez plutôt l\'application depuis le portail (Mon compte › Application Android) : elle y est déjà réglée.</string>
+    <string name="setup_wrong_authority">Le certificat du serveur ne correspond pas à cette adresse, ou n\'est pas signé par son autorité.</string>
+
+    <string name="trust_title">Autorité de loco</string>
+    <string name="trust_text">Vérifiez que cette empreinte est celle affichée par loco (Mon compte › Application Android) avant de continuer.</string>
+    <string name="trust_action">Faire confiance</string>
+
+    <string name="download_storage">Impossible d\'écrire dans Téléchargements.</string>
+    <string name="download_permission">Autorisez l\'accès aux fichiers, puis relancez le téléchargement.</string>
+    <string name="download_permission_granted">Accès aux fichiers autorisé : relancez le téléchargement.</string>
+    <string name="download_permission_refused">Sans accès aux fichiers, les téléchargements ne peuvent pas être enregistrés.</string>
+    <string name="download_form">Ce téléchargement vient d\'un formulaire et ne peut pas être enregistré par l\'application : faites-le depuis un ordinateur.</string>
+    <string name="download_http">Téléchargement refusé par le serveur (code %1$d).</string>
+    <string name="download_session">Votre session a expiré : reconnectez-vous, puis relancez le téléchargement.</string>
+    <string name="download_unsupported">Ce type de téléchargement n\'est pas pris en charge.</string>
+    <string name="download_default_name">telechargement</string>
+    <string name="download_cancelled">Téléchargement annulé.</string>
+    <string name="download_failed">Téléchargement interrompu : %1$s</string>
+    <string name="download_progress">Téléchargement de « %1$s »…</string>
+    <string name="download_progress_pct">Téléchargement de « %1$s » : %2$d %%</string>
+    <string name="download_saved">« %1$s » est dans Téléchargements.</string>
+
+    <string name="update_available">Nouvelle version de l\'application : %1$s</string>
+    <string name="update_install">Mettre à jour</string>
+    <string name="update_none">L\'application est à jour (version %1$s).</string>
+    <string name="update_downloading">Téléchargement de la mise à jour…</string>
+    <string name="update_failed_download">Mise à jour indisponible pour l\'instant : réessayez plus tard.</string>
+    <string name="update_failed_invalid">Le fichier reçu n\'est pas une version plus récente de l\'application.</string>
+    <string name="update_failed">Mise à jour non installée : %1$s</string>
+    <string name="update_allow">Autorisez loco à installer des applications : la mise à jour reprendra au retour.</string>
+    <string name="update_not_allowed">Sans cette autorisation, l\'application ne peut pas se mettre à jour.</string>
+</resources>

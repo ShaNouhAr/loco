@@ -139,6 +139,7 @@
           <div class="menu-list" role="menu">
             <div class="menu-user"><strong>{{ current_user.username }}</strong><small>{{ _(roles.get(current_user.role, _("Profil indisponible"))) }}</small></div>
             <a class="menu-item" role="menuitem" href="{{ url_for('account') }}">{{ nav_icon('user') }}<span>{{ _("Mon compte") }}</span></a>
+            <a class="menu-item" role="menuitem" href="{{ url_for('account') }}#application">{{ nav_icon('android') }}<span>{{ _("Application Android") }}</span></a>
             <hr>
             <div class="menu-label">{{ _("Langue") }}</div>
             <div class="lang-row">{{ language_choices() }}</div>

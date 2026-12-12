@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HTTPS seulement. Autorités reconnues : celles d'Android et celles ajoutées sur l'appareil (autorité d'entreprise
+     posée par l'administrateur), comme dans le navigateur. L'autorité de loco, propre à chaque serveur, est épinglée à
+     part par l'application (voir Trust.kt). -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

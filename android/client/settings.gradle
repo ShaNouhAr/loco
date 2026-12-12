@@ -12,5 +12,6 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "loco-agent"
-include(":app")
+rootProject.name = "loco-android"
+// app : l'agent des appareils Android ; admin : le portail d'administration en application.
+include(":app", ":admin")

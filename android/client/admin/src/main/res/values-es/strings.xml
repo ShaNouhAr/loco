@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">loco</string>
+
+    <string name="error_title">loco no responde</string>
+    <string name="error_dns">Esta dirección no se encuentra desde el dispositivo. Compruebe la red (wifi de la empresa, VPN).</string>
+    <string name="error_connect">El servidor no responde desde el dispositivo. Compruebe la red (wifi de la empresa, VPN).</string>
+    <string name="error_certificate">El certificado presentado no es el de este servidor loco: se rechaza la conexión.</string>
+    <string name="error_other">No se ha podido abrir la página.</string>
+    <string name="retry">Reintentar</string>
+    <string name="change_server">Cambiar de servidor</string>
+    <string name="cancel">Cancelar</string>
+    <string name="close">Cerrar</string>
+    <string name="open">Abrir</string>
+    <string name="no_app">Ninguna aplicación del dispositivo sabe abrir esto.</string>
+
+    <string name="setup_title">Conectarse a loco</string>
+    <string name="setup_text">La dirección de su servidor loco, la que abre en el navegador.</string>
+    <string name="setup_label">Dirección del servidor</string>
+    <string name="setup_hint">loco.ejemplo.es</string>
+    <string name="setup_continue">Continuar</string>
+    <string name="setup_pinned">Autoridad de loco reconocida por la aplicación</string>
+    <string name="setup_version">Aplicación loco %1$s</string>
+    <string name="setup_invalid">Escriba una dirección, por ejemplo loco.ejemplo.es o 192.168.1.10.</string>
+    <string name="setup_checking">Conectando con el servidor…</string>
+    <string name="setup_not_loco">Esta dirección responde, pero no como un servidor loco.</string>
+    <string name="setup_unreachable">El servidor no responde desde el dispositivo. %1$s</string>
+    <string name="setup_no_authority">No se ha podido obtener la autoridad de este servidor. Descargue mejor la aplicación desde el portal (Mi cuenta › Aplicación Android): viene ya configurada.</string>
+    <string name="setup_wrong_authority">El certificado del servidor no corresponde a esta dirección o no está firmado por su autoridad.</string>
+
+    <string name="trust_title">Autoridad de loco</string>
+    <string name="trust_text">Compruebe que esta huella es la que muestra loco (Mi cuenta › Aplicación Android) antes de continuar.</string>
+    <string name="trust_action">Confiar</string>
+
+    <string name="download_storage">No se puede escribir en Descargas.</string>
+    <string name="download_permission">Permita el acceso a los archivos y vuelva a iniciar la descarga.</string>
+    <string name="download_permission_granted">Acceso a los archivos permitido: vuelva a iniciar la descarga.</string>
+    <string name="download_permission_refused">Sin acceso a los archivos, las descargas no se pueden guardar.</string>
+    <string name="download_form">Esta descarga procede de un formulario y la aplicación no puede guardarla: hágala desde un ordenador.</string>
+    <string name="download_http">Descarga rechazada por el servidor (código %1$d).</string>
+    <string name="download_session">Su sesión ha caducado: vuelva a iniciar sesión y luego la descarga.</string>
+    <string name="download_unsupported">Este tipo de descarga no es compatible.</string>
+    <string name="download_default_name">descarga</string>
+    <string name="download_cancelled">Descarga cancelada.</string>
+    <string name="download_failed">Descarga interrumpida: %1$s</string>
+    <string name="download_progress">Descargando «%1$s»…</string>
+    <string name="download_progress_pct">Descargando «%1$s»: %2$d %%</string>
+    <string name="download_saved">«%1$s» está en Descargas.</string>
+
+    <string name="update_available">Nueva versión de la aplicación: %1$s</string>
+    <string name="update_install">Actualizar</string>
+    <string name="update_none">La aplicación está al día (versión %1$s).</string>
+    <string name="update_downloading">Descargando la actualización…</string>
+    <string name="update_failed_download">Actualización no disponible por ahora: inténtelo más tarde.</string>
+    <string name="update_failed_invalid">El archivo recibido no es una versión más reciente de la aplicación.</string>
+    <string name="update_failed">Actualización no instalada: %1$s</string>
+    <string name="update_allow">Permita que loco instale aplicaciones: la actualización se reanudará al volver.</string>
+    <string name="update_not_allowed">Sin este permiso, la aplicación no puede actualizarse.</string>
+</resources>

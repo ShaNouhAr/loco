@@ -2056,60 +2056,71 @@ def agent_msi(fetch=False):
         return _msi_cache(), expected
 
 
-# Agent Android : APK joint à la release GitHub de cette version (android/client/), ou déposé à côté du portail
-# (serveur hors ligne, essais). Générique : l'application demande l'adresse, la clé et l'empreinte à la personne.
+# Applications Android : l'agent (loco-agent) et le portail d'administration en application (loco-admin), joints à la
+# release GitHub de cette version (android/client/), ou déposés à côté du portail (serveur hors ligne, essais).
+# Génériques : chaque route les préconfigure pour ce serveur à l'envoi (voir apksign).
+APK_NAMES = ("loco-agent", "loco-admin")
 _APK_LOCK = threading.Lock()
 
 
-def _apk_cache():
-    return os.path.join(config.DATA, "agents", f"loco-agent-{config.VERSION}.apk")
+def _apk_cache(name="loco-agent"):
+    return os.path.join(config.DATA, "agents", f"{name}-{config.VERSION}.apk")
 
 
-_APK_PREFETCH = {"last": 0.0}
+_APK_PREFETCH = {}
 
 
-def prefetch_apk():
-    """Télécharge en arrière-plan l'APK de cette version (au plus une tentative toutes les dix minutes)."""
-    if time.time() - _APK_PREFETCH["last"] < 600:
+def prefetch_apk(name="loco-agent"):
+    """Télécharge en arrière-plan l'APK de cette version (au plus une tentative toutes les dix minutes par APK)."""
+    if time.time() - _APK_PREFETCH.get(name, 0.0) < 600:
         return
-    _APK_PREFETCH["last"] = time.time()
-    threading.Thread(target=agent_apk, kwargs={"fetch": True}, name="loco-apk", daemon=True).start()
+    _APK_PREFETCH[name] = time.time()
+    threading.Thread(target=release_apk, args=(name,), kwargs={"fetch": True}, name=f"{name}-apk", daemon=True).start()
 
 
 def agent_apk(fetch=False):
     """(chemin, sha256) de l'APK de l'agent Android de cette version, ou (None, raison)."""
-    for path in (os.path.join(AGENT_DIR, "loco-agent.apk"), _apk_cache()):
+    return release_apk("loco-agent", fetch)
+
+
+def release_apk(name, fetch=False):
+    """(chemin, sha256) de l'APK `name` (APK_NAMES) de cette version, ou (None, raison) : déposé à côté du portail,
+    sinon en cache, sinon téléchargé depuis la release GitHub de cette version (si fetch) et vérifié par SHA256SUMS."""
+    if name not in APK_NAMES:
+        raise ValueError(name)
+    cache = _apk_cache(name)
+    for path in (os.path.join(AGENT_DIR, f"{name}.apk"), cache):
         if os.path.isfile(path):
             return path, _file_sha256(path)
     if not fetch:
         return None, "absent"
     with _APK_LOCK:
-        if os.path.isfile(_apk_cache()):
-            return _apk_cache(), _file_sha256(_apk_cache())
-        name = f"loco-agent-{config.VERSION}.apk"
+        if os.path.isfile(cache):
+            return cache, _file_sha256(cache)
+        asset = f"{name}-{config.VERSION}.apk"
         try:
             sums = _get_url(f"{RELEASES}/v{config.VERSION}/SHA256SUMS", 65536).decode()
             expected = next((line.split()[0].lower() for line in sums.splitlines()
-                             if len(line.split()) == 2 and line.split()[1].lstrip("*") == name), "")
+                             if len(line.split()) == 2 and line.split()[1].lstrip("*") == asset), "")
             if not re.fullmatch(r"[0-9a-f]{64}", expected):
-                return None, f"{name} absent de la version publiée {config.VERSION}"
-            data = _get_url(f"{RELEASES}/v{config.VERSION}/{name}", 64 * 1024 * 1024)
+                return None, f"{asset} absent de la version publiée {config.VERSION}"
+            data = _get_url(f"{RELEASES}/v{config.VERSION}/{asset}", 64 * 1024 * 1024)
         except OSError as e:
             return None, f"téléchargement depuis GitHub impossible : {e}"
         if hashlib.sha256(data).hexdigest() != expected:
             return None, "empreinte SHA-256 de l'APK incorrecte"
-        os.makedirs(os.path.dirname(_apk_cache()), exist_ok=True)
-        fd, tmp = tempfile.mkstemp(prefix=".apk-", dir=os.path.dirname(_apk_cache()))
+        os.makedirs(os.path.dirname(cache), exist_ok=True)
+        fd, tmp = tempfile.mkstemp(prefix=".apk-", dir=os.path.dirname(cache))
         try:
             with os.fdopen(fd, "wb") as f:
                 f.write(data)
             os.chmod(tmp, 0o644)
-            os.replace(tmp, _apk_cache())
+            os.replace(tmp, cache)
         finally:
             if os.path.exists(tmp):
                 os.unlink(tmp)
-        _SHA.pop(_apk_cache(), None)
-        return _apk_cache(), expected
+        _SHA.pop(cache, None)
+        return cache, expected
 
 
 # Emplacements gravés dans le MSI (mêmes chaînes et longueurs que windows/client/loco-client.wxs).

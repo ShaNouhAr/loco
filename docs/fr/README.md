@@ -18,6 +18,7 @@ Par où commencer ? Par ce que vous voulez faire.
 | **Doubler** le serveur | [Haute disponibilité](high-availability.md) |
 | **Brancher un assistant IA** ou un **script / une supervision** | [MCP et API](mcp.md) |
 | Gérer des appareils **Android** | [Android](android.md) |
+| Utiliser le portail depuis un **téléphone Android** | [Application Android](accounts.md#application-android) |
 | Suivre **Home Assistant** | [Home Assistant](homeassistant.md) |
 | Mettre à jour un **Proxmox VE** et ouvrir son terminal | [Proxmox VE](proxmox.md) |
 | Poser l'**agent Wazuh** sur les postes | [Agent Wazuh](wazuh.md) |

@@ -235,7 +235,7 @@ Derrière un proxy d'entreprise ? Ça marche aussi.
 
 ### <img src="docs/media/icones/mobile.svg" width="26" align="top" alt=""> &nbsp;Dans la poche
 
-**Une alerte à 22 h ?** Le portail s'installe comme une application et tient dans une main.
+**Une alerte à 22 h ?** Le portail s'installe comme une application — depuis le navigateur, ou en [application Android](docs/fr/accounts.md#application-android) déjà réglée pour votre serveur — et tient dans une main.
 
 <img src="docs/media/mobile.webp" width="100%" alt="Le portail sur téléphone : vue d'ensemble, Mon parc, mises à jour en cours et fiche d'un poste">
 

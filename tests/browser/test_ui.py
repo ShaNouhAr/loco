@@ -2310,5 +2310,45 @@ class TestBackupsPhone(BackupsPages):
             self.page.keyboard.press("Escape")
 
 
+class TestAndroidAppPanel(BrowserTest):
+    """Mon compte › Application Android : l'APK préconfiguré et son QR code, atteints par le menu du compte ; dans
+    l'application elle-même, sa mise à jour et le changement de serveur. Tient sur un téléphone."""
+
+    def test_the_account_menu_leads_to_the_apk(self):
+        self.page.goto("/fleet")
+        self.page.locator(".user-menu > summary").click()
+        self.page.locator(".user-menu a[href='/account#application']").click()
+        self.page.wait_for_url(BASE + "/account#application")
+        expect(self.page.locator("[data-tab=application]")).to_have_attribute("aria-selected", "true")
+        panel = self.page.locator("#application-android")
+        expect(panel).to_be_visible()
+        expect(panel.locator("a.btn.primary[href='/app/android/loco-admin.apk']")).to_be_visible()
+        expect(panel.locator(".mfa-qr svg")).to_be_visible()
+        self.assertEqual(panel.locator("a[href^='locoadmin://']").count(), 0)
+        self.assertLessEqual(self.overflow(), 0)
+
+    def test_it_fits_on_a_phone(self):
+        for width in (360, 320):
+            self.page.set_viewport_size({"width": width, "height": 800})
+            self.page.goto("/account#application")
+            expect(self.page.locator("#application-android")).to_be_visible()
+            self.assertLessEqual(self.overflow(), 0, f"{width} px")
+
+    def test_inside_the_app_it_offers_the_update_and_the_server(self):
+        app = self.browser.new_context(viewport=PHONE, locale="fr-FR", base_url=BASE,
+                                       user_agent="Mozilla/5.0 (Linux; Android 14; wv) Chrome/131 Mobile Safari/537.36 LocoAdmin/2.229.1")
+        self.addCleanup(app.close)
+        page = self.watch(app.new_page())
+        self.sign_in(page)
+        page.wait_for_url(BASE + "/")
+        page.goto("/account#application")
+        panel = page.locator("#application-android")
+        expect(panel.locator("a.btn.primary[href='locoadmin://update']")).to_have_text("Mettre à jour l'application")
+        expect(panel.locator("a[href='locoadmin://servers']")).to_be_visible()
+        expect(panel.locator(".note.warn")).to_contain_text("plus récente")
+        self.assertEqual(panel.locator("a[href='/app/android/loco-admin.apk']").count(), 0)
+        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

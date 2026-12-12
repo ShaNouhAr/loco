@@ -235,7 +235,7 @@ Teléfonos y tabletas Android, Home Assistant, agente Wazuh: mismo portal, mismo
 
 ### <img src="docs/media/icones/mobile.svg" width="26" align="top" alt=""> &nbsp;En el bolsillo
 
-**¿Una alerta a las 22:00?** El portal se instala como una aplicación y cabe en una mano.
+**¿Una alerta a las 22:00?** El portal se instala como una aplicación — desde el navegador, o como [aplicación Android](docs/es/accounts.md#aplicación-android) ya configurada para su servidor — y cabe en una mano.
 
 <img src="docs/media/es/mobile.webp" width="100%" alt="El portal en un teléfono: vista general, Mi parque, actualizaciones en curso y ficha de un equipo">
 

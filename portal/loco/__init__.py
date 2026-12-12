@@ -73,6 +73,9 @@ PUBLIC_ENDPOINTS = {"linux_setup", "linux_proxmox", "linux_repository_source", "
                     "appearance_logo", "appearance_company",
                     # PWA : manifeste, service worker et page hors-ligne (publics, sans session ni CSRF).
                     "web_manifest", "service_worker", "offline", "speculation_rules",
+                    # Application Android d'administration : APK préconfiguré (adresses et autorité, rien de secret) et
+                    # version de loco, que l'application relève pour proposer sa mise à jour (voir admin_app).
+                    "admin_app_apk", "admin_app_version",
                     # Serveur MCP : authentifié par son propre jeton (en-tête Authorization) ; connexion d'un client par
                     # OAuth (découverte, enregistrement, échange du code, révocation) — la page d'autorisation, elle, ne l'est pas.
                     "mcp_endpoint", "oauth_protected_resource", "oauth_authorization_server", "mcp_oauth_register",
@@ -255,13 +258,13 @@ from . import db as _db  # noqa: E402
 app.teardown_appcontext(_db.close_db)
 
 # Les modules déclarent leurs routes sur `app` (structure « grande application » de Flask).
-from . import auth, dashboard, linux, wupdate, winapps, flatpak, rpmrepo, clients, system, appliance, fleet, winget, remote, directories, authentik_setup, groups, deployments, features, scripts, enrollment, schedules, alerts, offsite, servershell, caches, appearance, pwa, oidc, mcp, mcp_remote, mcp_oauth, mcp_install, ha, logforward, update_blocks, android_apps, adb, passkeys, homeassistant, wazuh, proxmox, proxmox_system, network, backups, api, samba, sharefiles, reservations, unlock_codes, ipam, tailscale, removal  # noqa: E402
+from . import auth, dashboard, linux, wupdate, winapps, flatpak, rpmrepo, clients, system, appliance, fleet, winget, remote, directories, authentik_setup, groups, deployments, features, scripts, enrollment, schedules, alerts, offsite, servershell, caches, appearance, pwa, oidc, mcp, mcp_remote, mcp_oauth, mcp_install, ha, logforward, update_blocks, android_apps, adb, passkeys, homeassistant, wazuh, proxmox, proxmox_system, network, backups, api, samba, sharefiles, reservations, unlock_codes, ipam, tailscale, removal, admin_app  # noqa: E402
 
 ROUTE_MODULES = (auth, dashboard, linux, wupdate, winapps, flatpak, rpmrepo, clients, system, appliance, fleet, winget, remote,
                  directories, authentik_setup, groups, deployments, features, scripts, enrollment, schedules, alerts, offsite, servershell, caches, appearance, pwa, oidc, mcp,
                  mcp_remote, mcp_oauth, mcp_install, ha, logforward, update_blocks, android_apps, adb, passkeys, homeassistant, wazuh,
                  proxmox, proxmox_system, network, backups, api, samba, sharefiles, reservations, unlock_codes, ipam,
-                 tailscale, removal)
+                 tailscale, removal, admin_app)
 
 
 def startup():

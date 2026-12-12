@@ -26,7 +26,8 @@ En **Mi parque › Inscripción**, pestaña **Android**: descargue el APK y ábr
 pide autorizar la instalación desde este origen; no hace falta ninguna cuenta de Google. También se puede
 abrir directamente el enlace de descarga desde el navegador del dispositivo (se ofrece una dirección HTTP
 para una primera conexión, antes de haber importado la autoridad de loco). La aplicación se instala
-con el nombre **Agent loco** y requiere Android 8 (API 26) o posterior.
+con el nombre **Agent loco** y requiere Android 8 (API 26) o posterior. No debe confundirse con la aplicación
+**loco**, que muestra el propio portal en un teléfono: véase [Aplicación Android](accounts.md#aplicación-android).
 
 ## Inscripción automática (APK listo para inscribirse)
 
@@ -447,6 +448,8 @@ titular de esa clave**, y vale para todas las instancias de loco — ninguna tie
    firma** (carpeta `LOCO_KEYSTORE_DIR`, por defecto `~/android-keystore`). `android/client/build.sh` lo incorpora
    entonces en el APK de release (`assets/adi-registration.properties`); envíe ese APK a la consola para demostrar
    que posee la clave.
+4. Lo mismo para la aplicación del portal ([Aplicación Android](accounts.md#aplicación-android)): nombre de paquete
+   `org.loco.admin`, misma clave, token guardado en `adi-registration-admin.properties` junto a la clave.
 
 La actualización también puede **instalarse desde la aplicación**, sin esperar: en cuanto loco propone una,
 la pantalla de la aplicación muestra *Actualización de la aplicación* con la versión disponible y el botón

@@ -42,7 +42,7 @@ from loco import auth, config, util  # noqa: E402
 from loco.db import transaction as connect  # noqa: E402
 
 loco.startup()
-loco.fleet._APK_PREFETCH["last"] = float("inf")    # jamais de téléchargement de l'APK depuis GitHub pendant les tests
+loco.fleet._APK_PREFETCH.update(dict.fromkeys(loco.fleet.APK_NAMES, float("inf")))  # jamais d'APK téléchargé depuis GitHub en test
 ADMIN_PW = "Admin-Password-2026"
 with connect() as conn:
     auth.create_user(conn, "admin", ADMIN_PW, "admin", must_change=False)

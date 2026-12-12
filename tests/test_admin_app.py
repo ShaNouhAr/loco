@@ -1,0 +1,180 @@
+"""Application Android d'administration (le portail en application, android/client/admin) : APK servi préconfiguré
+pour ce serveur (adresses et autorité gravées dans le bloc de signature, rien de secret), version annoncée pour sa mise
+à jour, panneau de Mon compte (téléchargement, QR code ; réglages et mise à jour quand la page est ouverte dedans)."""
+import hashlib
+import json
+import os
+import re
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import test_portal as fixture
+from test_apksign import synthetic_apk
+from test_fleet import FleetTest
+from loco import admin_app, apksign, config, fleet
+from loco.addresses import enroll_servers
+
+CERT = "-----BEGIN CERTIFICATE-----\nQUJD\n-----END CERTIFICATE-----\n"      # « ABC » : seul le DER compte ici
+CERT2 = "-----BEGIN CERTIFICATE-----\nREVG\n-----END CERTIFICATE-----\n"     # autorité d'entreprise, en second
+
+
+class AdminAppTest(FleetTest):
+    def setUp(self):
+        super().setUp()
+        os.makedirs(config.TLS_DIR, exist_ok=True)
+        self.trust = os.path.join(config.TLS_DIR, "trust.pem")
+        with open(self.trust, "w") as f:
+            f.write("# faisceau des agents\n" + CERT + CERT2)
+        self.addCleanup(lambda: os.path.exists(self.trust) and os.unlink(self.trust))
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.apk = Path(folder.name) / "loco-admin.apk"
+        self.apk.write_bytes(synthetic_apk())
+
+    def anonymous(self):
+        return fixture.loco.app.test_client()
+
+    def served(self, path=None):
+        with mock.patch("loco.fleet.release_apk", return_value=(str(path or self.apk), "a" * 64)):
+            return self.anonymous().get("/app/android/loco-admin.apk")
+
+
+class TestPreconfiguredApk(AdminAppTest):
+    def test_the_apk_is_served_preconfigured_without_an_account(self):
+        r = self.served()
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.mimetype, "application/vnd.android.package-archive")
+        self.assertIn("filename=loco-admin.apk", r.headers["Content-Disposition"])
+        self.assertEqual(r.headers["Cache-Control"], "no-store")
+        cfg = json.loads(apksign.read_loco(r.data))
+        self.assertEqual(cfg["app"], "admin")
+        self.assertEqual(cfg["servers"], enroll_servers()[:4])
+        self.assertTrue(all(s.startswith("https://") for s in cfg["servers"]))
+        # Le faisceau entier (autorité loco en tête, puis celle d'entreprise), sans le texte autour, et son empreinte.
+        self.assertEqual(cfg["pem"], CERT + CERT2.rstrip("\n") + "\n")
+        self.assertEqual(cfg["ca"], hashlib.sha256(b"ABC").hexdigest())
+        self.assertNotIn("key", cfg)                          # rien de secret : pas de clé d'inscription
+
+    def test_a_publicly_trusted_certificate_needs_no_authority(self):
+        os.unlink(self.trust)
+        cfg = json.loads(apksign.read_loco(self.served().data))
+        self.assertEqual((cfg["ca"], cfg["pem"]), ("", ""))
+
+    def test_unavailable_apk_answers_503(self):
+        with mock.patch("loco.fleet.release_apk", return_value=(None, "absent de la version publiée")):
+            r = self.anonymous().get("/app/android/loco-admin.apk")
+        self.assertEqual(r.status_code, 503)
+        self.assertEqual(r.headers["Retry-After"], "30")
+        self.assertIn("indisponible", r.get_data(as_text=True))
+
+    def test_an_unsigned_apk_is_not_served(self):
+        bad = self.apk.with_name("pas-signe.apk")
+        bad.write_bytes(b"PK\x05\x06" + b"\x00" * 18)
+        self.assertEqual(self.served(bad).status_code, 503)
+
+    def test_version_is_public_and_not_cached(self):
+        r = self.anonymous().get("/app/android/version")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.get_json(), {"version": config.VERSION})
+        self.assertEqual(r.headers["Cache-Control"], "no-store")
+
+
+class TestReleaseApk(AdminAppTest):
+    """L'APK de la release GitHub de cette version, vérifié par SHA256SUMS, gardé en cache."""
+
+    def setUp(self):
+        super().setUp()
+        self.cache = fleet._apk_cache("loco-admin")
+        self.addCleanup(lambda: os.path.exists(self.cache) and os.unlink(self.cache))
+
+    def fetch(self, data, listed_sha):
+        asset = f"loco-admin-{config.VERSION}.apk"
+
+        def get(url, limit):
+            if url.endswith("/SHA256SUMS"):
+                return f"{'0' * 64}  loco-agent-{config.VERSION}.apk\n{listed_sha}  {asset}\n".encode()
+            self.assertTrue(url.endswith(f"/v{config.VERSION}/{asset}"))
+            return data
+        with mock.patch("loco.fleet._get_url", side_effect=get):
+            return fleet.release_apk("loco-admin", fetch=True)
+
+    def test_the_admin_apk_comes_from_the_release(self):
+        data = synthetic_apk()
+        path, sha = self.fetch(data, hashlib.sha256(data).hexdigest())
+        self.assertEqual(path, self.cache)
+        self.assertTrue(path.endswith(f"loco-admin-{config.VERSION}.apk"))
+        self.assertEqual(sha, hashlib.sha256(data).hexdigest())
+        self.assertEqual(fleet.release_apk("loco-admin"), (self.cache, sha))          # ensuite, depuis le cache
+
+    def test_a_wrong_checksum_is_refused(self):
+        path, reason = self.fetch(synthetic_apk(), "f" * 64)
+        self.assertIsNone(path)
+        self.assertIn("SHA-256", reason)
+        self.assertFalse(os.path.exists(self.cache))
+
+    def test_only_loco_apks(self):
+        with self.assertRaises(ValueError):
+            fleet.release_apk("../../etc/passwd")
+
+
+class TestAccountPanel(AdminAppTest):
+    def page(self, agent=None):
+        headers = {"User-Agent": agent} if agent else {}
+        with mock.patch("loco.fleet.release_apk", return_value=(None, "absent")), \
+                mock.patch("loco.fleet.prefetch_apk") as prefetch:
+            html = self.admin.c.get("/account", headers=headers).get_data(as_text=True)
+        return html, prefetch
+
+    def test_the_account_page_offers_the_preconfigured_apk(self):
+        html, prefetch = self.page()
+        self.assertIn('data-tab="application"', html)
+        self.assertIn('href="/app/android/loco-admin.apk"', html)
+        self.assertIn("<svg", html)                                                   # QR code
+        url = config.portal_url().rstrip("/") + "/app/android/loco-admin.apk"
+        self.assertIn(url, html)
+        grouped = ":".join(re.findall("..", hashlib.sha256(b"ABC").hexdigest())).upper()
+        self.assertIn(grouped, html)                                                   # empreinte, pour l'APK générique
+        self.assertIn("pas encore présent sur ce serveur", html)
+        prefetch.assert_called_once_with("loco-admin")                                 # récupéré en arrière-plan
+        self.assertNotIn("locoadmin://", html)
+
+    def test_inside_an_older_app_the_page_offers_its_update_and_settings(self):
+        html, prefetch = self.page("Mozilla/5.0 (Linux; Android 14) Chrome/120 Mobile Safari/537.36 LocoAdmin/2.229.1")
+        self.assertIn('href="locoadmin://update"', html)
+        self.assertIn('href="locoadmin://servers"', html)
+        self.assertIn("Une version plus récente de l'application est disponible", html)
+        self.assertNotIn('href="/app/android/loco-admin.apk"', html)
+        prefetch.assert_not_called()
+
+    def test_inside_an_up_to_date_app_no_update_is_announced(self):
+        html, _prefetch = self.page(f"Mozilla/5.0 LocoAdmin/{config.VERSION}")
+        self.assertIn('href="locoadmin://update"', html)
+        self.assertNotIn("Une version plus récente de l'application est disponible", html)
+
+    def test_the_user_menu_leads_to_the_app_tab(self):
+        html, _prefetch = self.page()
+        self.assertIn('href="/account#application"', html)
+
+    def test_version_of_the_app_is_read_from_its_user_agent_only(self):
+        with fixture.loco.app.test_request_context(headers={"User-Agent": "x LocoAdmin/2.230.0 y"}):
+            self.assertEqual(admin_app.app_version(), "2.230.0")
+        with fixture.loco.app.test_request_context(headers={"User-Agent": "NotLocoAdmin/2.230.0x"}):
+            self.assertIsNone(admin_app.app_version())
+
+
+class TestFileManagerBridge(unittest.TestCase):
+    """Gestionnaire de fichiers : dans l'application, les fichiers assemblés par la page et les archives ZIP des partages
+    passent par le pont de l'application (le WebView ne les enregistre pas seul)."""
+
+    def test_files_js_hands_blobs_and_zips_to_the_app(self):
+        source = (Path(__file__).resolve().parent.parent / "portal" / "static" / "files.js").read_text(encoding="utf-8")
+        self.assertIn("window.LocoAdmin && window.LocoAdmin.begin", source)
+        self.assertIn("if (inApp()) return sendToApp(blob, name);", source)
+        self.assertIn("await saveBlob(new Blob(parts), entry.name);", source)
+        self.assertRegex(source, r"zip\(dir, names\) \{\n(?:.*\n){0,4}\s+if \(inApp\(\)\) \{")
+
+
+if __name__ == "__main__":
+    unittest.main()

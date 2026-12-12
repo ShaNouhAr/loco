@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">loco</string>
+
+    <string name="error_title">loco is not responding</string>
+    <string name="error_dns">This address cannot be found from the device. Check the network (company Wi-Fi, VPN).</string>
+    <string name="error_connect">The server is not responding from the device. Check the network (company Wi-Fi, VPN).</string>
+    <string name="error_certificate">The certificate presented is not this loco server\'s: the connection is refused.</string>
+    <string name="error_other">The page could not be opened.</string>
+    <string name="retry">Try again</string>
+    <string name="change_server">Change server</string>
+    <string name="cancel">Cancel</string>
+    <string name="close">Close</string>
+    <string name="open">Open</string>
+    <string name="no_app">No app on this device can open this.</string>
+
+    <string name="setup_title">Connect to loco</string>
+    <string name="setup_text">The address of your loco server, the one you open in the browser.</string>
+    <string name="setup_label">Server address</string>
+    <string name="setup_hint">loco.example.com</string>
+    <string name="setup_continue">Continue</string>
+    <string name="setup_pinned">loco authority trusted by the app</string>
+    <string name="setup_version">loco app %1$s</string>
+    <string name="setup_invalid">Enter an address, for example loco.example.com or 192.168.1.10.</string>
+    <string name="setup_checking">Connecting to the server…</string>
+    <string name="setup_not_loco">This address answers, but not like a loco server.</string>
+    <string name="setup_unreachable">The server is not responding from the device. %1$s</string>
+    <string name="setup_no_authority">The authority of this server could not be retrieved. Download the app from the portal instead (My account › Android app): it comes already set up.</string>
+    <string name="setup_wrong_authority">The server certificate does not match this address, or is not signed by its authority.</string>
+
+    <string name="trust_title">loco authority</string>
+    <string name="trust_text">Check that this fingerprint is the one shown by loco (My account › Android app) before continuing.</string>
+    <string name="trust_action">Trust</string>
+
+    <string name="download_storage">Cannot write to Downloads.</string>
+    <string name="download_permission">Allow file access, then start the download again.</string>
+    <string name="download_permission_granted">File access allowed: start the download again.</string>
+    <string name="download_permission_refused">Without file access, downloads cannot be saved.</string>
+    <string name="download_form">This download comes from a form and cannot be saved by the app: do it from a computer.</string>
+    <string name="download_http">Download refused by the server (code %1$d).</string>
+    <string name="download_session">Your session has expired: sign in again, then start the download again.</string>
+    <string name="download_unsupported">This kind of download is not supported.</string>
+    <string name="download_default_name">download</string>
+    <string name="download_cancelled">Download cancelled.</string>
+    <string name="download_failed">Download interrupted: %1$s</string>
+    <string name="download_progress">Downloading “%1$s”…</string>
+    <string name="download_progress_pct">Downloading “%1$s”: %2$d%%</string>
+    <string name="download_saved">“%1$s” is in Downloads.</string>
+
+    <string name="update_available">New version of the app: %1$s</string>
+    <string name="update_install">Update</string>
+    <string name="update_none">The app is up to date (version %1$s).</string>
+    <string name="update_downloading">Downloading the update…</string>
+    <string name="update_failed_download">Update unavailable for now: try again later.</string>
+    <string name="update_failed_invalid">The file received is not a newer version of the app.</string>
+    <string name="update_failed">Update not installed: %1$s</string>
+    <string name="update_allow">Allow loco to install apps: the update resumes when you come back.</string>
+    <string name="update_not_allowed">Without this permission, the app cannot update itself.</string>
+</resources>

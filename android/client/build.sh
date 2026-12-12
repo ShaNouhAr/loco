@@ -1,7 +1,8 @@
 #!/bin/bash
-# Construit l'APK de debug de l'agent Android loco.
+# Construit les deux applications Android de loco : l'agent des appareils (app/, loco-agent-VERSION.apk) et le portail
+# d'administration en application (admin/, loco-admin-VERSION.apk). Signées par la même clé (release), sinon debug.
 # Prérequis : SDK Android (ANDROID_SDK_ROOT, build-tools + platforms;android-34) et Java 17+.
-# usage : build.sh [DOSSIER_SORTIE]
+# usage : build.sh [DOSSIER_SORTIE] [VERSION] [release|debug]
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=${1:-$HERE/out}
@@ -34,32 +35,47 @@ if [ "$MODE" = auto ]; then
 fi
 
 cd "$HERE"
-echo "version de l'agent Android : $VERSION ($MODE)"
+echo "version des applications Android : $VERSION ($MODE)"
 # Enregistrement auprès de Google (vérification des développeurs Android) : le jeton donné par l'Android Developer
 # Console pour prouver la possession de la clé est embarqué dans l'APK, dans assets/adi-registration.properties. Il
 # accompagne la clé de signature (même dossier) : présent, il entre dans chaque APK de release ; absent, rien ne change.
-ADI="$HERE/app/src/main/assets/adi-registration.properties"
-rm -f "$ADI"
-if [ "$MODE" = release ] && [ -f "$LOCO_KEYSTORE_DIR/adi-registration.properties" ]; then
-    cp "$LOCO_KEYSTORE_DIR/adi-registration.properties" "$ADI"
-    trap 'rm -f "$ADI"' EXIT
-    echo "jeton d'enregistrement Google embarqué (assets/adi-registration.properties)"
-fi
+# Le jeton vaut pour un identifiant d'application : celui de l'agent (adi-registration.properties) et celui de
+# l'application d'administration (adi-registration-admin.properties), chacun s'il est présent.
+ADI_FILES=()
+embed_adi() {   # embed_adi MODULE FICHIER_DU_TROUSSEAU
+    local dst="$HERE/$1/src/main/assets/adi-registration.properties"
+    rm -f "$dst"
+    if [ "$MODE" = release ] && [ -f "$LOCO_KEYSTORE_DIR/$2" ]; then
+        mkdir -p "$(dirname "$dst")"
+        cp "$LOCO_KEYSTORE_DIR/$2" "$dst"
+        ADI_FILES+=("$dst")
+        echo "jeton d'enregistrement Google embarqué ($1/src/main/assets/adi-registration.properties)"
+    fi
+}
+embed_adi app adi-registration.properties
+embed_adi admin adi-registration-admin.properties
+trap 'rm -f "${ADI_FILES[@]}"' EXIT
 mkdir -p "$OUT"
-if [ "$MODE" = release ]; then
-    "$GRADLE_HOME/bin/gradle" --no-daemon --console=plain -PappVersion="$VERSION" assembleRelease
-    SRC=app/build/outputs/apk/release/app-release.apk
-    [ -f "$SRC" ] || SRC=app/build/outputs/apk/release/app-release-unsigned.apk
-    DST="$OUT/loco-agent-$VERSION.apk"
-else
-    "$GRADLE_HOME/bin/gradle" --no-daemon --console=plain -PappVersion="$VERSION" assembleDebug
-    SRC=app/build/outputs/apk/debug/app-debug.apk
-    DST="$OUT/loco-agent.apk"
-fi
-cp "$SRC" "$DST"
-# Vérifie la signature si l'outil est là (ne bloque pas un build debug local).
 APKSIGNER=$(find "$ANDROID_SDK_ROOT/build-tools" -name apksigner 2>/dev/null | sort | tail -1 || true)
-if [ -n "$APKSIGNER" ] && [ "$MODE" = release ]; then
-    "$APKSIGNER" verify --print-certs "$DST" | grep -i "SHA-256" | head -1 || { echo "APK non signé !" >&2; exit 1; }
+if [ "$MODE" = release ]; then
+    "$GRADLE_HOME/bin/gradle" --no-daemon --console=plain -PappVersion="$VERSION" :app:assembleRelease :admin:assembleRelease
+else
+    "$GRADLE_HOME/bin/gradle" --no-daemon --console=plain -PappVersion="$VERSION" :app:assembleDebug :admin:assembleDebug
 fi
-echo "APK : $DST ($(wc -c < "$DST") octets)"
+for pair in "app:loco-agent" "admin:loco-admin"; do
+    module=${pair%%:*} name=${pair#*:}
+    if [ "$MODE" = release ]; then
+        SRC=$module/build/outputs/apk/release/$module-release.apk
+        [ -f "$SRC" ] || SRC=$module/build/outputs/apk/release/$module-release-unsigned.apk
+        DST="$OUT/$name-$VERSION.apk"
+    else
+        SRC=$module/build/outputs/apk/debug/$module-debug.apk
+        DST="$OUT/$name.apk"
+    fi
+    cp "$SRC" "$DST"
+    # Vérifie la signature si l'outil est là (ne bloque pas un build debug local).
+    if [ -n "$APKSIGNER" ] && [ "$MODE" = release ]; then
+        "$APKSIGNER" verify --print-certs "$DST" | grep -i "SHA-256" | head -1 || { echo "APK non signé : $DST" >&2; exit 1; }
+    fi
+    echo "APK : $DST ($(wc -c < "$DST") octets)"
+done

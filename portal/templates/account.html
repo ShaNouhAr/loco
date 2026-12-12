@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_nav_icons.html" import nav_icon %}
 {% block title %}{{ _("Mon compte") }}{% endblock %}
 {% set local = current_user.auth_source == 'local' %}
 {% block content %}
@@ -21,6 +22,7 @@
   <button type="button" data-tab="apparence" aria-selected="false">{{ _("Apparence") }}</button>
   <button type="button" data-tab="droits" aria-selected="false">{{ _("Mes droits") }} <span class="tab-count">{{ granted_count }}</span></button>
   <button type="button" data-tab="activite" aria-selected="false">{{ _("Activité récente") }}</button>
+  <button type="button" data-tab="application" aria-selected="false">{{ _("Application Android") }}</button>
 </div>
 
 <div class="tab-panel on" data-panel="securite"><div class="stack">
@@ -206,6 +208,54 @@
     {% else %}<div class="empty">{{ _("Aucune activité enregistrée pour ce compte.") }}</div>{% endif %}
     <div class="panel-f">{{ _("Une connexion ou une action inattendue ? Changez votre mot de passe et prévenez un administrateur.") }}</div>
   </section>
+</div>
+
+<div class="tab-panel" data-panel="application">{% set m = mobile_app %}
+  <section class="panel" id="application-android">
+    <div class="panel-h"><h2>{{ _("Application Android") }}</h2>
+      <div class="aside">{% if m.in_app %}<span class="st ok">{{ _("vous l'utilisez · version %(v)s", v=m.in_app) }}</span>{% else %}<span class="st">{{ _("en plus de l'application web") }}</span>{% endif %}</div>
+    </div>
+    <div class="panel-b stack-sm">
+      {% if m.in_app %}
+      <p class="muted">{{ _("Cette page est ouverte dans l'application loco pour Android.") }}</p>
+      {% if m.outdated %}<p class="note warn">{{ _("Une version plus récente de l'application est disponible : %(v)s.", v=m.version) }}</p>{% endif %}
+      <div class="row">
+        <a class="btn {{ 'primary' if m.outdated }}" href="locoadmin://update">{{ _("Mettre à jour l'application") if m.outdated else _("Rechercher une mise à jour") }}</a>
+        <a class="btn" href="locoadmin://servers">{{ _("Changer de serveur") }}</a>
+      </div>
+      {% else %}
+      <p class="muted">{{ _("Le portail loco dans une application Android : plein écran, téléchargements enregistrés sur le téléphone, mise à jour proposée quand loco change de version.") }}</p>
+      <div class="download">
+        <span class="download-icon">{{ nav_icon('android') }}</span>
+        <div class="download-text"><strong class="mono">loco-admin.apk</strong><span>{{ _("Application Android · déjà réglée pour ce serveur · version %(version)s", version=m.version) }}</span></div>
+        <a class="btn primary" href="{{ url_for('admin_app_apk') }}" download data-no-prefetch>{{ _('Télécharger l’APK') }}</a>
+      </div>
+      {% if not m.ready %}<p class="note">{{ _("L'APK de cette version n'est pas encore présent sur ce serveur : il se télécharge tout seul depuis la version publiée. Réessayez dans un instant.") }}</p>{% endif %}
+      <span class="hint">{{ _("L'adresse de loco et son autorité sont déjà dans l'APK : installée puis ouverte, l'application affiche la page de connexion. Android demandera d'autoriser l'installation depuis cette source ; aucun compte Google n'est nécessaire.") }}</span>
+      <div class="enroll-qr">
+        <div class="mfa-qr" role="img" aria-label="{{ _('QR code du téléchargement de l’application') }}">{{ m.qr|safe }}</div>
+        <div class="stack-sm">
+          <strong>{{ _("Ou scannez ce QR code avec l'appareil photo du téléphone") }}</strong>
+          <p class="muted">{{ _("Il ouvre le téléchargement de l'application, déjà réglée pour ce serveur.") }}{% if m.ca %} {{ _("Le téléphone ne connaît pas encore l'autorité de loco : son navigateur demandera de confirmer l'accès au site avant le téléchargement.") }}{% endif %}</p>
+          <span class="mono small break">{{ m.url }}</span>
+        </div>
+      </div>
+      <details class="hint"><summary>{{ _("APK générique et saisie manuelle") }}</summary>
+        <div class="stack-sm">
+          <p class="muted">{{ _("L'APK publié avec chaque version de loco (loco-admin-%(version)s.apk) demande l'adresse du serveur à sa première ouverture.", version=m.version) }}</p>
+          {% if m.ca %}<span class="hint">{{ _("L'application affichera l'empreinte de l'autorité de loco : vérifiez qu'elle correspond à") }} <code class="mono break">{{ m.ca }}</code> {{ _("avant de confirmer.") }}</span>
+          {% else %}<span class="hint">{{ _("Le certificat de ce serveur est reconnu publiquement : l'application se connecte sans empreinte à confirmer.") }}</span>{% endif %}
+        </div>
+      </details>
+      {% endif %}
+    </div>
+  </section>
+  {% if not m.in_app %}
+  <section class="panel">
+    <div class="panel-h"><h2>{{ _("Application web") }}</h2><div class="aside">{{ _("ordinateur, iPhone, iPad") }}</div></div>
+    <div class="panel-b"><p class="muted">{{ _("Le portail s'installe aussi depuis le navigateur, sans APK : menu du navigateur › « Installer loco » (Chrome, Edge), ou Partager › « Sur l'écran d'accueil » (Safari).") }}</p></div>
+  </section>
+  {% endif %}
 </div>
 {% endblock %}
 {% block scripts %}{% if passkey_state == 'ok' %}<script src="{{ url_for('static', filename='passkeys.js') }}?v={{ asset_v }}"></script>{% endif %}{% endblock %}
