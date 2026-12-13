@@ -975,6 +975,7 @@ details.menu[open] > .menu-list { animation: nav-reveal .12s ease-out; }
 .auth-sso-btns { display: grid; gap: 8px; margin-bottom: 18px; }
 .sso-btn { width: 100%; justify-content: center; gap: 8px; }
 .sso-btn svg { width: 16px; height: 16px; flex: none; }
+.auth-sso-btns .auth-app-user { margin: 0; text-align: center; }
 .sso-claims { margin: 16px 0 18px; grid-template-columns: max-content minmax(0, 1fr); }
 .auth-card > .sso-hint { margin-top: 10px; }
 .auth-sso { padding-top: 18px; border-top: 1px solid var(--line); font-size: 13px; color: var(--text-2); }

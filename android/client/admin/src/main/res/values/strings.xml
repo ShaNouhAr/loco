@@ -56,4 +56,30 @@
     <string name="update_failed">Mise à jour non installée : %1$s</string>
     <string name="update_allow">Autorisez loco à installer des applications : la mise à jour reprendra au retour.</string>
     <string name="update_not_allowed">Sans cette autorisation, l\'application ne peut pas se mettre à jour.</string>
+
+    <!-- Connexion biométrique (voir Vault et SignIn) -->
+    <string name="unlock_title">Connexion à loco</string>
+    <string name="unlock_password">Saisir le mot de passe</string>
+    <string name="unlock_page_changed">La page de connexion a changé : réessayez.</string>
+    <string name="save_title">Enregistrer le mot de passe</string>
+    <string name="save_description">Confirmez par biométrie : elle seule ouvrira le mot de passe enregistré.</string>
+    <string name="save_description_device">Confirmez avec le verrouillage de l\'appareil : lui seul ouvrira le mot de passe enregistré.</string>
+    <string name="offer_title">Enregistrer le mot de passe ?</string>
+    <string name="offer_update_title">Mettre à jour le mot de passe enregistré ?</string>
+    <string name="offer_text">La prochaine fois, connectez-vous en tant que %1$s par biométrie (empreinte ou visage), sans saisir le mot de passe. Il reste chiffré sur cet appareil, et seule votre biométrie l\'ouvre.</string>
+    <string name="offer_text_device">La prochaine fois, connectez-vous en tant que %1$s avec le verrouillage de l\'appareil (code, schéma ou mot de passe), sans saisir le mot de passe de loco. Il reste chiffré sur cet appareil.</string>
+    <string name="offer_replace">Il remplacera celui de %1$s.</string>
+    <string name="offer_update_text">Le mot de passe de %1$s a changé : enregistrez le nouveau pour continuer à vous connecter sans le saisir.</string>
+    <string name="offer_save">Enregistrer</string>
+    <string name="offer_update">Mettre à jour</string>
+    <string name="offer_later">Plus tard</string>
+    <string name="offer_never">Ne plus proposer</string>
+    <string name="offer_never_done">Vous pourrez le proposer de nouveau dans Mon compte › Application Android.</string>
+    <string name="vault_saved">Mot de passe enregistré : connexion par biométrie activée.</string>
+    <string name="vault_saved_device">Mot de passe enregistré : connexion avec le verrouillage de l\'appareil activée.</string>
+    <string name="vault_refused">loco a refusé le mot de passe enregistré : il est oublié. Saisissez-le, l\'application proposera de l\'enregistrer de nouveau.</string>
+    <string name="vault_invalidated">La biométrie ou le verrouillage de l\'appareil a changé : par sécurité, le mot de passe enregistré est oublié. Saisissez-le pour l\'enregistrer de nouveau.</string>
+    <string name="vault_forgotten">Mot de passe enregistré oublié.</string>
+    <string name="vault_offer_again">L\'enregistrement du mot de passe sera proposé à votre prochaine connexion.</string>
+    <string name="vault_error">Connexion biométrique impossible : %1$s</string>
 </resources>

@@ -136,7 +136,7 @@
   {% endif %}
 </div></div>
 
-<div class="tab-panel" data-panel="apparence">
+<div class="tab-panel" data-panel="apparence"><div class="stack">
   <section class="panel">
     <div class="panel-h"><h2>{{ _("Photo de profil") }}</h2><div class="aside">{{ _("montrée dans la barre du haut") }}</div></div>
     <div class="panel-b avatar-row">
@@ -176,7 +176,7 @@
     </div>
     <div class="panel-f">{{ _("Aperçu :") }} <button type="button" class="btn primary sm">{{ _("Bouton principal") }}</button> <span class="chip on">{{ _("Sélection") }} <b>3</b></span></div>
   </section>
-</div>
+</div></div>
 
 <div class="tab-panel" data-panel="droits">
   <section class="panel">
@@ -210,7 +210,7 @@
   </section>
 </div>
 
-<div class="tab-panel" data-panel="application">{% set m = mobile_app %}
+<div class="tab-panel" data-panel="application"><div class="stack">{% set m = mobile_app %}
   <section class="panel" id="application-android">
     <div class="panel-h"><h2>{{ _("Application Android") }}</h2>
       <div class="aside">{% if m.in_app %}<span class="st ok">{{ _("vous l'utilisez · version %(v)s", v=m.in_app) }}</span>{% else %}<span class="st">{{ _("en plus de l'application web") }}</span>{% endif %}</div>
@@ -224,7 +224,7 @@
         <a class="btn" href="locoadmin://servers">{{ _("Changer de serveur") }}</a>
       </div>
       {% else %}
-      <p class="muted">{{ _("Le portail loco dans une application Android : plein écran, téléchargements enregistrés sur le téléphone, mise à jour proposée quand loco change de version.") }}</p>
+      <p class="muted">{{ _("Le portail loco dans une application Android : plein écran, connexion par biométrie, téléchargements enregistrés sur le téléphone, mise à jour proposée quand loco change de version.") }}</p>
       <div class="download">
         <span class="download-icon">{{ nav_icon('android') }}</span>
         <div class="download-text"><strong class="mono">loco-admin.apk</strong><span>{{ _("Application Android · déjà réglée pour ce serveur · version %(version)s", version=m.version) }}</span></div>
@@ -250,12 +250,35 @@
       {% endif %}
     </div>
   </section>
-  {% if not m.in_app %}
+  {% if m.in_app %}
+  {# Rempli par app.js d'après l'application (pont LocoAdmin) : rien ne s'affiche avec une application plus ancienne. #}
+  <section class="panel" id="connexion-biometrique" hidden data-app-vault>
+    <div class="panel-h"><h2>{{ _("Connexion biométrique") }}</h2>
+      <div class="aside"><span class="st ok" hidden data-vault-state="saved">{{ _("activée") }}</span><span class="st" hidden data-vault-state="none declined unavailable old">{{ _("désactivée") }}</span></div>
+    </div>
+    <div class="panel-b stack-sm">
+      <div class="stack-sm" hidden data-vault-state="saved">
+        <p>{{ _("Le mot de passe de %(user)s est enregistré dans l'application, chiffré sur cet appareil.", user='<b data-vault-user></b>'|safe) }}
+          <span hidden data-vault-kind="biometric">{{ _("Il ne s'ouvre qu'avec votre biométrie (empreinte ou visage). Une empreinte ajoutée ou retirée sur l'appareil l'efface.") }}</span>
+          <span hidden data-vault-kind="device">{{ _("Il ne s'ouvre qu'avec le verrouillage de l'appareil (code, schéma ou mot de passe).") }}</span></p>
+        <p class="muted small">{{ _("La page de connexion le demande d'elle-même. La double authentification reste demandée si elle est activée.") }}</p>
+        <div class="row"><a class="btn" href="locoadmin://forget">{{ _("Oublier le mot de passe") }}</a></div>
+      </div>
+      <p class="muted" hidden data-vault-state="none">{{ _("Connectez-vous une fois avec votre mot de passe : l'application proposera de l'enregistrer, puis vous vous connecterez par biométrie.") }}</p>
+      <div class="stack-sm" hidden data-vault-state="declined">
+        <p class="muted">{{ _("Vous avez choisi de ne pas enregistrer le mot de passe dans l'application.") }}</p>
+        <div class="row"><a class="btn" href="locoadmin://offer">{{ _("Le proposer à ma prochaine connexion") }}</a></div>
+      </div>
+      <p class="note" hidden data-vault-state="unavailable">{{ _("Ajoutez une empreinte, ou un verrouillage de l'écran, dans les réglages d'Android pour vous connecter sans saisir le mot de passe.") }}</p>
+      <p class="note" hidden data-vault-state="old">{{ _("La connexion par biométrie demande Android 9 ou plus récent.") }}</p>
+    </div>
+  </section>
+  {% else %}
   <section class="panel">
     <div class="panel-h"><h2>{{ _("Application web") }}</h2><div class="aside">{{ _("ordinateur, iPhone, iPad") }}</div></div>
     <div class="panel-b"><p class="muted">{{ _("Le portail s'installe aussi depuis le navigateur, sans APK : menu du navigateur › « Installer loco » (Chrome, Edge), ou Partager › « Sur l'écran d'accueil » (Safari).") }}</p></div>
   </section>
   {% endif %}
-</div>
+</div></div>
 {% endblock %}
 {% block scripts %}{% if passkey_state == 'ok' %}<script src="{{ url_for('static', filename='passkeys.js') }}?v={{ asset_v }}"></script>{% endif %}{% endblock %}

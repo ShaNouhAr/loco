@@ -2350,5 +2350,152 @@ class TestAndroidAppPanel(BrowserTest):
         self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)
 
 
+class TestBiometricSignIn(BrowserTest):
+    """Connexion biométrique de l'application Android (2.231.0), vue du portail : un faux pont LocoAdmin (celui de
+    l'application) note ce que la page lui dit. Bouton de connexion et demande d'emblée seulement s'il y a un mot de
+    passe enregistré, jamais sur la page d'un échec ; envois de formulaires signalés ; panneau de Mon compte."""
+    signed_in = False
+    APP_UA = "Mozilla/5.0 (Linux; Android 14; wv) AppleWebKit/537.36 Chrome/131 Mobile Safari/537.36 LocoAdmin/2.231.0"
+
+    def app_page(self, state="", vault=None):
+        """Page dans un contexte « application » : son User-Agent et le faux pont, dont les appels survivent aux
+        navigations (sessionStorage de l'onglet)."""
+        vault = vault or {"saved": None, "capable": "biometric", "declined": False, "reason": ""}
+        context = self.browser.new_context(viewport=PHONE, locale="fr-FR", base_url=BASE, user_agent=self.APP_UA)
+        context.set_default_timeout(10000)
+        self.addCleanup(context.close)
+        context.add_init_script("""(function (state, vault) {
+          var note = function () {
+            var calls = JSON.parse(sessionStorage.getItem("appCalls") || "[]");
+            calls.push(Array.prototype.slice.call(arguments)); sessionStorage.setItem("appCalls", JSON.stringify(calls));
+          };
+          window.LocoAdmin = {
+            version: function () { return "2.231.0"; },
+            unlockState: function () { note("unlockState"); return state; },
+            unlock: function (auto) { note("unlock", auto); },
+            signIn: function (u, p) { note("signIn", u, p); },
+            passwordChanged: function (u, p) { note("passwordChanged", u, p); },
+            signedOut: function () { note("signedOut"); },
+            vaultState: function () { return JSON.stringify(vault); }
+          };
+          // Comme l'application : « page prête » une fois la page chargée (onPageFinished).
+          window.addEventListener("load", function () { window.dispatchEvent(new Event("locoadmin:ready")); });
+        })(%s, %s);""" % (json.dumps(state), json.dumps(vault)))
+        return self.watch(context.new_page())
+
+    def calls(self, page):
+        return page.evaluate("JSON.parse(sessionStorage.getItem('appCalls') || '[]')")
+
+    def test_a_saved_password_shows_the_button_and_is_asked_at_once(self):
+        page = self.app_page(json.dumps({"user": "admin", "kind": "biometric"}))
+        page.goto("/login")
+        button = page.locator("[data-app-unlock]")
+        expect(button).to_be_visible()
+        expect(button).to_have_text("Se connecter par biométrie")
+        expect(page.locator(".auth-app-user")).to_have_text("Compte admin · mot de passe enregistré dans l’application")
+        expect(page.locator(".auth-or")).to_be_visible()
+        self.assertEqual(self.calls(page), [["unlockState"], ["unlock", True]])
+        button.click()
+        self.assertEqual(self.calls(page)[-1], ["unlock", False])
+        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)
+
+    def test_the_device_lock_has_its_own_words(self):
+        page = self.app_page(json.dumps({"user": "admin", "kind": "device"}))
+        page.goto("/login")
+        expect(page.locator("[data-app-unlock]")).to_have_text("Se connecter avec le verrouillage de l’appareil")
+
+    def test_nothing_saved_no_button(self):
+        page = self.app_page("")
+        page.goto("/login")
+        expect(page.locator("[data-app-unlock]")).to_be_hidden()
+        expect(page.locator(".auth-or")).to_be_hidden()
+        self.assertEqual(self.calls(page), [["unlockState"]])
+
+    def test_after_a_refused_attempt_nothing_is_asked(self):
+        page = self.app_page(json.dumps({"user": "admin", "kind": "biometric"}))
+        page.goto("/login")
+        page.evaluate("sessionStorage.removeItem('appCalls')")
+        page.fill("[name=username]", "admin")
+        page.fill("[name=password]", "pas-le-bon")
+        page.click(".auth-form button.primary")
+        expect(page.locator(".note.err")).to_be_visible()
+        self.problems[:] = [p for p in self.problems if "401" not in p]          # refus attendu du serveur
+        self.assertEqual(page.evaluate("document.documentElement.dataset.appLogin"), "refused")
+        expect(page.locator("[data-app-unlock]")).to_be_hidden()
+        self.assertEqual(self.calls(page), [["signIn", "admin", "pas-le-bon"]])   # rien demandé à l'application ensuite
+
+    def test_sign_in_and_sign_out_are_told_to_the_app(self):
+        page = self.app_page("")
+        page.goto("/login")
+        page.fill("[name=username]", "admin")
+        page.fill("[name=password]", fixture.ADMIN_PW)
+        page.click(".auth-form button.primary")
+        page.wait_for_url(BASE + "/")
+        self.assertEqual(page.evaluate("document.documentElement.dataset.appPage"), "portal")
+        self.assertEqual(page.evaluate("document.documentElement.dataset.appUser"), "admin")
+        self.assertIn(["signIn", "admin", fixture.ADMIN_PW], self.calls(page))
+        page.locator(".user-menu > summary").click()
+        page.locator(".user-menu form[action='/logout'] button").click()
+        page.wait_for_url(re.compile(r".*/login"))
+        self.assertEqual(self.calls(page)[-2:], [["signedOut"], ["unlockState"]])
+
+    def test_a_new_password_is_told_to_the_app(self):
+        from loco import auth
+        old, new = "Bio-Ancien-Mdp-2026", "Bio-Nouveau-Mdp-2026!"
+        with transaction() as conn:
+            auth.create_user(conn, "bio-change", old, "admin", must_change=False)
+        self.addCleanup(self.drop_user, "bio-change")
+        page = self.app_page("")
+        page.goto("/login")
+        page.fill("[name=username]", "bio-change")
+        page.fill("[name=password]", old)
+        page.click(".auth-form button.primary")
+        page.wait_for_url(BASE + "/")
+        page.goto("/account")
+        page.fill("[name=current]", old)
+        page.fill("[name=new]", new)
+        page.fill("[name=confirm]", new)
+        page.locator("form[data-password-form] button.primary").click()
+        page.wait_for_url(BASE + "/")
+        self.assertIn(["passwordChanged", "bio-change", new], self.calls(page))
+
+    def drop_user(self, name):
+        with transaction() as conn:
+            conn.execute("DELETE FROM web_sessions WHERE user_id IN (SELECT id FROM users WHERE username=?)", (name,))
+            conn.execute("DELETE FROM users WHERE username=?", (name,))
+
+    def account_tab(self, vault):
+        page = self.app_page("", vault)
+        page.goto("/login")
+        page.fill("[name=username]", "admin")
+        page.fill("[name=password]", fixture.ADMIN_PW)
+        page.click(".auth-form button.primary")
+        page.wait_for_url(BASE + "/")
+        page.goto("/account#application")
+        panel = page.locator("[data-app-vault]")
+        expect(panel).to_be_visible()
+        return page, panel
+
+    def test_my_account_tells_where_the_saved_password_stands(self):
+        saved = {"saved": {"user": "admin", "kind": "biometric"}, "capable": "biometric", "declined": False, "reason": ""}
+        page, panel = self.account_tab(saved)
+        expect(panel.locator(".panel-h .st.ok")).to_have_text("activée")
+        expect(panel.locator("[data-vault-user]")).to_have_text("admin")
+        expect(panel.locator("[data-vault-kind=biometric]")).to_be_visible()
+        expect(panel.locator("[data-vault-kind=device]")).to_be_hidden()
+        expect(panel.locator("a[href='locoadmin://forget']")).to_be_visible()
+        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)
+        for vault, visible in (({"saved": None, "capable": "biometric", "declined": False, "reason": ""}, "none"),
+                               ({"saved": None, "capable": "device", "declined": True, "reason": ""}, "declined"),
+                               ({"saved": None, "capable": "", "declined": False, "reason": "lock"}, "unavailable"),
+                               ({"saved": None, "capable": "", "declined": False, "reason": "android"}, "old")):
+            page, panel = self.account_tab(vault)
+            shown = panel.locator(".panel-b > [data-vault-state]:visible")
+            expect(shown).to_have_count(1)
+            self.assertEqual(shown.get_attribute("data-vault-state"), visible)
+            expect(panel.locator(".panel-h .st:not(.ok)")).to_have_text("désactivée")
+        expect(panel.locator("a[href='locoadmin://forget']")).to_be_hidden()
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

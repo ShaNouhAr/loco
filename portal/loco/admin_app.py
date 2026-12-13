@@ -3,11 +3,16 @@ l'application web (PWA). L'APK de cette version (loco-admin-<version>.apk, joint
 fleet.release_apk) est servi préconfiguré pour ce serveur : ses adresses (nom du portail, puis IP) et son autorité sont
 gravées dans le bloc de signature de l'APK (voir apksign), sans re-signature. Ce tampon ne contient rien de secret —
 l'autorité est publique, comme /agent/ca.pem — : les routes sont publiques, et l'application les interroge elle-même
-pour proposer sa mise à jour quand loco change de version."""
+pour proposer sa mise à jour quand loco change de version.
+
+Connexion biométrique (2.231.0) : l'application garde le mot de passe chiffré sur l'appareil et l'ouvre par biométrie.
+Le portail ne voit rien de ce mot de passe ; il marque seulement ses pages pour l'application (attributs data-app-* de
+<html>, voir page_kind) afin qu'elle sache si une connexion ou un changement de mot de passe qu'elle a vu partir a
+réussi, et propose le bouton de connexion par biométrie (login.html, app.js)."""
 import json
 import re
 
-from flask import Response, current_app, jsonify, request
+from flask import Response, current_app, g, jsonify, request
 
 from . import apksign, app, config, fleet
 
@@ -29,6 +34,28 @@ def app_version():
     """Version de l'application quand la page est ouverte dedans, sinon None."""
     m = AGENT_RE.search(request.headers.get("User-Agent", ""))
     return m.group(1) if m else None
+
+
+def page_kind():
+    """Genre de la page pour l'application : « login » (formulaire de connexion), « mfa » (code de double
+    authentification), « setup » (mot de passe temporaire à remplacer), « portal » (session ouverte), sinon vide."""
+    if request.endpoint == "login":
+        return "login"
+    if request.endpoint == "login_mfa":
+        return "mfa"
+    user = g.get("user")
+    if user is None:
+        return ""
+    return "setup" if user["must_change"] else "portal"
+
+
+@app.context_processor
+def _in_app():
+    """Pages ouvertes dans l'application : in_app (bouton de connexion par biométrie, panneau de Mon compte) et le genre
+    de la page ; rien pour un navigateur."""
+    if app_version() is None:
+        return {}
+    return {"in_app": True, "app_page": page_kind()}
 
 
 def _older(version):

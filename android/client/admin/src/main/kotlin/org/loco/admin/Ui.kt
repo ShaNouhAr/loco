@@ -128,6 +128,39 @@ class Ui(private val context: Context) {
         dialog.show()
     }
 
+    /** Fenêtre à choix : l'action principale, une action ordinaire (« Plus tard » ; aussi en touchant à côté) et, au
+     *  besoin, un lien discret sous les deux. */
+    fun choose(activity: Activity, title: String, message: String, primary: String, secondary: String, tertiary: String?,
+               onPrimary: () -> Unit, onTertiary: () -> Unit = {}) {
+        val dialog = Dialog(activity)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val box = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(bg, 16, line)
+            setPadding(dp(22), dp(20), dp(22), dp(14))
+            addView(this@Ui.text(title, 18f, 600))
+            addView(this@Ui.text(message, 14f, 400, text2), spaced(8))
+            addView(button(primary, Kind.PRIMARY) { dialog.dismiss(); onPrimary() }, spaced(20))
+            addView(button(secondary) { dialog.dismiss() }, spaced(8))
+            if (tertiary != null) addView(link(tertiary) { dialog.dismiss(); onTertiary() }, spaced(4))
+        }
+        dialog.setContentView(box)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        dialog.window?.setLayout((context.resources.displayMetrics.widthPixels * 0.9).toInt().coerceAtMost(dp(440)),
+            ViewGroup.LayoutParams.WRAP_CONTENT)
+        dialog.show()
+    }
+
+    /** Action discrète (texte seul, comme un lien du portail). */
+    fun link(label: String, onClick: () -> Unit): TextView = text(label, 13.5f, 500, text2).apply {
+        gravity = Gravity.CENTER
+        minHeight = dp(40)
+        isClickable = true
+        isFocusable = true
+        background = RippleDrawable(ColorStateList.valueOf(withAlpha(text2, 0.14f)), null, rounded(Color.WHITE, 9, null))
+        setOnClickListener { onClick() }
+    }
+
     fun spaced(top: Int, width: Int = ViewGroup.LayoutParams.MATCH_PARENT) =
         LinearLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(top) }
 

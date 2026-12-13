@@ -290,7 +290,7 @@ def login():
         if _blocked(ip, username):
             audit("connexion.bloquee", f"compte « {username} »", username="")
             flash(_('Trop de tentatives. Réessayez dans quelques minutes.'), "error")
-            return render_template("login.html", username=username), 429
+            return render_template("login.html", username=username, app_login="blocked"), 429
         row = db().execute("SELECT * FROM users WHERE username=?", (username,)).fetchone()
         valid = check_password_hash(row["password_hash"] if row else _DUMMY_HASH, password)
         directory, notice = None, None
@@ -304,7 +304,7 @@ def login():
                 notice = result
         if notice:
             flash(notice, "ok")
-            return render_template("login.html", username=username), 202
+            return render_template("login.html", username=username, app_login="notice"), 202
         if row and valid and not row["disabled"] and not row["pending"] and row["auth_source"] in ("local", "directory"):
             next_url = safe_next(request.args.get("next", "/"))
             # Comptes locaux avec 2FA : mot de passe validé, on demande le code avant d'ouvrir la session.
@@ -320,7 +320,8 @@ def login():
         audit("connexion.echec", f"compte « {username} »", username="")
         time.sleep(0.5)
         flash(_('Identifiant ou mot de passe incorrect.'), "error")
-        return render_template("login.html", username=username), 401
+        # Pour l'application Android : le mot de passe envoyé est refusé (celui qu'elle a enregistré, peut-être).
+        return render_template("login.html", username=username, app_login="refused"), 401
     return render_template("login.html", username="")
 
 

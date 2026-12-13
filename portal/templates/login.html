@@ -13,9 +13,13 @@
   </label>
   <button class="btn primary"><span class="spin"></span>{{ _("Se connecter") }}</button>
 </form>
-{% if login_sso or passkey_login %}
-<div class="auth-or" role="separator"{% if not login_sso %} hidden data-passkey-shown{% endif %}><span>{{ _("ou") }}</span></div>
-<div class="auth-sso-btns"{% if not login_sso %} hidden data-passkey-shown{% endif %}>
+{# Application Android : connexion avec le mot de passe qu'elle garde chiffré, ouvert par biométrie (montré par app.js
+   seulement si un mot de passe est enregistré ; voir admin_app). #}
+{% if login_sso or passkey_login or in_app %}
+<div class="auth-or" role="separator"{% if not login_sso %} hidden{% if passkey_login %} data-passkey-shown{% endif %}{% if in_app %} data-app-shown{% endif %}{% endif %}><span>{{ _("ou") }}</span></div>
+<div class="auth-sso-btns"{% if not login_sso %} hidden{% if passkey_login %} data-passkey-shown{% endif %}{% if in_app %} data-app-shown{% endif %}{% endif %}>
+  {% if in_app %}<button type="button" class="btn sso-btn" hidden data-app-shown data-app-unlock data-biometric="{{ _('Se connecter par biométrie') }}" data-device="{{ _('Se connecter avec le verrouillage de l’appareil') }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.3 18.6A9.9 9.9 0 0 0 7.5 13a4.5 4.5 0 0 1 9 0c0 1.5-.1 3-.4 4.4"/><path d="M12 13c0 3-.6 5.8-1.8 8.2"/><path d="M3.9 15.3c.4-.7.6-1.5.6-2.3a7.5 7.5 0 0 1 12.8-5.3"/><path d="M19.4 10.2c.1.9.1 1.9.1 2.8 0 2.4-.3 4.7-.9 6.9"/><path d="M8.3 3.7A10.5 10.5 0 0 1 21 8.4"/><path d="M15.7 20.6l.4-1.4"/></svg><span data-app-unlock-label></span></button>
+  <p class="hint auth-app-user" hidden data-app-shown>{{ _('Compte %(user)s · mot de passe enregistré dans l’application', user='<b data-app-unlock-user></b>'|safe) }}</p>{% endif %}
   {% if passkey_login %}<button type="button" class="btn sso-btn" hidden data-passkey-shown data-passkey-login data-options="{{ url_for('login_passkey_options') }}" data-verify="{{ url_for('login_passkey') }}" data-csrf="{{ csrf }}" data-next="{{ request.args.get('next') or '' }}" data-failed="{{ _("La connexion par clé d'accès n'a pas abouti. Réessayez, ou utilisez votre mot de passe.") }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9"/><path d="m17 6 3 3"/><path d="m14 9 2 2"/></svg><span class="spin"></span><span>{{ _("Se connecter avec une clé d'accès") }}</span></button>{% endif %}
   {% for d in login_sso %}<a class="btn sso-btn" href="{{ url_for('sso_start', directory_id=d.id, next=request.args.get('next') or None) }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17 5-5-5-5"/><path d="M15 12H3"/></svg><span>{{ _("Se connecter avec %(label)s", label=d.label) }}</span></a>{% endfor %}
 </div>

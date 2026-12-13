@@ -56,4 +56,30 @@
     <string name="update_failed">Update not installed: %1$s</string>
     <string name="update_allow">Allow loco to install apps: the update resumes when you come back.</string>
     <string name="update_not_allowed">Without this permission, the app cannot update itself.</string>
+
+    <!-- Biometric sign-in (see Vault and SignIn) -->
+    <string name="unlock_title">Sign in to loco</string>
+    <string name="unlock_password">Type the password</string>
+    <string name="unlock_page_changed">The sign-in page changed: try again.</string>
+    <string name="save_title">Save the password</string>
+    <string name="save_description">Confirm with biometrics: only they will open the saved password.</string>
+    <string name="save_description_device">Confirm with the device lock: only it will open the saved password.</string>
+    <string name="offer_title">Save the password?</string>
+    <string name="offer_update_title">Update the saved password?</string>
+    <string name="offer_text">Next time, sign in as %1$s with biometrics (fingerprint or face), without typing the password. It stays encrypted on this device, and only your biometrics open it.</string>
+    <string name="offer_text_device">Next time, sign in as %1$s with the device lock (PIN, pattern or password), without typing your loco password. It stays encrypted on this device.</string>
+    <string name="offer_replace">It will replace the one of %1$s.</string>
+    <string name="offer_update_text">The password of %1$s changed: save the new one to keep signing in without typing it.</string>
+    <string name="offer_save">Save</string>
+    <string name="offer_update">Update</string>
+    <string name="offer_later">Later</string>
+    <string name="offer_never">Don\'t ask again</string>
+    <string name="offer_never_done">You can have it offered again in My account › Android app.</string>
+    <string name="vault_saved">Password saved: biometric sign-in is on.</string>
+    <string name="vault_saved_device">Password saved: sign-in with the device lock is on.</string>
+    <string name="vault_refused">loco refused the saved password: it is forgotten. Type it, and the app will offer to save it again.</string>
+    <string name="vault_invalidated">The device biometrics or lock changed: for safety, the saved password is forgotten. Type it to save it again.</string>
+    <string name="vault_forgotten">Saved password forgotten.</string>
+    <string name="vault_offer_again">Saving the password will be offered at your next sign-in.</string>
+    <string name="vault_error">Biometric sign-in not possible: %1$s</string>
 </resources>

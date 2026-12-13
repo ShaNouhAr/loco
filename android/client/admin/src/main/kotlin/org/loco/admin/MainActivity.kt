@@ -44,11 +44,17 @@ import kotlin.concurrent.thread
 class MainActivity : Activity() {
     lateinit var config: Config
         private set
-    private lateinit var ui: Ui
+    lateinit var ui: Ui
+        private set
     private lateinit var downloads: Downloads
+    private lateinit var signIn: SignIn
     private lateinit var root: FrameLayout
     private lateinit var bar: View
-    private var web: WebView? = null
+    var web: WebView? = null
+        private set
+    /** L'activité est au premier plan : Android n'ouvre sa fenêtre biométrique qu'à ce moment-là. */
+    var resumedNow = false
+        private set
     private var overlay: View? = null
     private var banner: View? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
@@ -72,8 +78,14 @@ class MainActivity : Activity() {
         config = Config(this)
         ui = Ui(this)
         downloads = Downloads(this)
+        signIn = SignIn(this, Vault(this))
         // APK préconfiguré par un serveur loco : ses adresses et son autorité remplacent les précédentes (une seule fois).
-        Stamps.read(this)?.let { if (it.digest != config.stamp) config.save(it.servers, it.caPem, it.digest) }
+        Stamps.read(this)?.let {
+            if (it.digest != config.stamp) {
+                config.save(it.servers, it.caPem, it.digest)
+                signIn.serversChanged()
+            }
+        }
         root = FrameLayout(this).apply { setBackgroundColor(ui.canvas) }
         bar = View(this).apply {
             setBackgroundColor(ui.text)
@@ -88,7 +100,9 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        resumedNow = true
         web?.onResume()
+        signIn.resumed()
         if (updateAfterPermission) {
             updateAfterPermission = false
             if (packageManager.canRequestPackageInstalls()) startUpdate() else notice(getString(R.string.update_not_allowed))
@@ -96,6 +110,7 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        resumedNow = false
         web?.onPause()
         CookieManager.getInstance().flush()
         super.onPause()
@@ -187,7 +202,7 @@ class MainActivity : Activity() {
             val uri = request.url
             val url = uri.toString()
             return when (uri.scheme?.lowercase()) {
-                SCHEME -> { command(uri.host ?: ""); true }
+                SCHEME -> { if (config.isLoco(view.url ?: "")) command(uri.host ?: ""); true }
                 "https" -> when {
                     !request.isForMainFrame -> false
                     config.isLoco(url) -> { expect(url); false }
@@ -203,11 +218,13 @@ class MainActivity : Activity() {
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             onLoco = config.isLoco(url)
+            signIn.pageStarted(url)
             progress(10)
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
             onLoco = config.isLoco(url)
+            signIn.historyUpdated(url)
         }
 
         override fun onPageFinished(view: WebView, url: String) {
@@ -220,6 +237,9 @@ class MainActivity : Activity() {
             tried += index
             config.current = index
             tint(view)
+            signIn.pageFinished(view, url)
+            // La page sait maintenant que l'application la connaît : elle peut l'interroger (voir app.js du portail).
+            view.evaluateJavascript("window.dispatchEvent(new Event('locoadmin:ready'))", null)
             checkUpdate(asked = false)
         }
 
@@ -253,6 +273,7 @@ class MainActivity : Activity() {
     private fun failed(url: String, reason: String) {
         if (Config.origin(url) != Config.origin(pending ?: url) || handled == generation) return
         handled = generation
+        signIn.pageFailed()
         progress(100)
         if (config.isLoco(url)) {
             val next = config.servers.indices.firstOrNull { it !in tried }
@@ -357,6 +378,8 @@ class MainActivity : Activity() {
         when (name) {
             "servers" -> showSetup(first = false)
             "update" -> checkUpdate(asked = true)
+            "forget" -> signIn.forget()
+            "offer" -> signIn.offerAgain()
         }
     }
 
@@ -385,6 +408,25 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun version(): String = BuildConfig.VERSION_NAME
+
+        // Connexion biométrique (voir SignIn) : jamais le mot de passe enregistré vers la page, seulement le compte.
+        @JavascriptInterface
+        fun unlockState(): String = if (onLoco) this@MainActivity.signIn.unlockState() else ""
+
+        @JavascriptInterface
+        fun unlock(auto: Boolean) { if (onLoco) this@MainActivity.signIn.unlock(auto) }
+
+        @JavascriptInterface
+        fun signIn(user: String?, password: String?) { if (onLoco) this@MainActivity.signIn.signIn(user, password) }
+
+        @JavascriptInterface
+        fun passwordChanged(user: String?, password: String?) { if (onLoco) this@MainActivity.signIn.passwordChanged(user, password) }
+
+        @JavascriptInterface
+        fun signedOut() { if (onLoco) this@MainActivity.signIn.signedOut() }
+
+        @JavascriptInterface
+        fun vaultState(): String = if (onLoco) this@MainActivity.signIn.vaultState() else ""
     }
 
     fun progress(name: String, done: Long, total: Long) {
@@ -584,12 +626,17 @@ class MainActivity : Activity() {
                 go.isEnabled = true
                 go.alpha = 1f
                 when (result) {
-                    is Probe.Trusted -> { config.save(listOf(server), ""); openPortal("/") }
+                    is Probe.Trusted -> {
+                        config.save(listOf(server), "")
+                        signIn.serversChanged()
+                        openPortal("/")
+                    }
                     is Probe.Pin -> {
                         status.visibility = View.GONE
                         ui.confirm(this, getString(R.string.trust_title), getString(R.string.trust_text),
                             ui.code(Trust.grouped(result.fingerprint)), getString(R.string.cancel), getString(R.string.trust_action)) {
                             config.save(listOf(server), result.pem)
+                            signIn.serversChanged()
                             openPortal("/")
                         }
                     }

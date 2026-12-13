@@ -13,8 +13,9 @@ from unittest import mock
 import test_portal as fixture
 from test_apksign import synthetic_apk
 from test_fleet import FleetTest
-from loco import admin_app, apksign, config, fleet
+from loco import admin_app, apksign, auth, config, fleet
 from loco.addresses import enroll_servers
+from loco.db import transaction
 
 CERT = "-----BEGIN CERTIFICATE-----\nQUJD\n-----END CERTIFICATE-----\n"      # « ABC » : seul le DER compte ici
 CERT2 = "-----BEGIN CERTIFICATE-----\nREVG\n-----END CERTIFICATE-----\n"     # autorité d'entreprise, en second
@@ -162,6 +163,102 @@ class TestAccountPanel(AdminAppTest):
             self.assertEqual(admin_app.app_version(), "2.230.0")
         with fixture.loco.app.test_request_context(headers={"User-Agent": "NotLocoAdmin/2.230.0x"}):
             self.assertIsNone(admin_app.app_version())
+
+
+class TestBiometricSignInMarks(unittest.TestCase):
+    """Connexion biométrique de l'application (2.231.0) : le portail marque ses pages pour elle (connexion, double
+    authentification, mot de passe temporaire, session ouverte, échec d'une connexion) et lui donne le bouton de la page
+    de connexion et le panneau de Mon compte ; un navigateur n'en voit rien. Le mot de passe ne passe jamais par là."""
+    UA = "Mozilla/5.0 (Linux; Android 14; wv) Chrome/131 Mobile Safari/537.36 LocoAdmin/2.231.0"
+
+    def setUp(self):
+        fixture.reset_failures()
+        self.addCleanup(fixture.reset_failures)
+
+    def app(self):
+        b = fixture.Browser()
+        b.c.environ_base["HTTP_USER_AGENT"] = self.UA
+        return b
+
+    def html_tag(self, html):
+        return re.search(r"<html[^>]*>", html).group(0)
+
+    def account(self, name, password="Bio-Password-2026", must_change=False, mfa=False):
+        with transaction() as conn:
+            auth.create_user(conn, name, password, "admin", must_change=must_change)
+            if mfa:
+                conn.execute("UPDATE users SET mfa_enabled=1, totp_secret='x' WHERE username=?", (name,))
+        self.addCleanup(self.drop, name)
+        return password
+
+    def drop(self, name):
+        with transaction() as conn:
+            conn.execute("DELETE FROM web_sessions WHERE user_id IN (SELECT id FROM users WHERE username=?)", (name,))
+            conn.execute("DELETE FROM users WHERE username=?", (name,))
+
+    def test_the_login_page_offers_the_button_to_the_app_only(self):
+        html = self.app().c.get("/login").get_data(as_text=True)
+        tag = self.html_tag(html)
+        self.assertIn('data-app-page="login"', tag)
+        self.assertNotIn("data-app-user", tag)
+        self.assertNotIn("data-app-login", tag)
+        button = re.search(r"<button[^>]*data-app-unlock[^>]*>", html).group(0)
+        self.assertIn("hidden", button)                          # montré par app.js s'il y a un mot de passe enregistré
+        self.assertIn('data-biometric="Se connecter par biométrie"', button)
+        self.assertIn("data-device=", button)
+        self.assertIn("data-app-unlock-user", html)
+        browser = fixture.Browser().c.get("/login").get_data(as_text=True)
+        self.assertNotIn("data-app-", browser)
+
+    def test_a_refused_or_blocked_sign_in_is_marked(self):
+        b = self.app()
+        r = b.login("admin", "pas-le-bon-mot-de-passe")
+        self.assertEqual(r.status_code, 401)
+        self.assertIn('data-app-login="refused"', self.html_tag(r.get_data(as_text=True)))
+        with transaction() as conn:
+            for _ in range(config.LOGIN_MAX_PER_USER):
+                conn.execute("INSERT INTO login_failures (at, ip, username) VALUES (strftime('%s','now'), '10.9.9.9', 'admin')")
+        r = b.login("admin", fixture.ADMIN_PW)
+        self.assertEqual(r.status_code, 429)
+        self.assertIn('data-app-login="blocked"', self.html_tag(r.get_data(as_text=True)))
+
+    def test_signed_in_pages_carry_the_account(self):
+        b = self.app()
+        self.assertEqual(b.login("admin", fixture.ADMIN_PW).status_code, 302)
+        tag = self.html_tag(b.c.get("/fleet").get_data(as_text=True))
+        self.assertIn('data-app-page="portal"', tag)
+        self.assertIn('data-app-user="admin"', tag)
+        browser = fixture.Browser()
+        browser.login("admin", fixture.ADMIN_PW)
+        self.assertNotIn("data-app-", self.html_tag(browser.c.get("/fleet").get_data(as_text=True)))
+
+    def test_temporary_password_and_second_factor_pages_are_told_apart(self):
+        b = self.app()
+        b.login("bio-temp", self.account("bio-temp", must_change=True))
+        tag = self.html_tag(b.c.get("/account").get_data(as_text=True))
+        self.assertIn('data-app-page="setup"', tag)
+        self.assertIn('data-app-user="bio-temp"', tag)
+        b = self.app()
+        r = b.login("bio-mfa", self.account("bio-mfa", mfa=True))
+        self.assertTrue(r.headers["Location"].endswith("/login/mfa"))
+        self.assertIn('data-app-page="mfa"', self.html_tag(b.c.get("/login/mfa").get_data(as_text=True)))
+
+    def test_my_account_shows_the_biometric_panel_in_the_app(self):
+        b = self.app()
+        b.login("admin", fixture.ADMIN_PW)
+        html = b.c.get("/account").get_data(as_text=True)
+        panel = re.search(r'<section[^>]*data-app-vault[^>]*>', html).group(0)
+        self.assertIn("hidden", panel)                           # rempli par app.js d'après l'application
+        for href in ("locoadmin://forget", "locoadmin://offer", "locoadmin://update", "locoadmin://servers"):
+            self.assertIn(f'href="{href}"', html)
+        for state in ("saved", "none", "declined", "unavailable", "old"):
+            self.assertRegex(html, rf'data-vault-state="[^"]*\b{state}\b')
+        self.assertNotIn("Application web", html)
+        browser = fixture.Browser()
+        browser.login("admin", fixture.ADMIN_PW)
+        html = browser.c.get("/account").get_data(as_text=True)
+        self.assertNotIn("data-app-vault", html)
+        self.assertIn("Application web", html)
 
 
 class TestFileManagerBridge(unittest.TestCase):

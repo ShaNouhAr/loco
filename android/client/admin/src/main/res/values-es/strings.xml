@@ -56,4 +56,30 @@
     <string name="update_failed">Actualización no instalada: %1$s</string>
     <string name="update_allow">Permita que loco instale aplicaciones: la actualización se reanudará al volver.</string>
     <string name="update_not_allowed">Sin este permiso, la aplicación no puede actualizarse.</string>
+
+    <!-- Inicio de sesión biométrico (véanse Vault y SignIn) -->
+    <string name="unlock_title">Iniciar sesión en loco</string>
+    <string name="unlock_password">Escribir la contraseña</string>
+    <string name="unlock_page_changed">La página de inicio de sesión ha cambiado: inténtelo de nuevo.</string>
+    <string name="save_title">Guardar la contraseña</string>
+    <string name="save_description">Confirme con la biometría: solo ella abrirá la contraseña guardada.</string>
+    <string name="save_description_device">Confirme con el bloqueo del dispositivo: solo él abrirá la contraseña guardada.</string>
+    <string name="offer_title">¿Guardar la contraseña?</string>
+    <string name="offer_update_title">¿Actualizar la contraseña guardada?</string>
+    <string name="offer_text">La próxima vez, inicie sesión como %1$s con la biometría (huella o rostro), sin escribir la contraseña. Queda cifrada en este dispositivo y solo su biometría la abre.</string>
+    <string name="offer_text_device">La próxima vez, inicie sesión como %1$s con el bloqueo del dispositivo (PIN, patrón o contraseña), sin escribir la contraseña de loco. Queda cifrada en este dispositivo.</string>
+    <string name="offer_replace">Sustituirá la de %1$s.</string>
+    <string name="offer_update_text">La contraseña de %1$s ha cambiado: guarde la nueva para seguir iniciando sesión sin escribirla.</string>
+    <string name="offer_save">Guardar</string>
+    <string name="offer_update">Actualizar</string>
+    <string name="offer_later">Más tarde</string>
+    <string name="offer_never">No volver a proponer</string>
+    <string name="offer_never_done">Podrá volver a proponerlo en Mi cuenta › Aplicación Android.</string>
+    <string name="vault_saved">Contraseña guardada: inicio de sesión biométrico activado.</string>
+    <string name="vault_saved_device">Contraseña guardada: inicio de sesión con el bloqueo del dispositivo activado.</string>
+    <string name="vault_refused">loco ha rechazado la contraseña guardada: se ha olvidado. Escríbala y la aplicación propondrá guardarla de nuevo.</string>
+    <string name="vault_invalidated">La biometría o el bloqueo del dispositivo han cambiado: por seguridad, la contraseña guardada se ha olvidado. Escríbala para guardarla de nuevo.</string>
+    <string name="vault_forgotten">Contraseña guardada olvidada.</string>
+    <string name="vault_offer_again">Se propondrá guardar la contraseña en su próximo inicio de sesión.</string>
+    <string name="vault_error">Inicio de sesión biométrico imposible: %1$s</string>
 </resources>

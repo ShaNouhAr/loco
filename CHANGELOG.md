@@ -2,6 +2,11 @@
 
 # Changelog
 
+## 2.231.0 — 2026-12-13
+
+- **Biometric sign-in in the Android app.** After a successful sign-in with your password, the app offers to save it: encrypted on the phone by an Android keystore key that only opens after your biometrics (fingerprint, or a face Android deems secure) — or, on a device without secure biometrics, after its screen lock (Android 11 and later). The sign-in page then asks for the fingerprint by itself and the app fills in the form; two-factor authentication is still asked, and right after a sign-out a *Sign in with biometrics* button waits instead. A new password chosen in the app, or a temporary one replaced, is offered for saving; a saved password that loco refuses is forgotten after a single try, and a fingerprint added to or removed from the device erases it. *My account › Android app* shows where things stand, with *Forget the password* and the way back after *Don't ask again*. Android 9 or later, with the app and the server in 2.231.0.
+- **My account**: the panels of the *Appearance* and *Android app* tabs no longer touch each other.
+
 ## 2.230.0 — 2026-12-12
 
 - **The portal as an Android app.** Next to the web app (PWA), loco now has an Android app that shows the portal, full screen: *My account › Android app* (also in the account menu) offers its APK, already set up for this server — its addresses and authority are written in it, nothing secret —, and a QR code to scan with the phone. Once installed, the app opens the sign-in page: no address to type, no authority to install on the device; it tries the portal's name then its IP address, saves downloads (installers, exports, files from devices and shares, ZIP archives) in *Downloads*, picks the files to upload, opens links to other sites in the browser, and offers its update when loco moves to a newer version, installed with Android's confirmation. The generic APK (`loco-admin-VERSION.apk`, published with each version) asks for the address, then shows the authority's fingerprint to compare with the one in *My account*. Android 8 or later.

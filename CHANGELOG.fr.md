@@ -2,6 +2,11 @@
 
 # Journal des versions
 
+## 2.231.0 — 2026-12-13
+
+- **Connexion biométrique dans l'application Android.** Après une connexion réussie avec votre mot de passe, l'application propose de l'enregistrer : chiffré sur le téléphone par une clé du magasin de clés d'Android qui ne s'ouvre qu'après votre biométrie (empreinte, ou visage qu'Android juge sûr) — ou, sur un appareil sans biométrie sûre, après son verrouillage (Android 11 et plus récent). La page de connexion demande ensuite l'empreinte d'elle-même et l'application remplit le formulaire ; la double authentification reste demandée, et juste après une déconnexion, un bouton *Se connecter par biométrie* attend à la place. Un nouveau mot de passe choisi dans l'application, ou un mot de passe temporaire remplacé, est proposé à l'enregistrement ; un mot de passe enregistré que loco refuse est oublié après un seul essai, et une empreinte ajoutée ou retirée sur l'appareil l'efface. *Mon compte › Application Android* montre où l'on en est, avec *Oublier le mot de passe* et le moyen de revenir sur *Ne plus proposer*. Android 9 ou plus récent, avec l'application et le serveur en 2.231.0.
+- **Mon compte** : les panneaux des onglets *Apparence* et *Application Android* ne se touchent plus.
+
 ## 2.230.0 — 2026-12-12
 
 - **Le portail en application Android.** En plus de l'application web (PWA), loco a désormais une application Android qui affiche le portail, en plein écran : *Mon compte › Application Android* (aussi dans le menu du compte) propose son APK, déjà réglé pour ce serveur — ses adresses et son autorité y sont inscrites, rien de secret —, et un QR code à scanner avec le téléphone. Installée, l'application ouvre la page de connexion : aucune adresse à saisir, aucune autorité à installer sur l'appareil ; elle essaie le nom du portail puis son adresse IP, enregistre les téléchargements (installeurs, exports, fichiers des postes et des partages, archives ZIP) dans *Téléchargements*, choisit les fichiers à envoyer, ouvre les liens vers d'autres sites dans le navigateur, et propose sa mise à jour quand loco passe à une version plus récente, installée avec la confirmation d'Android. L'APK générique (`loco-admin-VERSION.apk`, publié avec chaque version) demande l'adresse, puis affiche l'empreinte de l'autorité à comparer avec celle de *Mon compte*. Android 8 ou plus récent.

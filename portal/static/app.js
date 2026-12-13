@@ -2781,4 +2781,59 @@
       }
     });
   })();
+
+  /* ---------------------------------------------------------------- application Android : connexion biométrique */
+
+  // Pont de l'application Android d'administration (window.LocoAdmin, application 2.231 et après). Elle garde le mot de
+  // passe chiffré sur l'appareil et ne l'ouvre qu'après la biométrie. Ici : on lui signale les formulaires envoyés
+  // (connexion, nouveau mot de passe, déconnexion) — elle n'enregistre rien avant que la page suivante ait montré la
+  // réussite —, on affiche le bouton de connexion par biométrie, et l'état de l'enregistrement dans Mon compte. Rien de
+  // tout cela dans un navigateur, ni avec une application plus ancienne.
+  (function () {
+    var app = window.LocoAdmin;
+    if (!app || typeof app.vaultState !== "function") return;
+    var call = function (name) {
+      try { return app[name].apply(app, Array.prototype.slice.call(arguments, 1)); } catch (e) { return ""; }
+    };
+    var json = function (text) { try { return JSON.parse(text || "null"); } catch (e) { return null; } };
+    // Envois : écoutés en dernier (sur la fenêtre, à la remontée), pour ignorer un envoi qu'un autre script a arrêté.
+    window.addEventListener("submit", function (e) {
+      if (e.defaultPrevented) return;
+      var form = e.target, field = function (name) { return form.querySelector('[name="' + name + '"]'); };
+      var path = new URL(form.getAttribute("action") || location.href, location.href).pathname;
+      if (path === "/logout") call("signedOut");
+      else if (path === "/login" && field("username") && field("password")) call("signIn", field("username").value, field("password").value);
+      else if (path === "/account" && field("new") && field("confirm"))
+        call("passwordChanged", form.dataset.username || (field("username") && field("username").value) || "", field("new").value);
+    });
+    // L'application ne connaît la page affichée qu'une fois Android le lui a dit, parfois après les scripts de la page :
+    // elle prévient par « locoadmin:ready » quand la page est chargée, et c'est seulement là qu'on l'interroge.
+    var unlock = $("[data-app-unlock]"), vault = $("[data-app-vault]"), asked = false;
+    // Connexion : le bouton, puis la biométrie demandée d'emblée (l'application décide : pas juste après une déconnexion,
+    // ni deux fois de suite). Rien après un échec : c'est peut-être le mot de passe enregistré qui vient d'être refusé.
+    var offerUnlock = function () {
+      if (!unlock || asked || document.documentElement.getAttribute("data-app-login")) return;
+      var saved = json(call("unlockState"));
+      if (!saved || !saved.user) return;
+      asked = true;
+      $("[data-app-unlock-label]", unlock).textContent = unlock.getAttribute(saved.kind === "device" ? "data-device" : "data-biometric");
+      $$("[data-app-unlock-user]").forEach(function (el) { el.textContent = saved.user; });
+      $$("[data-app-shown]").forEach(function (el) { el.hidden = false; });
+      unlock.addEventListener("click", function () { call("unlock", false); });
+      call("unlock", true);
+    };
+    // Mon compte › Application Android : où en est l'enregistrement ; relu quand l'application le change.
+    var renderVault = function () {
+      if (!vault) return;
+      var s = json(call("vaultState"));
+      if (!s) return;
+      var state = s.saved ? "saved" : s.capable ? (s.declined ? "declined" : "none") : (s.reason === "android" ? "old" : "unavailable");
+      $$("[data-vault-state]", vault).forEach(function (el) { el.hidden = el.dataset.vaultState.split(" ").indexOf(state) < 0; });
+      $$("[data-vault-kind]", vault).forEach(function (el) { el.hidden = !s.saved || el.dataset.vaultKind !== s.saved.kind; });
+      $$("[data-vault-user]", vault).forEach(function (el) { el.textContent = s.saved ? s.saved.user : ""; });
+      vault.hidden = false;
+    };
+    window.addEventListener("locoadmin:ready", function () { offerUnlock(); renderVault(); });
+    window.addEventListener("locoadmin:vault", renderVault);
+  })();
 })();

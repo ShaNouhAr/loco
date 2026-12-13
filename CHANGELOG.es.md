@@ -2,6 +2,11 @@
 
 # Registro de cambios
 
+## 2.231.0 — 2026-12-13
+
+- **Inicio de sesión biométrico en la aplicación Android.** Tras iniciar sesión con su contraseña, la aplicación propone guardarla: cifrada en el teléfono con una clave del almacén de claves de Android que solo se abre tras su biometría (huella, o un rostro que Android considera seguro) — o, en un dispositivo sin biometría segura, tras su bloqueo (Android 11 o posterior). Después, la página de inicio de sesión pide la huella por sí misma y la aplicación rellena el formulario; la doble autenticación se sigue pidiendo y, justo después de cerrar sesión, espera en su lugar un botón *Iniciar sesión con la biometría*. Una contraseña nueva elegida en la aplicación, o una temporal sustituida, se propone para guardarla; una contraseña guardada que loco rechaza se olvida tras un solo intento, y una huella añadida o retirada en el dispositivo la borra. *Mi cuenta › Aplicación Android* muestra el estado, con *Olvidar la contraseña* y la forma de volver atrás tras *No volver a proponer*. Android 9 o posterior, con la aplicación y el servidor en 2.231.0.
+- **Mi cuenta**: los paneles de las pestañas *Apariencia* y *Aplicación Android* ya no se tocan.
+
 ## 2.230.0 — 2026-12-12
 
 - **El portal como aplicación Android.** Además de la aplicación web (PWA), loco tiene ahora una aplicación Android que muestra el portal a pantalla completa: *Mi cuenta › Aplicación Android* (también en el menú de la cuenta) ofrece su APK, ya configurado para este servidor — sus direcciones y su autoridad van inscritas, nada secreto —, y un código QR para escanear con el teléfono. Una vez instalada, la aplicación abre la página de inicio de sesión: ninguna dirección que escribir, ninguna autoridad que instalar en el dispositivo; prueba el nombre del portal y luego su dirección IP, guarda las descargas (instaladores, exportaciones, archivos de los equipos y de los recursos compartidos, archivos ZIP) en *Descargas*, elige los archivos que enviar, abre en el navegador los enlaces a otros sitios y propone su actualización cuando loco pasa a una versión más reciente, instalada con la confirmación de Android. El APK genérico (`loco-admin-VERSION.apk`, publicado con cada versión) pide la dirección y luego muestra la huella de la autoridad para compararla con la de *Mi cuenta*. Android 8 o posterior.
