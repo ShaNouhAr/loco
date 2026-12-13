@@ -2459,6 +2459,24 @@ class TestBiometricSignIn(BrowserTest):
         page.wait_for_url(BASE + "/")
         self.assertIn(["passwordChanged", "bio-change", new], self.calls(page))
 
+    def test_an_older_app_is_offered_its_update_until_closed(self):
+        page = self.app_page("")                                  # application 2.231.0, loco plus récent
+        page.goto("/login")
+        page.fill("[name=username]", "admin")
+        page.fill("[name=password]", fixture.ADMIN_PW)
+        page.click(".auth-form button.primary")
+        page.wait_for_url(BASE + "/")
+        note = page.locator(".note.app-update")
+        expect(note).to_be_visible()
+        expect(note.locator("a.btn")).to_have_attribute("href", "locoadmin://update")
+        for width in (360, 320):
+            page.set_viewport_size({"width": width, "height": 800})
+            self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth - innerWidth"), 0, f"{width} px")
+        note.locator("[data-dismiss]").click()
+        expect(note).to_have_count(0)
+        page.goto("/fleet")
+        expect(page.locator(".note.app-update")).to_have_count(0)    # fermée pour cette version, sur cet appareil
+
     def drop_user(self, name):
         with transaction() as conn:
             conn.execute("DELETE FROM web_sessions WHERE user_id IN (SELECT id FROM users WHERE username=?)", (name,))

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Appui long sur l'icône de l'application : ouvrir ses paramètres (voir MainActivity.ACTION_SETTINGS). -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="settings"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_settings"
+        android:shortcutShortLabel="@string/shortcut_settings"
+        android:shortcutLongLabel="@string/shortcut_settings_long">
+        <intent
+            android:action="org.loco.admin.SETTINGS"
+            android:targetPackage="org.loco.admin"
+            android:targetClass="org.loco.admin.MainActivity" />
+    </shortcut>
+</shortcuts>

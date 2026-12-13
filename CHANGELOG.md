@@ -2,6 +2,11 @@
 
 # Changelog
 
+## 2.232.0 — 2026-12-14
+
+- **Android app settings.** The portal app gets its own settings screen: a long press on its icon (*Settings*), its information in Android, *App settings* in the portal's account menu or *My account › Android app*. Biometric sign-in can be turned on or off there — turning it on asks to sign in again once, and the password is saved right away with a fingerprint, without another question —, the app version checked and installed, update notifications chosen, and the server and its authority read or changed. At its first launch, the app presents biometric sign-in once (*Turn on*, *Later*, *App settings*).
+- **The app's updates can no longer be missed.** When loco has a newer version of the app, a note at the top of the portal pages offers it — closable until the next version —, apps 2.230 and 2.231 included; app closed, an Android notification offers it (checked every few hours, asked once to allow on Android 13 and later). Touching either downloads the update, installed with Android's confirmation. The app no longer looks for its update by itself in the foreground (the six-hour banner that was easy to miss).
+
 ## 2.231.0 — 2026-12-13
 
 - **Biometric sign-in in the Android app.** After a successful sign-in with your password, the app offers to save it: encrypted on the phone by an Android keystore key that only opens after your biometrics (fingerprint, or a face Android deems secure) — or, on a device without secure biometrics, after its screen lock (Android 11 and later). The sign-in page then asks for the fingerprint by itself and the app fills in the form; two-factor authentication is still asked, and right after a sign-out a *Sign in with biometrics* button waits instead. A new password chosen in the app, or a temporary one replaced, is offered for saving; a saved password that loco refuses is forgotten after a single try, and a fingerprint added to or removed from the device erases it. *My account › Android app* shows where things stand, with *Forget the password* and the way back after *Don't ask again*. Android 9 or later, with the app and the server in 2.231.0.

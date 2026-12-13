@@ -61,6 +61,16 @@ class Vault(context: Context) {
         get() = prefs.getBoolean("declined", false)
         set(v) { prefs.edit().putBoolean("declined", v).apply() }
 
+    /** « Activer » (paramètres ou présentation) : le prochain mot de passe accepté est enregistré sans le redemander. */
+    var enroll: Boolean
+        get() = prefs.getBoolean("enroll", false)
+        set(v) { prefs.edit().putBoolean("enroll", v).apply() }
+
+    /** La présentation de la connexion biométrique a été faite (une seule fois). */
+    var introduced: Boolean
+        get() = prefs.getBoolean("introduced", false)
+        set(v) { prefs.edit().putBoolean("introduced", v).apply() }
+
     /** Pourquoi l'appareil ne permet pas l'enregistrement : « android » (Android 8), « lock » (ni biométrie sûre, ni,
      *  avant Android 11, d'autre moyen). null s'il le permet. */
     fun unavailableReason(): String? = when {
@@ -139,6 +149,7 @@ class Vault(context: Context) {
             .putString("data", Base64.encodeToString(data, Base64.NO_WRAP))
             .putString("origins", JSONArray(origins.toList()).toString())
             .putBoolean("declined", false)
+            .putBoolean("enroll", false)
             .commit()
         if (previous != null && previous != sealing.alias) {
             try { keystore().deleteEntry(previous) } catch (_: Exception) {}

@@ -105,9 +105,11 @@ class Ui(private val context: Context) {
     }
 
     /** Fenêtre de confirmation du portail : titre, texte, contenu (empreinte), puis « Annuler » et l'action. */
-    fun confirm(activity: Activity, title: String, message: String, extra: View?, cancel: String, action: String, onAction: () -> Unit) {
+    fun confirm(activity: Activity, title: String, message: String, extra: View?, cancel: String, action: String,
+                onCancel: () -> Unit = {}, onAction: () -> Unit) {
         val dialog = Dialog(activity)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        var acted = false
         val box = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             background = rounded(bg, 16, line)
@@ -117,11 +119,12 @@ class Ui(private val context: Context) {
             if (extra != null) addView(extra, spaced(14))
             val actions = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END }
             actions.addView(button(cancel) { dialog.dismiss() })
-            actions.addView(button(action, Kind.PRIMARY) { dialog.dismiss(); onAction() },
+            actions.addView(button(action, Kind.PRIMARY) { acted = true; dialog.dismiss(); onAction() },
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) })
             addView(actions, spaced(20))
         }
         dialog.setContentView(box)
+        dialog.setOnDismissListener { if (!acted) onCancel() }
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         dialog.window?.setLayout((context.resources.displayMetrics.widthPixels * 0.9).toInt().coerceAtMost(dp(440)),
             ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -131,7 +134,7 @@ class Ui(private val context: Context) {
     /** Fenêtre à choix : l'action principale, une action ordinaire (« Plus tard » ; aussi en touchant à côté) et, au
      *  besoin, un lien discret sous les deux. */
     fun choose(activity: Activity, title: String, message: String, primary: String, secondary: String, tertiary: String?,
-               onPrimary: () -> Unit, onTertiary: () -> Unit = {}) {
+               onPrimary: () -> Unit, onTertiary: () -> Unit = {}, onClosed: () -> Unit = {}) {
         val dialog = Dialog(activity)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         val box = LinearLayout(context).apply {
@@ -145,6 +148,7 @@ class Ui(private val context: Context) {
             if (tertiary != null) addView(link(tertiary) { dialog.dismiss(); onTertiary() }, spaced(4))
         }
         dialog.setContentView(box)
+        dialog.setOnDismissListener { onClosed() }
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         dialog.window?.setLayout((context.resources.displayMetrics.widthPixels * 0.9).toInt().coerceAtMost(dp(440)),
             ViewGroup.LayoutParams.WRAP_CONTENT)

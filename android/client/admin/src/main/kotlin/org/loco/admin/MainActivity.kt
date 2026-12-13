@@ -1,9 +1,11 @@
 package org.loco.admin
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -47,7 +49,10 @@ class MainActivity : Activity() {
     lateinit var ui: Ui
         private set
     private lateinit var downloads: Downloads
+    private lateinit var vault: Vault
     private lateinit var signIn: SignIn
+    /** Écran des paramètres, s'il est ouvert (redessiné au retour d'Android : autorisation, réglages). */
+    private var settings: AppSettings? = null
     private lateinit var root: FrameLayout
     private lateinit var bar: View
     var web: WebView? = null
@@ -68,7 +73,6 @@ class MainActivity : Activity() {
     private var handled = -1
     /** La page affichée vient du serveur loco : seule elle peut confier un fichier à enregistrer (pont LocoAdmin). */
     @Volatile private var onLoco = false
-    private var lastCheck = 0L
     private var updateAfterPermission = false
     private var lastProgress = 0L
 
@@ -78,7 +82,8 @@ class MainActivity : Activity() {
         config = Config(this)
         ui = Ui(this)
         downloads = Downloads(this)
-        signIn = SignIn(this, Vault(this))
+        vault = Vault(this)
+        signIn = SignIn(this, vault)
         // APK préconfiguré par un serveur loco : ses adresses et son autorité remplacent les précédentes (une seule fois).
         Stamps.read(this)?.let {
             if (it.digest != config.stamp) {
@@ -96,13 +101,33 @@ class MainActivity : Activity() {
         root.addView(bar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(3), Gravity.TOP))
         setContentView(root)
         if (config.configured) openPortal("/") else showSetup(first = true)
+        UpdateCheck.schedule(this)
+        UpdateCheck.clearIfInstalled(this)
+        handle(intent)
+    }
+
+    /** Notification de mise à jour, raccourci « Paramètres » ou réglages d'Android alors que l'application est ouverte. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handle(intent)
+    }
+
+    private fun handle(intent: Intent?) {
+        if (!config.configured) return
+        when (intent?.action) {
+            UpdateCheck.ACTION_UPDATE -> startUpdate()
+            ACTION_SETTINGS, Intent.ACTION_APPLICATION_PREFERENCES -> showSettings()
+        }
     }
 
     override fun onResume() {
         super.onResume()
         resumedNow = true
+        inFront = true
         web?.onResume()
         signIn.resumed()
+        settings?.refresh()
         if (updateAfterPermission) {
             updateAfterPermission = false
             if (packageManager.canRequestPackageInstalls()) startUpdate() else notice(getString(R.string.update_not_allowed))
@@ -111,6 +136,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         resumedNow = false
+        inFront = false
         web?.onPause()
         CookieManager.getInstance().flush()
         super.onPause()
@@ -132,6 +158,7 @@ class MainActivity : Activity() {
         val w = web
         when {
             overlay != null && overlay?.tag == SETUP && config.configured && w != null -> openPortal(currentPath())
+            overlay != null && overlay?.tag == SETTINGS -> closeSettings()
             overlay == null && w != null && w.canGoBack() -> w.goBack()
             else -> @Suppress("DEPRECATION") super.onBackPressed()
         }
@@ -240,7 +267,6 @@ class MainActivity : Activity() {
             signIn.pageFinished(view, url)
             // La page sait maintenant que l'application la connaît : elle peut l'interroger (voir app.js du portail).
             view.evaluateJavascript("window.dispatchEvent(new Event('locoadmin:ready'))", null)
-            checkUpdate(asked = false)
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -330,6 +356,7 @@ class MainActivity : Activity() {
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        if (requestCode == NOTIFY_PERMISSION) settings?.refresh()
         if (requestCode == STORAGE_PERMISSION && grantResults.isNotEmpty()) {
             notice(getString(if (grantResults[0] == 0) R.string.download_permission_granted else R.string.download_permission_refused))
         }
@@ -377,9 +404,66 @@ class MainActivity : Activity() {
     private fun command(name: String) {
         when (name) {
             "servers" -> showSetup(first = false)
-            "update" -> checkUpdate(asked = true)
+            "update" -> checkUpdate()
+            "install" -> startUpdate()                        // note du portail : la mise à jour d'un coup
+            "settings" -> showSettings()
             "forget" -> signIn.forget()
             "offer" -> signIn.offerAgain()
+        }
+    }
+
+    /** Page de loco chargée et reconnue (genre lu dans la page) : la présentation de la connexion biométrique, une
+     *  fois ; sinon, sur une page du portail, l'autorisation des notifications, une fois. Jamais pendant autre chose. */
+    fun pageKnown(kind: String) {
+        if (overlay != null || signIn.introduce(kind) || kind != "portal" || signIn.busy()) return
+        if (Build.VERSION.SDK_INT < 33 || notificationsAllowed() || !UpdateCheck.wanted(this)) return
+        val prefs = getSharedPreferences("loco-admin-update", MODE_PRIVATE)
+        if (prefs.getBoolean("asked", false)) return
+        prefs.edit().putBoolean("asked", true).apply()
+        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFY_PERMISSION)
+    }
+
+    /** Android permet d'afficher les notifications de l'application (autorisation, et pas coupées dans ses réglages). */
+    fun notificationsAllowed(): Boolean =
+        AppSettings.permissionGranted(this) && getSystemService(android.app.NotificationManager::class.java)?.areNotificationsEnabled() != false
+
+    /** Demande l'autorisation des notifications ; refusée pour de bon, ouvre les réglages d'Android de l'application. */
+    fun allowNotifications() {
+        val prefs = getSharedPreferences("loco-admin-update", MODE_PRIVATE)
+        val asked = prefs.getBoolean("asked", false)
+        if (Build.VERSION.SDK_INT >= 33 && !AppSettings.permissionGranted(this) &&
+            (!asked || shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))) {
+            prefs.edit().putBoolean("asked", true).apply()
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFY_PERMISSION)
+        } else {
+            AppSettings.notificationSettings(this)
+        }
+    }
+
+    // --- Paramètres de l'application ---------------------------------------------------------------------------
+    fun showSettings() {
+        if (!config.configured) return
+        val screen = AppSettings(this, vault, signIn)
+        showOverlay(screen.view, SETTINGS)
+        settings = screen
+    }
+
+    fun closeSettings() {
+        if (overlay?.tag != SETTINGS) return
+        hideOverlay()
+        web?.let { tint(it) }
+    }
+
+    fun showServers() = showSetup(first = false)
+
+    /** Déconnexion par le formulaire du portail (comme dans le menu du compte), pour se reconnecter avec le mot de passe
+     *  qu'on enregistre alors ; sans ce formulaire sur la page, la page de connexion. */
+    fun relogin() {
+        closeSettings()
+        notice(getString(R.string.enable_relogin))
+        web?.evaluateJavascript("(function(){var f=document.querySelector('form[action=\"/logout\"]');if(!f)return 'none';" +
+            "if(f.requestSubmit)f.requestSubmit();else f.submit();return 'ok'})()") { result ->
+            if (result != "\"ok\"") openPortal("/login")
         }
     }
 
@@ -455,11 +539,9 @@ class MainActivity : Activity() {
     fun notice(message: String) = runOnUiThread { showBanner(message, null, null) }
 
     // --- Mise à jour ------------------------------------------------------------
-    /** Au plus une fois toutes les six heures, et sur demande (lien du portail). */
-    private fun checkUpdate(asked: Boolean) {
-        val now = SystemClock.elapsedRealtime()
-        if (!asked && lastCheck != 0L && now - lastCheck < 6 * 3600_000L) return
-        lastCheck = now
+    /** « Rechercher une mise à jour » (Mon compte). D'elle-même, l'application ne cherche plus en premier plan : le
+     *  portail affiche sa note en haut des pages, et la notification vient de UpdateCheck, application fermée. */
+    private fun checkUpdate() {
         val server = config.server()
         val pem = config.caPem
         thread(name = "loco-update-check") {
@@ -468,14 +550,14 @@ class MainActivity : Activity() {
                 when {
                     latest != null && Updater.newer(latest, BuildConfig.VERSION_NAME) ->
                         showBanner(getString(R.string.update_available, latest), getString(R.string.update_install), { startUpdate() }, autoHide = false)
-                    asked && latest != null -> notice(getString(R.string.update_none, BuildConfig.VERSION_NAME))
-                    asked -> notice(getString(R.string.update_failed_download))
+                    latest != null -> notice(getString(R.string.update_none, BuildConfig.VERSION_NAME))
+                    else -> notice(getString(R.string.update_failed_download))
                 }
             }
         }
     }
 
-    private fun startUpdate() {
+    fun startUpdate() {
         if (!packageManager.canRequestPackageInstalls()) {
             // Android demande d'autoriser l'application à installer : on y envoie la personne, puis on reprend.
             updateAfterPermission = true
@@ -487,6 +569,7 @@ class MainActivity : Activity() {
             }
             return
         }
+        UpdateCheck.clear(this)
         showBanner(getString(R.string.update_downloading), null, null, autoHide = false)
         val server = config.server()
         val pem = config.caPem
@@ -553,6 +636,7 @@ class MainActivity : Activity() {
     private fun hideOverlay() {
         overlay?.let { root.removeView(it) }
         overlay = null
+        settings = null
     }
 
     private fun screen(build: (LinearLayout) -> Unit): View {
@@ -655,10 +739,16 @@ class MainActivity : Activity() {
     companion object {
         const val STORAGE_PERMISSION = 41
         private const val PICK_FILES = 42
+        private const val NOTIFY_PERMISSION = 43
+        /** Une activité de l'application est au premier plan (UpdateCheck ne notifie pas alors). */
+        @Volatile var inFront = false
         private const val SCHEME = "locoadmin"
         /** Marque de l'application dans son User-Agent (le portail la reconnaît). */
         const val AGENT_TOKEN = "LocoAdmin"
         private const val SETUP = "setup"
         private const val ERROR = "error"
+        private const val SETTINGS = "settings"
+        /** Raccourci « Paramètres » de l'icône de l'application (res/xml/shortcuts.xml). */
+        const val ACTION_SETTINGS = "org.loco.admin.SETTINGS"
     }
 }

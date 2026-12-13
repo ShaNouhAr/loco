@@ -17,6 +17,11 @@ from flask import Response, current_app, g, jsonify, request
 from . import apksign, app, config, fleet
 
 NAME = "loco-admin"
+# Application à partir de laquelle « locoadmin://install » lance la mise à jour d'un coup (avant : « locoadmin://update »,
+# qui la cherche puis la propose dans un bandeau).
+INSTALL_LINK_FROM = (2, 232, 0)
+# Application qui a son écran de paramètres (« locoadmin://settings ») : connexion biométrique, mises à jour, serveur.
+SETTINGS_FROM = (2, 232, 0)
 # Marque de l'application dans son User-Agent (« LocoAdmin/2.230.0 », voir MainActivity.AGENT_TOKEN).
 AGENT_RE = re.compile(r"\bLocoAdmin/(\d{1,4}\.\d{1,4}\.\d{1,4})\b")
 
@@ -51,17 +56,25 @@ def page_kind():
 
 @app.context_processor
 def _in_app():
-    """Pages ouvertes dans l'application : in_app (bouton de connexion par biométrie, panneau de Mon compte) et le genre
-    de la page ; rien pour un navigateur."""
-    if app_version() is None:
+    """Pages ouvertes dans l'application : in_app (bouton de connexion par biométrie, panneau de Mon compte), le genre
+    de la page et, si l'application est plus ancienne que loco, la version à installer (app_update) et le lien qui la
+    lance (note en haut des pages, base.html) ; rien pour un navigateur."""
+    version = app_version()
+    if version is None:
         return {}
-    return {"in_app": True, "app_page": page_kind()}
+    context = {"in_app": True, "app_page": page_kind(), "app_settings": _parts(version) >= SETTINGS_FROM}
+    if _older(version):
+        context["app_update"] = config.VERSION
+        context["app_update_link"] = "locoadmin://install" if _parts(version) >= INSTALL_LINK_FROM else "locoadmin://update"
+    return context
+
+
+def _parts(version):
+    return tuple(int(x) for x in version.split("."))
 
 
 def _older(version):
-    def parts(v):
-        return tuple(int(x) for x in v.split("."))
-    return parts(version) < parts(config.VERSION)
+    return _parts(version) < _parts(config.VERSION)
 
 
 def panel():

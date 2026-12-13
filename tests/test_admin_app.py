@@ -151,8 +151,9 @@ class TestAccountPanel(AdminAppTest):
 
     def test_inside_an_up_to_date_app_no_update_is_announced(self):
         html, _prefetch = self.page(f"Mozilla/5.0 LocoAdmin/{config.VERSION}")
-        self.assertIn('href="locoadmin://update"', html)
+        self.assertIn('href="locoadmin://settings"', html)       # 2.232 et après : la recherche est dans les paramètres
         self.assertNotIn("Une version plus récente de l'application est disponible", html)
+        self.assertNotIn('href="locoadmin://install"', html)
 
     def test_the_user_menu_leads_to_the_app_tab(self):
         html, _prefetch = self.page()
@@ -259,6 +260,92 @@ class TestBiometricSignInMarks(unittest.TestCase):
         html = browser.c.get("/account").get_data(as_text=True)
         self.assertNotIn("data-app-vault", html)
         self.assertIn("Application web", html)
+
+
+class TestUpdateNote(unittest.TestCase):
+    """Application plus ancienne que loco : une note en haut des pages du portail propose sa mise à jour, jusqu'à ce
+    qu'on la ferme pour cette version ; « locoadmin://install » pour les applications qui savent l'installer d'un coup,
+    « locoadmin://update » pour les plus anciennes. Rien dans un navigateur, ni pour une application à jour."""
+
+    def setUp(self):
+        fixture.reset_failures()
+        self.addCleanup(fixture.reset_failures)
+
+    def page(self, agent, path="/fleet"):
+        b = fixture.Browser()
+        if agent:
+            b.c.environ_base["HTTP_USER_AGENT"] = agent
+        b.login("admin", fixture.ADMIN_PW)
+        return b.c.get(path).get_data(as_text=True)
+
+    def note(self, html):
+        m = re.search(r'<div class="note row-between app-update"[^>]*>.*?</div>', html, re.S)
+        return m.group(0) if m else None
+
+    def test_an_older_app_is_offered_its_update(self):
+        note = self.note(self.page("Mozilla/5.0 (Linux; Android 14; wv) LocoAdmin/2.231.0"))
+        self.assertIsNotNone(note)
+        self.assertIn('data-dismissible="app-update"', note)
+        self.assertIn(f'data-token="{config.VERSION}"', note)
+        self.assertIn(f"Nouvelle version de l'application loco : {config.VERSION}.", note)
+        self.assertIn('href="locoadmin://update"', note)          # 2.231 : chercher puis proposer
+        self.assertIn("data-dismiss", note)
+
+    def test_a_recent_app_installs_in_one_go(self):
+        with mock.patch.object(config, "VERSION", "2.233.0"):
+            note = self.note(self.page("Mozilla/5.0 LocoAdmin/2.232.0"))
+        self.assertIn('href="locoadmin://install"', note)
+        self.assertIn('data-token="2.233.0"', note)
+
+    def test_nothing_for_an_app_up_to_date_nor_for_a_browser(self):
+        self.assertIsNone(self.note(self.page(f"Mozilla/5.0 LocoAdmin/{config.VERSION}")))
+        self.assertIsNone(self.note(self.page(None)))
+
+    def test_my_account_keeps_its_own_offer(self):
+        html = self.page("Mozilla/5.0 LocoAdmin/2.231.0", "/account")
+        self.assertIsNone(self.note(html))
+        self.assertIn('href="locoadmin://update"', html)            # onglet Application Android
+
+
+class TestAppSettingsEntry(unittest.TestCase):
+    """Application qui a son écran de paramètres (2.232.0 et après) : le menu du compte et Mon compte y mènent
+    (« locoadmin://settings ») ; une application plus ancienne et un navigateur gardent l'onglet Application Android."""
+
+    def setUp(self):
+        fixture.reset_failures()
+        self.addCleanup(fixture.reset_failures)
+
+    def page(self, agent, path="/fleet"):
+        b = fixture.Browser()
+        if agent:
+            b.c.environ_base["HTTP_USER_AGENT"] = agent
+        b.login("admin", fixture.ADMIN_PW)
+        return b.c.get(path).get_data(as_text=True)
+
+    def menu(self, html):
+        return re.search(r'<div class="menu-list" role="menu">.*?</div>\s*</details>', html, re.S).group(0)
+
+    def test_a_recent_app_opens_its_settings(self):
+        agent = f"Mozilla/5.0 LocoAdmin/{config.VERSION}"
+        menu = self.menu(self.page(agent))
+        self.assertIn('href="locoadmin://settings"', menu)
+        self.assertIn("Paramètres de l'application", menu)
+        self.assertNotIn("#application", menu)
+        account = self.page(agent, "/account")
+        self.assertRegex(account, r'<a class="btn primary" href="locoadmin://settings">')
+        self.assertNotIn('href="locoadmin://servers"', account)
+
+    def test_an_older_app_and_a_browser_keep_the_tab(self):
+        for agent in ("Mozilla/5.0 LocoAdmin/2.231.0", None):
+            menu = self.menu(self.page(agent))
+            self.assertIn('href="/account#application"', menu)
+            self.assertNotIn("locoadmin://settings", menu)
+
+    def test_an_outdated_recent_app_installs_from_my_account(self):
+        with mock.patch.object(config, "VERSION", "2.233.0"):
+            account = self.page("Mozilla/5.0 LocoAdmin/2.232.0", "/account")
+        self.assertIn('href="locoadmin://install"', account)
+        self.assertIn('href="locoadmin://settings"', account)
 
 
 class TestFileManagerBridge(unittest.TestCase):

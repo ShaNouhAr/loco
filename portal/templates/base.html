@@ -139,7 +139,8 @@
           <div class="menu-list" role="menu">
             <div class="menu-user"><strong>{{ current_user.username }}</strong><small>{{ _(roles.get(current_user.role, _("Profil indisponible"))) }}</small></div>
             <a class="menu-item" role="menuitem" href="{{ url_for('account') }}">{{ nav_icon('user') }}<span>{{ _("Mon compte") }}</span></a>
-            <a class="menu-item" role="menuitem" href="{{ url_for('account') }}#application">{{ nav_icon('android') }}<span>{{ _("Application Android") }}</span></a>
+            {% if app_settings %}<a class="menu-item" role="menuitem" href="locoadmin://settings">{{ nav_icon('settings') }}<span>{{ _("Paramètres de l'application") }}</span></a>
+            {% else %}<a class="menu-item" role="menuitem" href="{{ url_for('account') }}#application">{{ nav_icon('android') }}<span>{{ _("Application Android") }}</span></a>{% endif %}
             <hr>
             <div class="menu-label">{{ _("Langue") }}</div>
             <div class="lang-row">{{ language_choices() }}</div>
@@ -161,6 +162,17 @@
 </header>
 
 <main>
+  {# Application Android plus ancienne que loco : sa mise à jour, sur chaque page jusqu'à ce qu'on la ferme (pour cette
+     version) ; Mon compte la propose déjà dans son onglet Application Android. #}
+  {% if app_update and current_user and ep != 'account' %}
+  <div class="note row-between app-update" data-dismissible="app-update" data-token="{{ app_update }}">
+    <span>{{ _("Nouvelle version de l'application loco : %(v)s.", v=app_update) }}</span>
+    <span class="row">
+      <a class="btn sm primary" href="{{ app_update_link }}">{{ _("Mettre à jour") }}</a>
+      <button type="button" class="dlg-x" data-dismiss aria-label="{{ _('Fermer') }}" title="{{ _('Fermer') }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </span>
+  </div>
+  {% endif %}
   {% if adminnav and adminnav.on %}
   {% set current = namespace(count=0) %}
   {% for sec, ok, endpoint, on, icon, label, desc in admin_items if ok and sec == adminnav.on %}{% set current.count = current.count + 1 %}{% endfor %}

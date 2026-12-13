@@ -47,6 +47,15 @@ class SignIn(private val activity: MainActivity, private val vault: Vault) {
     private var prompting: CancellationSignal? = null
     private var unlockOnResume = false
     private var offerOnResume: (() -> Unit)? = null
+    /** Fenêtre « Enregistrer le mot de passe ? » ouverte (ou en attente du retour au premier plan). */
+    private var offering = false
+
+    /** Connexion ou proposition en cours : pas le moment de demander autre chose à la personne. */
+    fun busy() = sent != null || waiting != null || prompting != null || offering
+
+    /** Ce que la dernière page de loco a dit d'elle-même : genre (login, mfa, setup, portal) et compte. */
+    @Volatile var kind = ""
+        private set
 
     // --- Suivi des pages (fil principal) ---------------------------------------------------------------------------------
     fun pageStarted(address: String) {
@@ -72,9 +81,14 @@ class SignIn(private val activity: MainActivity, private val vault: Vault) {
             if (page == s.page) return                      // la page qui a envoyé le formulaire finit de charger
             if (page > s.page + 1) sent = null              // sa réponse est déjà passée : trop tard pour la reconnaître
         }
-        if (sent == null && waiting == null) return
         val number = page
-        view.evaluateJavascript(PAGE_STATE) { raw -> if (number == page) settle(parse(raw)) }
+        view.evaluateJavascript(PAGE_STATE) { raw ->
+            if (number != page) return@evaluateJavascript
+            val state = parse(raw)
+            kind = state?.kind ?: ""
+            if (sent != null || waiting != null) settle(state)
+            activity.pageKnown(kind)
+        }
     }
 
     fun resumed() {
@@ -146,6 +160,32 @@ class SignIn(private val activity: MainActivity, private val vault: Vault) {
 
     /** Le serveur configuré change : le mot de passe d'un autre serveur est oublié. */
     fun serversChanged() = vault.keepOnly(origins())
+
+    /** Activer la connexion biométrique : le prochain mot de passe accepté sera enregistré, après confirmation par la
+     *  biométrie, sans autre question. Le mot de passe ne se lit qu'à la connexion : session ouverte, on se reconnecte. */
+    fun enable() {
+        vault.declined = false
+        vault.enroll = true
+        when (kind) {
+            "portal", "setup" -> activity.relogin()
+            else -> activity.notice(activity.getString(R.string.enable_type_password))
+        }
+    }
+
+    /** Présentation de la connexion biométrique, une seule fois, sur la page de connexion ou une page du portail,
+     *  quand l'appareil la permet et que rien n'est enregistré. Vrai si elle s'affiche. */
+    fun introduce(kind: String): Boolean {
+        if (Build.VERSION.SDK_INT < 28 || busy() || !activity.resumedNow || (kind != "portal" && kind != "login")) return false
+        if (vault.introduced || vault.declined || vault.enroll || vault.entry() != null) return false
+        val capability = vault.capability() ?: return false
+        vault.introduced = true
+        offering = true
+        activity.ui.choose(activity, activity.getString(R.string.intro_title),
+            activity.getString(if (capability == Vault.Kind.DEVICE) R.string.intro_text_device else R.string.intro_text),
+            activity.getString(R.string.intro_enable), activity.getString(R.string.offer_later), activity.getString(R.string.intro_settings),
+            onPrimary = { enable() }, onTertiary = { activity.showSettings() }, onClosed = { offering = false })
+        return true
+    }
 
     // --- Connexion par biométrie ------------------------------------------------------------------------------------------
     private fun startUnlock(auto: Boolean) {
@@ -271,12 +311,18 @@ class SignIn(private val activity: MainActivity, private val vault: Vault) {
     private fun offer(user: String, password: String, changed: Boolean) {
         if (Build.VERSION.SDK_INT < 28) return
         val kind = vault.capability() ?: return
-        trace("proposition : ${kind.key}, changé $changed, refusée ${vault.declined}")
+        trace("proposition : ${kind.key}, changé $changed, refusée ${vault.declined}, activation ${vault.enroll}")
+        if (vault.enroll) {                                     // « Activer » : enregistré sans redemander
+            vault.enroll = false
+            if (activity.resumedNow) save(user, password, kind) else offerOnResume = { save(user, password, kind) }
+            return
+        }
         val entry = vault.usable(Config.origin(url ?: return))
         val same = entry != null && entry.user == user
         if (same && !changed) return                           // déjà enregistré pour ce compte
         if (!same && vault.declined) return
         val ask = { ask(user, password, kind, update = same, replacing = entry?.user?.takeIf { it != user }) }
+        offering = true
         if (activity.resumedNow) ask() else offerOnResume = ask
     }
 
@@ -295,7 +341,8 @@ class SignIn(private val activity: MainActivity, private val vault: Vault) {
             onTertiary = {
                 vault.declined = true
                 activity.notice(activity.getString(R.string.offer_never_done))
-            })
+            },
+            onClosed = { offering = false })
     }
 
     private fun save(user: String, password: String, kind: Vault.Kind) {

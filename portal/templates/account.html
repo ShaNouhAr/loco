@@ -220,9 +220,15 @@
       <p class="muted">{{ _("Cette page est ouverte dans l'application loco pour Android.") }}</p>
       {% if m.outdated %}<p class="note warn">{{ _("Une version plus récente de l'application est disponible : %(v)s.", v=m.version) }}</p>{% endif %}
       <div class="row">
+        {% if app_settings %}
+        <a class="btn {{ 'primary' if not m.outdated }}" href="locoadmin://settings">{{ _("Paramètres de l'application") }}</a>
+        {% if m.outdated %}<a class="btn primary" href="locoadmin://install">{{ _("Mettre à jour l'application") }}</a>{% endif %}
+        {% else %}
         <a class="btn {{ 'primary' if m.outdated }}" href="locoadmin://update">{{ _("Mettre à jour l'application") if m.outdated else _("Rechercher une mise à jour") }}</a>
         <a class="btn" href="locoadmin://servers">{{ _("Changer de serveur") }}</a>
+        {% endif %}
       </div>
+      {% if app_settings %}<span class="hint">{{ _("Connexion biométrique, notification des mises à jour et serveur se règlent aussi là ; un appui long sur l'icône de l'application y mène.") }}</span>{% endif %}
       {% else %}
       <p class="muted">{{ _("Le portail loco dans une application Android : plein écran, connexion par biométrie, téléchargements enregistrés sur le téléphone, mise à jour proposée quand loco change de version.") }}</p>
       <div class="download">
