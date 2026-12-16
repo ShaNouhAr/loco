@@ -2,6 +2,10 @@
 
 # Changelog
 
+## 2.232.1 — 2026-12-16
+
+- **The portal opened by its name gets live updates again.** When loco serves an imported or enterprise certificate for the portal's name (SNI), it builds that name's nginx block from the portal's own. Since 2.216.1, a `#` inside the "address not allowed" page (CSS colors) was read as a comment, so the block was no longer found: installations and updates kept the old copy, without the locations added since — the live channel `/live/ws` among them, so pages opened by name fell back to polling. A fresh installation or a restore on a new server got no block at all, and browsers showed a certificate warning for the name. Quoted strings no longer count, and the block is regenerated at every installation or update.
+
 ## 2.232.0 — 2026-12-14
 
 - **Android app settings.** The portal app gets its own settings screen: a long press on its icon (*Settings*), its information in Android, *App settings* in the portal's account menu or *My account › Android app*. Biometric sign-in can be turned on or off there — turning it on asks to sign in again once, and the password is saved right away with a fingerprint, without another question —, the app version checked and installed, update notifications chosen, and the server and its authority read or changed. At its first launch, the app presents biometric sign-in once (*Turn on*, *Later*, *App settings*).

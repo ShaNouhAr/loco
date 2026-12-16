@@ -2,6 +2,10 @@
 
 # Journal des versions
 
+## 2.232.1 — 2026-12-16
+
+- **Le portail ouvert par son nom retrouve les mises à jour en direct.** Quand loco sert un certificat importé ou d'entreprise pour le nom du portail (SNI), il construit le bloc nginx de ce nom à partir de celui du portail. Depuis la 2.216.1, un `#` dans la page « adresse non autorisée » (couleurs CSS) était lu comme un commentaire : le bloc n'était plus retrouvé, et installations et mises à jour gardaient l'ancienne copie, sans les emplacements ajoutés depuis — dont le canal en direct `/live/ws` : les pages ouvertes par le nom retombaient sur le relevé périodique. Une installation neuve ou une restauration sur un nouveau serveur n'avait aucun bloc, et les navigateurs affichaient une alerte de certificat pour le nom. Les chaînes entre guillemets ne comptent plus, et le bloc est régénéré à chaque installation ou mise à jour.
+
 ## 2.232.0 — 2026-12-14
 
 - **Paramètres de l'application Android.** L'application du portail a son écran de paramètres : appui long sur son icône (*Paramètres*), ses informations dans Android, *Paramètres de l'application* dans le menu du compte du portail ou *Mon compte › Application Android*. On y active ou coupe la connexion biométrique — l'activer demande de se reconnecter une fois, et le mot de passe est enregistré aussitôt par l'empreinte, sans autre question —, on y cherche et installe la version de l'application, on y choisit la notification des mises à jour, et on y lit ou change le serveur et son autorité. À son premier lancement, l'application présente une fois la connexion biométrique (*Activer*, *Plus tard*, *Paramètres de l'application*).

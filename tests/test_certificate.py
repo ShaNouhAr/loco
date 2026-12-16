@@ -126,6 +126,35 @@ class CertTest(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.tls, "imported.crt")))
         self.assertFalse(os.path.exists(locoadmin.SNI_SITE))
 
+    def test_the_shipped_portal_configuration_is_read_whole(self):
+        """La vraie configuration du portail (conf/nginx-portal.conf) : sa page « adresse non autorisée » contient du
+        CSS (« color:#222 », accolades) dans une chaîne. Le bloc servi par nom doit être régénéré avec tous les
+        emplacements du portail, canal en direct compris (sinon : bloc introuvable, copie périmée gardée)."""
+        shipped = (pathlib.Path(__file__).resolve().parent.parent / "conf" / "nginx-portal.conf").read_text()
+        self.assertIn("color:#222", shipped)
+        shipped = shipped.replace("/etc/loco/tls", self.tls)
+        block = locoadmin._https_block(shipped)
+        self.assertIn(os.path.join(self.tls, "server.crt"), block)
+        self.assertIn("location = /live/ws", block)
+        self.assertIn("location @loco_refused", block)
+        pathlib.Path(self.site).write_text(shipped)
+        locoadmin.import_cert({"upload": self.external(["loco.example.org"])}, log=lambda *_: None)
+        sni = self.text(locoadmin.SNI_SITE)
+        self.assertIn("server_name loco.example.org;", sni)
+        self.assertIn("location = /live/ws", sni)
+        self.assertIn(os.path.join(self.tls, "imported.crt"), sni)
+
+    def test_strings_neither_comment_nor_open_blocks(self):
+        text = ('server {\n    listen 8443 ssl;\n    ssl_certificate /etc/loco/tls/server.crt;\n'
+                '    location @refused { return 403 "<style>a{color:#222}b{x:1}</style>"; }  # fin\n'
+                "    add_header X-Note 'pas un # commentaire {';\n"
+                '    location ~ "^/x/[0-9a-f]{32,}$" { return 404; }\n}\nserver {\n    listen 8088;\n}\n')
+        block = locoadmin._https_block(text.replace("/etc/loco/tls", self.tls))
+        self.assertTrue(block.startswith("server {"))
+        self.assertTrue(block.rstrip().endswith("}"))
+        self.assertIn("[0-9a-f]{32,}", block)
+        self.assertNotIn("8088", block)
+
     def test_wildcard_coverage(self):
         self.assertTrue(locoadmin._name_covers("*.example.org", "loco.example.org"))
         self.assertFalse(locoadmin._name_covers("*.example.org", "a.b.example.org"))

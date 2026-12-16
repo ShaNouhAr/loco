@@ -2044,11 +2044,18 @@ def _reload_nginx(log):
     return _run(["nginx", "-s", "reload"], log) == 0                # Alpine : nginx lancé par supervisord
 
 
+# Chaîne nginx entre guillemets (avec ses échappements) : ni « # » ni accolade n'y ont de sens pour la structure.
+NGINX_STRING_RE = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'')
+
+
 def _https_block(text):
-    """Bloc « server { … } » HTTPS du portail (celui qui sert /etc/loco/tls/server.crt)."""
+    """Bloc « server { … } » HTTPS du portail (celui qui sert /etc/loco/tls/server.crt). Une chaîne entre guillemets
+    ne compte ni comme commentaire ni comme bloc : la page « adresse non autorisée » du portail contient du CSS
+    (« color:#222 », accolades) ; lu comme un commentaire, ce « # » cachait la fin du bloc, et le bloc servi par nom
+    (SNI) n'était plus régénéré (2.216.1 à 2.232.0)."""
     lines, depth, start = text.splitlines(keepends=True), 0, None
     for i, line in enumerate(lines):
-        code = line.split("#", 1)[0]
+        code = NGINX_STRING_RE.sub('""', line).split("#", 1)[0]
         if depth == 0 and re.match(r"\s*server\s*\{", code):
             start = i
         depth += code.count("{") - code.count("}")

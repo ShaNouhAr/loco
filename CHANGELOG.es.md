@@ -2,6 +2,10 @@
 
 # Registro de cambios
 
+## 2.232.1 — 2026-12-16
+
+- **El portal abierto por su nombre recupera las actualizaciones en directo.** Cuando loco sirve un certificado importado o de empresa para el nombre del portal (SNI), construye el bloque nginx de ese nombre a partir del del portal. Desde la 2.216.1, un `#` en la página «dirección no autorizada» (colores CSS) se leía como un comentario: el bloque ya no se encontraba, y las instalaciones y actualizaciones conservaban la copia antigua, sin las ubicaciones añadidas desde entonces — entre ellas el canal en directo `/live/ws`: las páginas abiertas por el nombre volvían a la consulta periódica. Una instalación nueva o una restauración en un servidor nuevo no tenía ningún bloque, y los navegadores mostraban una alerta de certificado para el nombre. Las cadenas entre comillas ya no cuentan, y el bloque se regenera en cada instalación o actualización.
+
 ## 2.232.0 — 2026-12-14
 
 - **Ajustes de la aplicación Android.** La aplicación del portal tiene su pantalla de ajustes: pulsación larga en su icono (*Ajustes*), su información en Android, *Ajustes de la aplicación* en el menú de la cuenta del portal o *Mi cuenta › Aplicación Android*. Allí se activa o desactiva el inicio de sesión biométrico — activarlo pide volver a iniciar sesión una vez, y la contraseña se guarda en el acto con la huella, sin otra pregunta —, se busca e instala la versión de la aplicación, se elige el aviso de las actualizaciones y se consultan o cambian el servidor y su autoridad. En su primer arranque, la aplicación presenta una vez el inicio de sesión biométrico (*Activar*, *Más tarde*, *Ajustes de la aplicación*).
