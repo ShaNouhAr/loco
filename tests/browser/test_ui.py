@@ -580,6 +580,20 @@ class TestContainersInMyFleet(BrowserTest):
         self.assertEqual(self.page.evaluate("(w => w.scrollWidth - w.clientWidth)(document.querySelector(%r).closest('.table-wrap'))" % table), 0)
         self.assertLessEqual(self.overflow(), 0)
 
+    def test_only_the_device_changing_state_lights_up(self):
+        # Le LXC arrêté partage le lien du nœud et son voyant gris n'a pas de classe de couleur.
+        add_devices(1, prefix="portable", last_seen=stamp(3))
+        self.page.goto("/fleet")
+        rows = self.page.locator("#fleet-table tbody")
+        expect(rows.locator(".px-row a.host")).to_have_attribute("href", f"/proxmox/{self.host}")
+        expect(rows.locator(f'.lxc-row[data-key="lxc-{self.host}-111"] a.host')).to_have_attribute("href", f"/proxmox/{self.host}")
+        for seen, state in ((stamp(), "ok"), (stamp(3), "err")):
+            with transaction() as conn:
+                conn.execute("UPDATE devices SET last_seen=? WHERE hostname='portable-000'", (seen,))
+            light = rows.locator("tr", has_text="portable-000").locator(".device-availability")
+            expect(light).to_have_class(re.compile(r"\b" + state + r"\b"), timeout=LONG)
+            self.assertEqual(rows.locator("tr.changed a.host").all_text_contents(), ["portable-000"])
+
     def test_managed_containers_are_in_my_fleet_and_fit(self):
         for width in (1440, 1024, 760, 390):
             with self.subTest(width=width):

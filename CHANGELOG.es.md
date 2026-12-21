@@ -2,6 +2,10 @@
 
 # Registro de cambios
 
+## 2.232.2 — 2026-12-21
+
+- **Mi parque solo resalta las filas que cambian.** Un indicador gris podía hacer que una fila parpadeara al actualizar la página por primera vez. Un servidor Proxmox y sus contenedores LXC también podían parpadear en cada actualización si compartían el mismo enlace. Ahora cada fila usa su propio identificador y los espacios de más en el código HTML del indicador ya no activan la animación.
+
 ## 2.232.1 — 2026-12-16
 
 - **El portal abierto por su nombre recupera las actualizaciones en directo.** Cuando loco sirve un certificado importado o de empresa para el nombre del portal (SNI), construye el bloque nginx de ese nombre a partir del del portal. Desde la 2.216.1, un `#` en la página «dirección no autorizada» (colores CSS) se leía como un comentario: el bloque ya no se encontraba, y las instalaciones y actualizaciones conservaban la copia antigua, sin las ubicaciones añadidas desde entonces — entre ellas el canal en directo `/live/ws`: las páginas abiertas por el nombre volvían a la consulta periódica. Una instalación nueva o una restauración en un servidor nuevo no tenía ningún bloque, y los navegadores mostraban una alerta de certificado para el nombre. Las cadenas entre comillas ya no cuentan, y el bloque se regenera en cada instalación o actualización.

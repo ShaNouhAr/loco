@@ -2,6 +2,10 @@
 
 # Journal des versions
 
+## 2.232.2 — 2026-12-21
+
+- **Mon parc n’éclaire que les lignes qui changent.** Un voyant gris pouvait faire clignoter une ligne à la première actualisation. Un serveur Proxmox et ses conteneurs LXC pouvaient aussi clignoter à chaque actualisation quand ils partageaient le même lien. Chaque ligne utilise désormais son propre identifiant et les espaces superflus dans le code HTML du voyant ne déclenchent plus d’animation.
+
 ## 2.232.1 — 2026-12-16
 
 - **Le portail ouvert par son nom retrouve les mises à jour en direct.** Quand loco sert un certificat importé ou d'entreprise pour le nom du portail (SNI), il construit le bloc nginx de ce nom à partir de celui du portail. Depuis la 2.216.1, un `#` dans la page « adresse non autorisée » (couleurs CSS) était lu comme un commentaire : le bloc n'était plus retrouvé, et installations et mises à jour gardaient l'ancienne copie, sans les emplacements ajoutés depuis — dont le canal en direct `/live/ws` : les pages ouvertes par le nom retombaient sur le relevé périodique. Une installation neuve ou une restauration sur un nouveau serveur n'avait aucun bloc, et les navigateurs affichaient une alerte de certificat pour le nom. Les chaînes entre guillemets ne comptent plus, et le bloc est régénéré à chaque installation ou mise à jour.

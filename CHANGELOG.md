@@ -2,6 +2,10 @@
 
 # Changelog
 
+## 2.232.2 — 2026-12-21
+
+- **My fleet highlights only the rows that change.** A grey status indicator could make a row flash on the first refresh. Proxmox hosts and LXC containers that share a link could also flash on every refresh. Each row now uses its own identifier, and extra spaces in the indicator’s HTML no longer trigger an animation.
+
 ## 2.232.1 — 2026-12-16
 
 - **The portal opened by its name gets live updates again.** When loco serves an imported or enterprise certificate for the portal's name (SNI), it builds that name's nginx block from the portal's own. Since 2.216.1, a `#` inside the "address not allowed" page (CSS colors) was read as a comment, so the block was no longer found: installations and updates kept the old copy, without the locations added since — the live channel `/live/ws` among them, so pages opened by name fell back to polling. A fresh installation or a restore on a new server got no block at all, and browsers showed a certificate warning for the name. Quoted strings no longer count, and the block is regenerated at every installation or update.

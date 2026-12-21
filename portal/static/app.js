@@ -2573,11 +2573,14 @@
 
     // Lignes nouvelles ou modifiées : éclairées un instant. Ce qui fait l'état d'une ligne : son texte et ses voyants, sans ce
     // qui bouge à chaque contact ([data-quiet] : heure du dernier contact, jauges).
-    var rowKey = function (row) { var a = $("a.host, a.strong-link", row); return a ? a.getAttribute("href") : ""; };
+    // Même clé que pour la fusion : plusieurs conteneurs LXC peuvent pointer vers le même nœud Proxmox.
+    var rowKey = function (row) { return $("a.host, a.strong-link", row) ? morphKey(row) : ""; };
     var shape = function (row) {
       var copy = row.cloneNode(true);
       $$("[data-quiet]", copy).forEach(function (q) { q.parentNode.removeChild(q); });
-      return copy.textContent.replace(/\s+/g, " ") + "|" + $$(".st", copy).map(function (s) { return s.getAttribute("class"); }).join(",");
+      // syncAttrs normalise les espaces (notamment « st » suivi d'un espace pour un voyant gris).
+      var lights = $$(".st", copy).map(function (s) { return Array.from(s.classList).sort().join(" "); });
+      return copy.textContent.replace(/\s+/g, " ") + "|" + lights.join(",");
     };
     var put = function (name, html, forced) {
       var z = zoneNamed(name);
