@@ -824,6 +824,12 @@ class TestUpdateButtons(SoftwareTest):
         self.assertEqual((winget_only["action"], winget_only["only"], winget_only["software"]), ("update", {"updates": []}, ["Example.Tool"]))
         self.assertNotIn("apps", winget_only)
 
+    def test_the_buttons_of_a_row_come_back_to_the_list(self):
+        agent = self.both()
+        self.assertEqual(self.row(agent).count('name="return" value="/fleet?"'), 3)
+        r = self.queue(agent.uid, "update", scope="software", **{"return": "/fleet?voir=logiciels"})
+        self.assertTrue(r.headers["Location"].endswith("/fleet?voir=logiciels"))
+
     def test_software_on_a_device_without_any_queues_nothing(self):
         agent = self.machine(software=[], updates=[self.KB])
         self.queue(agent.uid, "update", scope="software")

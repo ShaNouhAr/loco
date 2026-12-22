@@ -2,6 +2,11 @@
 
 # Changelog
 
+## 2.233.1 — 2026-12-22
+
+- **Updating a device from My fleet keeps you on the list.** The update buttons of a row used to open the device's page. The page and its filters now stay in place, and the row shows that the update is waiting.
+- **More discreet icons on the update buttons.** They are smaller, thinner and greyed, and take the color of the text on hover.
+
 ## 2.233.0 — 2026-12-22
 
 - **My fleet: three update buttons, each with its icon.** Each device now offers *Update everything*, *Update system* and *Update software*; when only one kind of update is pending, only the useful button is shown. The bar of selected devices has the same three buttons. *Update software* covers Windows devices (loco catalog and winget) and never starts Windows Update; when both sources have updates, two actions appear in the tracking.

@@ -2,6 +2,11 @@
 
 # Registro de cambios
 
+## 2.233.1 — 2026-12-22
+
+- **Actualizar un equipo desde Mi parque ya no sale de la lista.** Los botones de actualización de una fila abrían la ficha del equipo. Ahora la página y sus filtros se mantienen, y la fila indica que la actualización está en espera.
+- **Iconos más discretos en los botones de actualización.** Son más pequeños, más finos y grises, y toman el color del texto al pasar el cursor.
+
 ## 2.233.0 — 2026-12-22
 
 - **Mi parque: tres botones de actualización, cada uno con su icono.** Cada equipo ofrece *Actualizar todo*, *Actualizar sistema* y *Actualizar programas*; si solo hay un tipo de actualización pendiente, solo aparece el botón útil. La barra de equipos seleccionados tiene los mismos tres botones. *Actualizar programas* se aplica a los equipos Windows (catálogo de loco y winget) y nunca inicia Windows Update; si ambas fuentes tienen actualizaciones, aparecen dos acciones en el seguimiento.

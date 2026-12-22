@@ -2298,6 +2298,10 @@ a.metric-link:hover { text-decoration: none; border-color: var(--line-2); backgr
    opérations avec leur journal côte à côte, source repliée. */
 .btn .ui-icon, .menu-item .ui-icon { width: 16px; height: 16px; flex: none; }
 .menu-item .ui-icon { color: var(--text-3); }
+/* Boutons de mise à jour de Mon parc : icône en retrait du texte, qui reprend sa couleur au survol. */
+.upd-btn .ui-icon { width: 14px; height: 14px; stroke-width: 1.5; color: var(--text-3); }
+.upd-btn:hover .ui-icon, .upd-btn:focus-visible .ui-icon { color: inherit; }
+.upd-btn.primary .ui-icon { color: inherit; opacity: .6; }
 .upd-overview { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .upd-card { display: flex; flex-direction: column; gap: 16px; min-width: 0; padding: 20px 22px 18px; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); box-shadow: var(--shadow-card); }
 .upd-card.is-new { border-color: color-mix(in srgb, var(--accent) 38%, var(--line)); background: radial-gradient(130% 100% at 100% 0%, color-mix(in srgb, var(--accent) 8%, transparent), transparent 62%), var(--bg); }

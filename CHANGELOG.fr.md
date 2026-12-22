@@ -2,6 +2,11 @@
 
 # Journal des versions
 
+## 2.233.1 — 2026-12-22
+
+- **Mettre à jour un poste depuis Mon parc ne quitte plus la liste.** Les boutons de mise à jour d’une ligne ouvraient la fiche du poste. La page et ses filtres restent désormais en place, et la ligne indique que la mise à jour est en attente.
+- **Icônes plus discrètes sur les boutons de mise à jour.** Elles sont plus petites, plus fines et grisées, et reprennent la couleur du texte au survol.
+
 ## 2.233.0 — 2026-12-22
 
 - **Mon parc : trois boutons de mise à jour, chacun avec son icône.** Chaque poste propose *Tout mettre à jour*, *Mettre à jour système* et *Mettre à jour logiciels* ; quand un seul type de mise à jour est en attente, seul le bouton utile s’affiche. La barre des postes cochés a les trois mêmes boutons. *Mettre à jour logiciels* concerne les postes Windows (catalogue de loco et winget) et ne lance jamais Windows Update ; si les deux sources ont des mises à jour, deux actions apparaissent dans le suivi.

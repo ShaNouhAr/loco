@@ -533,6 +533,14 @@ class TestFleetFitsItsFrame(BrowserTest):
                 self.assertEqual(self.page.evaluate("(w => w.scrollWidth - w.clientWidth)(document.querySelector('#fleet-table').closest('.table-wrap'))"), 0)
                 self.assertLessEqual(self.overflow(), 0)
 
+    def test_an_update_button_stays_on_the_list(self):
+        self.page.goto("/fleet?q=thomas-voyage")
+        row = self.page.locator("#fleet-table tr", has_text="thomas-voyage")
+        row.get_by_role("button", name="Mettre à jour logiciels").click()
+        expect(row).to_contain_text("mise à jour en attente")
+        expect(row.locator(".upd-btn")).to_have_count(0)
+        self.assertEqual(self.page.url, BASE + "/fleet?q=thomas-voyage")                      # même page, même filtre
+
 
 class TestContainersInMyFleet(BrowserTest):
     """Conteneurs LXC d'un Proxmox relié, choisis sur la page du serveur : ceux que loco gère sont dans Mon parc (poste
