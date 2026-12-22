@@ -2,6 +2,11 @@
 
 # Registro de cambios
 
+## 2.233.0 — 2026-12-22
+
+- **Mi parque: tres botones de actualización, cada uno con su icono.** Cada equipo ofrece *Actualizar todo*, *Actualizar sistema* y *Actualizar programas*; si solo hay un tipo de actualización pendiente, solo aparece el botón útil. La barra de equipos seleccionados tiene los mismos tres botones. *Actualizar programas* se aplica a los equipos Windows (catálogo de loco y winget) y nunca inicia Windows Update; si ambas fuentes tienen actualizaciones, aparecen dos acciones en el seguimiento.
+- **Mi parque ya no muestra *Despertar*.** Ahora un equipo se despierta desde su propia ficha. Los contenedores LXC detenidos conservan su botón *Iniciar* en la lista, pero ya no se pueden iniciar varios a la vez desde la selección.
+
 ## 2.232.2 — 2026-12-21
 
 - **Mi parque solo resalta las filas que cambian.** Un indicador gris podía hacer que una fila parpadeara al actualizar la página por primera vez. Un servidor Proxmox y sus contenedores LXC también podían parpadear en cada actualización si compartían el mismo enlace. Ahora cada fila usa su propio identificador y los espacios de más en el código HTML del indicador ya no activan la animación.

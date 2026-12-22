@@ -81,7 +81,7 @@ distribués ; supprimer le groupe aussi.
   mise à jour de l'agent ou un inventaire en cours laissent *Mettre à jour*).
   Ces actions utilisent une liste fermée ; les administrateurs disposent aussi du terminal interactif décrit ci-dessous.
 - **Postes cochés dans Mon parc** : une barre dit combien de postes sont sélectionnés (sur toutes les pages) et propose
-  *Réveiller*, *Redémarrer* et *Mettre à jour* ; le menu *Plus* ajoute *Mettre à jour puis redémarrer si nécessaire* et
+  *Redémarrer*, *Mettre à jour système*, *Mettre à jour logiciels* et *Tout mettre à jour* ; le menu *Plus* ajoute *Mettre à jour puis redémarrer si nécessaire* et
   *Activer le réveil à distance*. Un poste qui redémarre déjà, change de version du système, ou un appareil Android, est
   laissé de côté et compté. Droits : ceux de chaque action sur un poste. Un poste hors ligne n'affiche pas
   « redémarrage nécessaire » et n'est pas compté parmi les redémarrages à faire : éteint, il redémarre en se
@@ -305,9 +305,11 @@ chemin : poste, tout le parc, vagues, planifications, assistants IA. Sur le post
 impose. Avec DNF, seules les mises à jour lancées par loco sont concernées. Un logiciel mis à jour par winget (Windows) se bloque
 par son nom ou son identifiant winget (« VLC* », « 7zip.* »). Flatpak et logiciels du catalogue de loco ne sont pas concernés.
 
-**Système seulement** : *Tout mettre à jour* et le menu *Plus* d'une sélection peuvent ne mettre à jour que le système
-(Windows Update, APT, DNF, Flatpak), sans les logiciels ; les postes qui n'ont que des logiciels en retard ne sont pas
-concernés.
+**Système ou logiciels seulement** : dans Mon parc, chaque ligne et la barre des postes cochés proposent *Tout mettre à
+jour*, *Mettre à jour système* (Windows Update, APT, DNF, Flatpak, sans les logiciels) et *Mettre à jour logiciels* (postes
+Windows : catalogue de loco et winget, sans Windows Update). Une ligne n'affiche que le bouton utile quand un seul type de
+mise à jour est en attente. La fenêtre *Tout mettre à jour* du haut de la page peut aussi se limiter au système ; les postes
+qui n'ont que des logiciels en retard ne sont alors pas concernés.
 
 **Actions interrompues** : les agents (2.225.0 et plus) gardent sur le disque l'action en cours et leurs comptes
 rendus (`%ProgramData%\loco-client\current.json` et `results.json` sous Windows, `/var/lib/loco-client/` sous
@@ -337,7 +339,7 @@ que rien ne parte :
 
 L'agent loco lui-même se retire avec *Retirer l'agent*. L'outil MCP `uninstall_software` fait la même chose.
 
-**Réveiller un poste éteint** (Wake-on-LAN) : bouton *Réveiller* dans Mon parc et sur la fiche du poste. Il n'apparaît que si
+**Réveiller un poste éteint** (Wake-on-LAN) : bouton *Réveiller* sur la fiche du poste. Il n'apparaît que si
 le poste a une carte Ethernet branchée à son dernier contact, jamais en Wi-Fi, et si le serveur ou un poste allumé est sur le
 même réseau : un paquet de réveil ne traverse pas les routeurs. La fiche indique les cartes du poste et, sinon, pourquoi le
 réveil n'est pas disponible. *Activer le réveil* (fiche du poste, ou sélection) demande à l'agent de l'activer sur ses cartes

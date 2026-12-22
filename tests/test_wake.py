@@ -408,7 +408,7 @@ class WakeTest(FleetTest):
         return html.unescape(self.admin.c.get(f"/fleet/{self.row(agent)['id']}").get_data(as_text=True))
 
     def offered(self, agent):
-        page = self.fleet_page()
+        page = self.device_page(agent)                       # le réveil se demande depuis la fiche, plus depuis Mon parc
         action = f'/fleet/{self.row(agent)["id"]}/action'
         return any(action in part and 'value="wake"' in part for part in page.split("<form "))
 

@@ -80,7 +80,7 @@ handed out; deleting the group does too.
   progress leaves *Update* available).
   These actions use a closed list; administrators also have the interactive terminal described below.
 - **Devices ticked in My fleet**: a bar says how many devices are selected (across all pages) and offers
-  *Wake*, *Restart* and *Update*; the *More* menu adds *Update, then restart if needed* and
+  *Restart*, *Update system*, *Update software* and *Update everything*; the *More* menu adds *Update, then restart if needed* and
   *Turn on remote wake*. A device that is already restarting or changing its system version, or an Android device, is
   left out and counted. Rights: those of each action on a device. An offline device does not show
   "restart required" and is not counted among the restarts to do: switched off, it restarts when powered on;
@@ -301,8 +301,11 @@ path: device, whole fleet, waves, schedules, AI assistants. On the device, Debia
 enforces. With DNF, only the updates started by loco are concerned. An application updated by winget (Windows) is blocked
 by its name or its winget identifier ("VLC*", "7zip.*"). Flatpak and loco's catalog software are not concerned.
 
-**System only**: *Update everything* and the *More* menu of a selection can update the system alone (Windows Update,
-APT, DNF, Flatpak), without software; devices with only software behind are left out.
+**System or software only**: in My fleet, each row and the bar of selected devices offer *Update everything*, *Update
+system* (Windows Update, APT, DNF, Flatpak, without software) and *Update software* (Windows devices: loco catalog and
+winget, without Windows Update). A row only shows the useful button when a single kind of update is pending. The
+*Update everything* window at the top of the page can also be limited to the system; devices with only software behind are
+then left out.
 
 **Interrupted actions**: the agents (2.225.0 and later) keep the action in progress and their reports on disk
 (`%ProgramData%\loco-client\current.json` and `results.json` on Windows, `/var/lib/loco-client/` on Linux). A
@@ -329,7 +332,7 @@ agent stops an installer after 30 minutes.
 
 The loco agent itself is removed with *Remove the agent*. The MCP tool `uninstall_software` does the same.
 
-**Waking a device that is off** (Wake-on-LAN): *Wake* button in My fleet and on the device's page. It only appears if
+**Waking a device that is off** (Wake-on-LAN): *Wake* button on the device's page. It only appears if
 the device had a connected Ethernet card at its last contact, never over Wi-Fi, and if the server or a device that is on is on the
 same network: a wake-up packet does not cross routers. The device's page shows its cards and, otherwise, why
 wake is not available. *Enable wake* (device page, or selection) asks the agent to turn it on for its Ethernet

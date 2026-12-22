@@ -81,7 +81,7 @@ distribuidos; eliminar el grupo también.
   agente o un inventario en curso dejan *Actualizar*).
   Estas acciones usan una lista cerrada; los administradores disponen además del terminal interactivo descrito más abajo.
 - **Equipos marcados en Mi parque**: una barra indica cuántos equipos están seleccionados (en todas las páginas) y ofrece
-  *Despertar*, *Reiniciar* y *Actualizar*; el menú *Más* añade *Actualizar y luego reiniciar si es necesario* y
+  *Reiniciar*, *Actualizar sistema*, *Actualizar programas* y *Actualizar todo*; el menú *Más* añade *Actualizar y luego reiniciar si es necesario* y
   *Activar el encendido remoto*. Un equipo que ya se está reiniciando o cambiando de versión del sistema, o un dispositivo Android,
   se deja aparte y se cuenta. Permisos: los de cada acción sobre un equipo. Un equipo sin conexión no muestra
   «reinicio necesario» y no se cuenta entre los reinicios pendientes: apagado, se reinicia al encenderse;
@@ -304,8 +304,11 @@ camino: equipo, todo el parque, oleadas, programaciones, asistentes de IA. En el
 impone. Con DNF, solo se ven afectadas las actualizaciones lanzadas por loco. Un programa actualizado por winget (Windows) se bloquea
 por su nombre o su identificador winget («VLC*», «7zip.*»). Flatpak y los programas del catálogo de loco no están afectados.
 
-**Solo el sistema**: *Actualizar todo* y el menú *Más* de una selección pueden actualizar solo el sistema (Windows
-Update, APT, DNF, Flatpak), sin los programas; los equipos que solo tienen programas atrasados no se incluyen.
+**Solo el sistema o solo los programas**: en Mi parque, cada fila y la barra de equipos seleccionados ofrecen *Actualizar
+todo*, *Actualizar sistema* (Windows Update, APT, DNF, Flatpak, sin los programas) y *Actualizar programas* (equipos
+Windows: catálogo de loco y winget, sin Windows Update). Una fila solo muestra el botón útil cuando hay un único tipo de
+actualización pendiente. La ventana *Actualizar todo* de la parte superior de la página también puede limitarse al sistema;
+los equipos que solo tienen programas atrasados no se incluyen entonces.
 
 **Acciones interrumpidas**: los agentes (2.225.0 y posteriores) guardan en el disco la acción en curso y sus informes
 (`%ProgramData%\loco-client\current.json` y `results.json` en Windows, `/var/lib/loco-client/` en Linux). Un informe
@@ -335,7 +338,7 @@ nada empiece:
 
 El propio agente loco se quita con *Retirar el agente*. La herramienta MCP `uninstall_software` hace lo mismo.
 
-**Despertar un equipo apagado** (Wake-on-LAN): botón *Despertar* en Mi parque y en la ficha del equipo. Solo aparece si
+**Despertar un equipo apagado** (Wake-on-LAN): botón *Despertar* en la ficha del equipo. Solo aparece si
 el equipo tenía una tarjeta Ethernet conectada en su último contacto, nunca por Wi-Fi, y si el servidor o un equipo encendido está en la
 misma red: un paquete de activación no atraviesa los routers. La ficha indica las tarjetas del equipo y, si no, por qué la
 activación no está disponible. *Activar la activación remota* (ficha del equipo, o selección) pide al agente que la active en sus tarjetas

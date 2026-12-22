@@ -2,6 +2,11 @@
 
 # Journal des versions
 
+## 2.233.0 — 2026-12-22
+
+- **Mon parc : trois boutons de mise à jour, chacun avec son icône.** Chaque poste propose *Tout mettre à jour*, *Mettre à jour système* et *Mettre à jour logiciels* ; quand un seul type de mise à jour est en attente, seul le bouton utile s’affiche. La barre des postes cochés a les trois mêmes boutons. *Mettre à jour logiciels* concerne les postes Windows (catalogue de loco et winget) et ne lance jamais Windows Update ; si les deux sources ont des mises à jour, deux actions apparaissent dans le suivi.
+- **Mon parc n’affiche plus *Réveiller*.** Le réveil d’un poste se demande désormais depuis sa fiche. Les conteneurs LXC arrêtés gardent leur bouton *Démarrer* dans la liste, mais on ne peut plus en démarrer plusieurs à la fois depuis la sélection.
+
 ## 2.232.2 — 2026-12-21
 
 - **Mon parc n’éclaire que les lignes qui changent.** Un voyant gris pouvait faire clignoter une ligne à la première actualisation. Un serveur Proxmox et ses conteneurs LXC pouvaient aussi clignoter à chaque actualisation quand ils partageaient le même lien. Chaque ligne utilise désormais son propre identifiant et les espaces superflus dans le code HTML du voyant ne déclenchent plus d’animation.

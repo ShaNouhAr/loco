@@ -526,6 +526,10 @@ class TestFleetFitsItsFrame(BrowserTest):
                         .map(e => e.textContent.trim());
                 }""")
                 self.assertEqual(cut, [])
+                buttons = self.page.locator("#fleet-table tr", has_text="thomas-voyage").locator(".row-acts button")
+                expect(buttons).to_have_text(["Tout mettre à jour", "Mettre à jour système", "Mettre à jour logiciels"])
+                for button in buttons.all():
+                    expect(button.locator(".ui-icon")).to_be_visible()
                 self.assertEqual(self.page.evaluate("(w => w.scrollWidth - w.clientWidth)(document.querySelector('#fleet-table').closest('.table-wrap'))"), 0)
                 self.assertLessEqual(self.overflow(), 0)
 
@@ -1229,10 +1233,13 @@ class TestWake(BrowserTest):
         wired, wifi = self.enroll("poste-filaire", [self.CARD]), self.enroll("portable-wifi", [dict(self.CARD, kind="wifi", wol="", mac="bc:24:11:1c:a4:03")])
         with mock.patch.object(wake, "server_networks", lambda: {"192.168.50.0/24": "192.168.50.1"}), mock.patch.object(wake, "send_packet") as send:
             self.page.goto("/fleet?voir=hors-ligne")
-            row = self.page.locator("#fleet-table tr", has_text="poste-filaire")
-            expect(self.page.locator("#fleet-table tr", has_text="portable-wifi").get_by_role("button", name="Réveiller")).to_have_count(0)
+            expect(self.page.locator("#fleet-table tr", has_text="poste-filaire")).to_be_visible()
+            expect(self.page.get_by_role("button", name="Réveiller")).to_have_count(0)        # proposé sur la fiche seulement
             self.assertLessEqual(self.overflow(), 0)
-            row.get_by_role("button", name="Réveiller").click()
+            self.page.goto(f"/fleet/{wired['id']}")
+            self.page.locator(".head, .device-head").get_by_role("button", name="Réveiller").click()
+            expect(self.page.locator("body")).to_contain_text("réveil", timeout=LONG)
+            self.page.goto("/fleet?voir=hors-ligne")
             expect(self.page.locator("#fleet-table tr", has_text="poste-filaire")).to_contain_text("réveil en cours", timeout=LONG)
             send.assert_called_once_with("bc:24:11:1c:a4:02", "192.168.50.0/24", "192.168.50.1")
             self.page.goto(f"/fleet/{wifi['id']}#details")

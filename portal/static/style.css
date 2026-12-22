@@ -462,6 +462,7 @@ a.tag:hover { border-color: var(--line-2); color: var(--text); text-decoration: 
 .btn .spin { display: none; }
 .btn.loading { pointer-events: none; }
 .btn.loading .spin { display: inline-block; }
+.btn.loading .spin + .ui-icon { display: none; }
 /* Action déjà lancée : le bouton devient un témoin (il tourne, il dit ce qui est en cours) et ne se clique plus ;
    « busy » reste un lien, vers le suivi. */
 .btn.busy .spin { display: inline-block; }
@@ -720,6 +721,9 @@ a.release-note:hover { text-decoration: underline; }
 .row-acts.row-links { gap: 14px; }
 /* Mon parc : l'action déjà lancée se lit sur sa propre ligne, au-dessus des boutons qui restent (pas de colonne plus large). */
 .fleet-table .row-acts { flex-wrap: wrap; }
+/* Tout, système, logiciels : empilés à la même largeur, icônes alignées. */
+.upd-acts { display: grid; gap: 6px; }
+.upd-acts .btn { width: 100%; justify-content: flex-start; }
 .fleet-table .row-acts > .busy-note, .fleet-table .row-acts > .st { flex-basis: 100%; justify-content: flex-end; white-space: normal; text-align: right; }
 .os-tag { display: inline-block; padding: 0 7px; border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 1.6; color: var(--text-2); background: var(--bg-2); border: 1px solid var(--line); vertical-align: middle; white-space: nowrap; }
 .port-badge { display: inline-block; padding: 2px 9px; border-radius: var(--r-sm); font-size: 14px; font-weight: 600; color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }

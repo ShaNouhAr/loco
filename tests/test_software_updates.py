@@ -765,5 +765,93 @@ class TestSetAside(SoftwareTest):
         self.assertEqual(winget.names(["7zip.7zip"]), {})
 
 
+class TestUpdateButtons(SoftwareTest):
+    """Mon parc : tout, système ou logiciels, sur chaque ligne et pour les postes cochés."""
+    KB = {"name": "2026-12 Correctif cumulatif", "id": "e2af09f9-0dae-448b-ae45-21b4f718487a"}
+    LABELS = ("Tout mettre à jour", "Mettre à jour système", "Mettre à jour logiciels")
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(self.forget_catalog)
+
+    def forget_catalog(self):
+        with transaction() as conn:
+            conn.execute("DELETE FROM win_apps")
+
+    def both(self):
+        """Poste avec une mise à jour Windows, un logiciel du catalogue et un logiciel winget en retard."""
+        with transaction() as conn:
+            conn.execute("INSERT INTO win_apps (slug, name, version, kind, args, filename, sha256, status, detect) "
+                         "VALUES ('notepad','Notepad++','8.9.8','exe','/S','npp.exe',?,'ready','Notepad++')", ("b" * 64,))
+        agent = self.machine(software=[{"id": "Example.Tool", "version": "1.0"}], updates=[self.KB])
+        agent.checkin({"updates": [self.KB], "software": [{"id": "Example.Tool", "version": "1.0"}],
+                       "apps": [{"name": "Notepad++ (64-bit x64)", "version": "8.6"}]})
+        return agent
+
+    def row(self, agent):
+        page = self.admin.c.get("/fleet").get_data(as_text=True)
+        body = page[page.index('id="fleet-table"'):]
+        start = body.index(f'data-id="{device(agent.uid)["id"]}"')
+        return body[start:body.index("</tr>", start)]
+
+    def shown(self, agent):
+        row = self.row(agent)
+        return [label for label in self.LABELS if f"</svg>{label}</button>" in row]
+
+    def test_each_row_offers_only_the_useful_buttons(self):
+        agent = self.both()
+        self.assertEqual(self.shown(agent), list(self.LABELS))
+        agent.checkin({"updates": [self.KB], "apps": [], "software": []})
+        self.assertEqual(self.shown(agent), ["Mettre à jour système"])
+        agent.checkin({"updates": [], "apps": [], "software": [{"id": "Example.Tool", "version": "1.0"}]})
+        self.assertEqual(self.shown(agent), ["Mettre à jour logiciels"])
+
+    def test_system_leaves_the_software_alone(self):
+        agent = self.both()
+        self.queue(agent.uid, "update", scope="system")
+        command, = self.commands(agent)
+        self.assertEqual((command["action"], command["apps"], command["software"]), ("update", [], []))
+        self.assertNotIn("only", command)
+
+    def test_software_never_asks_windows_update(self):
+        agent = self.both()
+        self.queue(agent.uid, "update", scope="software")
+        self.assertEqual(self.shown(agent), [])                             # en cours : plus rien à relancer
+        self.queue(agent.uid, "update", scope="software")                   # pas de doublon
+        self.assertIn("Mise à jour : logiciels du catalogue", self.page(agent))
+        catalog, winget_only = self.commands(agent)
+        self.assertEqual((catalog["action"], [a["name"] for a in catalog["apps"]]), ("install-app", ["Notepad++"]))
+        self.assertEqual((winget_only["action"], winget_only["only"], winget_only["software"]), ("update", {"updates": []}, ["Example.Tool"]))
+        self.assertNotIn("apps", winget_only)
+
+    def test_software_on_a_device_without_any_queues_nothing(self):
+        agent = self.machine(software=[], updates=[self.KB])
+        self.queue(agent.uid, "update", scope="software")
+        self.assertEqual(self.commands(agent), [])
+
+    def test_the_selection_follows_the_same_choice(self):
+        agent = self.both()
+        linux = Agent(LINUX, "192.168.43.60")
+        linux.enroll()
+        linux.checkin({"updates": [{"name": "curl", "version": "8.14"}]})
+        ids = [str(device(a.uid)["id"]) for a in (agent, linux)]
+        r = self.admin.post("/fleet/update-selected", {"ids": ids, "scope": "software"}, page="/fleet")
+        self.assertEqual(r.get_json()["count"], 1)                          # le poste Linux n'est pas concerné
+        self.assertEqual(self.commands(linux), [])
+        self.assertEqual(len(self.commands(agent)), 2)
+        r = self.admin.post("/fleet/update-selected", {"ids": ids, "scope": "system"}, page="/fleet")
+        self.assertEqual(r.get_json()["count"], 1)                          # l'autre est déjà en cours
+        self.assertEqual([c["action"] for c in self.commands(linux)], ["update"])
+        self.assertEqual(self.admin.post("/fleet/update-selected", {"ids": ids, "scope": "x"}, page="/fleet").status_code, 400)
+
+    def test_the_list_no_longer_wakes_devices(self):
+        agent = self.both()
+        with transaction() as conn:
+            conn.execute("UPDATE devices SET last_seen='2020-01-01 00:00:00' WHERE uid=?", (agent.uid,))
+        page = self.admin.c.get("/fleet").get_data(as_text=True)
+        self.assertNotIn("Réveiller</button>", page)
+        self.assertNotIn("/fleet/wake-selected", page)
+
+
 if __name__ == "__main__":
     unittest.main()

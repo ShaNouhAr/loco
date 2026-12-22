@@ -575,12 +575,12 @@ class TestNothingTwice(DeliveryTest):
         return self.admin.post(f"/fleet/{self.dev}/action", dict({"action": action}, **extra), page=f"/fleet/{self.dev}")
 
     def test_an_update_is_shown_waiting_then_running_and_cannot_be_asked_again(self):
-        self.assertIn(">Mettre à jour</button>", self.row_actions())
+        self.assertIn(">Mettre à jour système</button>", self.row_actions())
         self.assertIn("Tout mettre à jour (1)", self.list())
         self.act("update")
         actions, page = self.row_actions(), self.list()
         self.assertIn("mise à jour en attente", actions)                    # le poste ne l'a pas encore prise
-        self.assertNotIn(">Mettre à jour</button>", actions)
+        self.assertNotIn(">Mettre à jour système</button>", actions)
         self.assertIn("Mises à jour en cours (1)", page)                    # et « Tout mettre à jour » ne le recompte pas
         self.assertNotIn("Tout mettre à jour", page[page.index('data-refresh="actions"'):page.index('data-refresh="filters"')])
         self.assertNotIn('<dialog id="update-all"', page)

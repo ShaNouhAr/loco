@@ -651,6 +651,10 @@ def action_label(cmd):
         label = n_("%(action)s : %(num)s sélectionnée", "%(action)s : %(num)s sélectionnées", count, action=label)
     if cmd["action"] == "os-upgrade":
         return _("Mise à jour vers %(name)s", name=params.get("name") or params.get("version") or "?")
+    if params.get("system_only"):
+        label = _("%(action)s : système", action=label)
+    if params.get("software_only"):
+        label = _("%(action)s : logiciels du catalogue", action=label) if params["software_only"] == "catalog" else _("%(action)s : logiciels", action=label)
     if params.get("reboot"):
         label = _("%(action)s (avec redémarrage)", action=label)
     if cmd["action"] == "wazuh":
@@ -1317,6 +1321,25 @@ def update_params(reboot, system_only=False):
     return {"reboot": reboot, **({"system_only": True} if system_only else {})}
 
 
+def queue_update(dev, reboot=False, scope="", apps=None):
+    """Demande la mise à jour d'un poste : tout, « system » (sans les logiciels) ou « software » (Windows : catalogue de
+    loco puis winget, sans Windows Update). Renvoie True si quelque chose a été ajouté. Les logiciels partent en deux
+    actions : l'agent ne sait pas poser ceux du catalogue dans une mise à jour limitée à une sélection."""
+    if scope != "software":
+        return queue(dev, "update", update_params(reboot, scope == "system"))
+    asked = bool(app_updates(dev, apps)) and queue(dev, "update", dict(update_params(reboot), software_only="catalog"))
+    return bool(software_open(dev)) and queue(dev, "update", dict(update_params(reboot), software_only="winget")) or asked
+
+
+def _software_plan(dev):
+    """Logiciels hors catalogue à demander au poste, mis à jour par winget (agents 2.175.0 et plus ; les autres
+    l'ignorent), et installeurs servis par loco. Téléchargement impossible depuis le poste : essais espacés, ou
+    installeur servi par loco (agents 2.225.0 et plus)."""
+    from . import software_failures, update_blocks
+    ids = [s["id"] for s in update_blocks.annotate_software(db(), dev, inventory(dev).get("software") or []) if not s.get("blocked")]
+    return software_failures.plan(db(), dev, ids)
+
+
 def _payload(dev, cmd):
     """Action transmise à l'agent, avec ce qu'il lui faut (fichiers du catalogue vérifiés par SHA-256)."""
     params = json.loads(cmd["params"] or "{}")
@@ -1330,16 +1353,21 @@ def _payload(dev, cmd):
         if dev["os_family"] == "windows":
             from . import software_failures
             out["software"], served = software_failures.plan(db(), dev, out["only"].get("software") or [], chosen=True)
+    elif cmd["action"] == "update" and params.get("software_only"):
+        if dev["os_family"] != "windows":
+            return "Les logiciels seuls ne se mettent à jour que sous Windows : rien n'a été lancé."
+        if params["software_only"] == "catalog":
+            out["action"], out["apps"] = "install-app", [app_payload(a) for a in app_updates(dev)]     # sans Windows Update
+        elif version_key(dev["agent_version"]) < SELECT_UPDATES:
+            return "L'agent de ce poste est trop ancien pour mettre à jour les logiciels seuls : rien n'a été lancé."
+        else:
+            out["only"] = {"updates": []}            # sélection sans mise à jour Windows : Windows Update n'est pas consulté
+            out["software"], served = _software_plan(dev)
     elif cmd["action"] == "update" and dev["os_family"] == "windows" and params.get("system_only"):
         out["apps"], out["software"] = [], []        # système seulement : Windows Update, rien d'autre
     elif cmd["action"] == "update" and dev["os_family"] == "windows":
         out["apps"] = [app_payload(a) for a in app_updates(dev)]
-        # Logiciels hors catalogue : mis à jour par winget sur le poste (agents 2.175.0 et plus ; les autres l'ignorent).
-        out["software"] = [s["id"] for s in update_blocks.annotate_software(db(), dev, inventory(dev).get("software") or [])
-                           if not s.get("blocked")]
-        # Téléchargement impossible depuis le poste : essais espacés, ou installeur servi par loco (agents 2.225.0 et plus).
-        from . import software_failures
-        out["software"], served = software_failures.plan(db(), dev, out["software"])
+        out["software"], served = _software_plan(dev)
     if cmd["action"] == "update" and dev["os_family"] == "windows" and out.get("software"):
         # Repli à winget : pour les logiciels dont l'installeur du manifeste a été retiré par l'éditeur (HWiNFO), loco
         # résout l'installeur officiel courant ; l'agent le pose après vérification de signature (agents 2.180.0 et plus).
@@ -2940,16 +2968,13 @@ def fleet():
         return {"signature": signature, "seen": seen_map(r["d"] for r in rows), "now": time.time()}
     rows = _enrich(rows, names)
     from . import monitoring, reservations
-    senders = wake.context() if can("fleet.wake") else {}
     held = reservations.owners()
     for r in rows:
         r["mon"] = monitoring.latest(r["d"])
         r["reserved_by"] = held.get(r["d"]["id"])
         r["lxc"] = lxc.get(r["d"]["id"])
-        # Proposé seulement si le poste est éteint, branché en Ethernet, et si quelque chose peut émettre sur son réseau ;
-        # un conteneur arrêté, lui, est démarré par son nœud Proxmox.
-        r["wake"] = (can("fleet.wake") and r["d"]["state"] == "active" and not is_online(r["d"])
-                     and (r["lxc"]["startable"] if r["lxc"] else wake.offer(r["d"], senders)["ok"]))
+        # Conteneur LXC arrêté : démarré par son nœud Proxmox. Le réveil d'un poste par le réseau est sur sa fiche.
+        r["start"] = bool(r["lxc"] and r["lxc"]["startable"] and can("fleet.wake") and r["d"]["state"] == "active" and not is_online(r["d"]))
     from .auth import scope_summary
     limit = None if scope.whole() else scope_summary(db(), *scope.declared(db(), g.user["role"]))
     return render_template("fleet.html", device_groups=groups.listing("device", include_hosts=True), selected_group=selected_group, rows=rows,
@@ -3367,8 +3392,11 @@ def fleet_action(dev_id):
     params = {}
     if action == "update":
         params["reboot"] = request.form.get("reboot") == "1"
-        if request.form.get("scope") == "selection":
+        scope = request.form.get("scope", "")
+        if scope == "selection":
             params["only"] = update_selection(dev, request.form)
+        elif scope == "system":
+            params = update_params(params["reboot"], True)
     from . import reservations
     if reservations.reboots(action, params) and not reservations.may_reboot(dev):
         row = reservations.get(dev_id)
@@ -3427,9 +3455,14 @@ def fleet_action(dev_id):
     if action == "reboot" and busy["rebooting"]:
         flash(_("Le redémarrage de %(dev)s est déjà en cours.", dev=dev["hostname"]), "error")
         return _back_to_origin(dev_id)
-    if queue(dev, action, params):
+    software = action == "update" and request.form.get("scope") == "software"
+    if software and not app_updates(dev) and not software_open(dev):
+        flash(_("Aucun logiciel à mettre à jour sur %(dev)s.", dev=dev["hostname"]), "ok")
+        return _back_to_origin(dev_id)
+    if queue_update(dev, params["reboot"], "software") if software else queue(dev, action, params):
         db().commit()
-        audit(f"parc.{action}", f"{dev['hostname']}{' : ' + (params.get('slug') or params.get('label')) if params.get('slug') or params.get('label') else ''}")
+        detail = params.get("slug") or params.get("label") or ("système seulement" if params.get("system_only") else "logiciels seulement" if software else "")
+        audit(f"parc.{action}", f"{dev['hostname']}{' : ' + detail if detail else ''}")
         flash(_('%(ACTIONS)s en attente sur %(dev)s : lancement au prochain contact (moins de %(v)s min).', ACTIONS=ACTIONS[action], dev=dev['hostname'], v=CHECKIN // 60), "ok")
     else:
         flash(_('Action déjà en attente sur ce poste.'), "error")
@@ -3681,21 +3714,28 @@ def fleet_update_selected():
     reboot = request.form.get("reboot") == "1"
     if reboot:
         require("fleet.reboot")
-    system_only = request.form.get("system_only") == "1"
-    rows = {r["d"]["id"]: r for r in _rows() if r["d"]["id"] in ids}
+    # « system » : sans les logiciels ; « software » : les logiciels seuls (Windows).
+    only = request.form.get("scope", "")
+    if only not in ("", "system", "software"):
+        abort(400)
+    apps = catalog()
+    rows = {r["d"]["id"]: r for r in _rows(apps) if r["d"]["id"] in ids}
     count, kept = 0, 0
     from . import reservations
     blocked = reservations.blocked_ids() if reboot else set()
     for dev_id in ids:
         r = rows.get(dev_id)
-        if (r and r["d"]["state"] == "active" and not r["updating"] and (not system_only or r["d"]["updates"])
-                and queue(r["d"], "update", update_params(reboot, system_only))):
+        if (r and r["d"]["state"] == "active" and not r["updating"] and (only != "system" or r["d"]["updates"])
+                and queue_update(r["d"], reboot, only, apps)):
             count += 1
             kept += dev_id in blocked
     _report_reserved(kept)
-    count += _ha_bulk(ha_ids, "update") + _px_bulk(px_ids, "update", reboot)
+    if only != "software":                                  # Home Assistant et Proxmox n'ont pas de « logiciels » à part
+        count += _ha_bulk(ha_ids, "update") + _px_bulk(px_ids, "update", reboot)
     db().commit()
-    audit("parc.mise-a-jour-selection", f"{counted(count, 'poste')}{', système seulement' if system_only else ''}"
+    if not count:
+        flash(_("Aucun poste à mettre à jour."), "ok")
+    audit("parc.mise-a-jour-selection", f"{counted(count, 'poste')}{', système seulement' if only == 'system' else ', logiciels seulement' if only == 'software' else ''}"
                                         f"{', avec redémarrage' if reboot else ''}{_kept_text(kept)}")
     return {"ok": True, "count": count}
 

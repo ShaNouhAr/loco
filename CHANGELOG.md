@@ -2,6 +2,11 @@
 
 # Changelog
 
+## 2.233.0 — 2026-12-22
+
+- **My fleet: three update buttons, each with its icon.** Each device now offers *Update everything*, *Update system* and *Update software*; when only one kind of update is pending, only the useful button is shown. The bar of selected devices has the same three buttons. *Update software* covers Windows devices (loco catalog and winget) and never starts Windows Update; when both sources have updates, two actions appear in the tracking.
+- **My fleet no longer shows *Wake*.** Waking a device is now done from its own page. Stopped LXC containers keep their *Start* button in the list, but several can no longer be started at once from the selection.
+
 ## 2.232.2 — 2026-12-21
 
 - **My fleet highlights only the rows that change.** A grey status indicator could make a row flash on the first refresh. Proxmox hosts and LXC containers that share a link could also flash on every refresh. Each row now uses its own identifier, and extra spaces in the indicator’s HTML no longer trigger an animation.

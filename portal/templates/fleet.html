@@ -14,6 +14,10 @@
 {% block content %}
 {% from '_charts.html' import resources %}
 {% include '_fleet_nav.html' %}
+{% macro update_button(d, scope, icon, label) %}<form method="post" action="{{ url_for('fleet_action', dev_id=d.id) }}" data-ajax>
+                  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="update"><input type="hidden" name="scope" value="{{ scope }}">
+                  <button class="btn sm"><span class="spin"></span>{{ ui_icon(icon) }}{{ label }}</button>
+                </form>{% endmacro %}
 {% set can_select = can('fleet.update') or can('fleet.wake') %}
 {# Home Assistant et Proxmox reliés : montrés même quand aucun poste n'est encore inscrit (hors recherche et filtres). #}
 {% set extra_only = not rows and page == 1 and (ha_rows or px_rows or lxc_rows or net_rows) %}
@@ -110,20 +114,22 @@
         <span class="muted small" data-select-elsewhere></span>
         <button type="button" class="linkbtn" data-select-clear>{{ _("Tout désélectionner") }}</button></span>
       <div class="row">
-        {% if can('fleet.wake') %}<button type="button" class="btn sm" data-select-submit data-action="{{ url_for('fleet_wake_selected') }}" data-csrf="{{ csrf }}" data-confirm="{{ _('Réveiller les postes sélectionnés ?') }}" data-confirm-text="{{ _('Seuls les postes éteints et branchés en Ethernet sur un réseau joignable seront réveillés.') }}" data-confirm-ok="{{ _('Réveiller') }}"><span class="spin"></span>{{ _("Réveiller") }}</button>{% endif %}
         {% if can('fleet.reboot') %}<button type="button" class="btn sm" data-select-submit data-action="{{ url_for('fleet_reboot_selected') }}" data-csrf="{{ csrf }}" data-confirm="{{ _('Redémarrer les postes sélectionnés ?') }}" data-confirm-text="{{ _('Chaque poste redémarre une minute après son prochain contact ; un message prévient la personne connectée. Les appareils Android ne sont pas concernés.') }}{% if managed.px %} {{ _('Un serveur Proxmox coché redémarre après la fin des mises à jour en cours sur les postes du parc, avec toutes ses machines.') }}{% endif %}" data-confirm-ok="{{ _('Redémarrer') }}"><span class="spin"></span>{{ _("Redémarrer") }}</button>{% endif %}
         {% if can('fleet.scan') %}<button type="button" class="btn sm" data-select-submit data-action="{{ url_for('fleet_scan_selected') }}" data-csrf="{{ csrf }}" title="{{ _('Faire chercher tout de suite les mises à jour (elles sont recherchées seules toutes les %(n)s h)', n=scan_hours) }}">{{ _("Rechercher les mises à jour") }}</button>{% endif %}
         {% if can('fleet.update') or can('fleet.wake') %}
         <details class="menu">
           <summary class="btn sm" aria-label="{{ _('Autres actions sur la sélection') }}">{{ _("Plus") }}</summary>
           <div class="menu-list" role="menu">
-            {% if can('fleet.update') %}<button type="button" class="menu-item" role="menuitem" data-select-submit data-system-only data-action="{{ url_for('fleet_update_selected') }}" data-csrf="{{ csrf }}" data-confirm="{{ _('Mettre à jour le système des postes sélectionnés ?') }}" data-confirm-text="{{ _('Windows Update, APT, DNF et Flatpak seulement, sans les logiciels (catalogue de loco, winget), au prochain contact de chaque poste.') }}" data-confirm-ok="{{ _('Mettre à jour') }}">{{ _("Mettre à jour le système seulement") }}</button>{% endif %}
             {% if can('fleet.update') and can('fleet.reboot') %}<button type="button" class="menu-item" role="menuitem" data-select-submit data-reboot data-action="{{ url_for('fleet_update_selected') }}" data-csrf="{{ csrf }}" data-confirm="{{ _('Mettre à jour les postes sélectionnés, puis les redémarrer si nécessaire ?') }}" data-confirm-text="{{ _('Système (Windows Update, APT, DNF, Flatpak) et logiciels (catalogue de loco, et winget sous Windows), au prochain contact de chaque poste ; ceux qui en ont besoin redémarrent ensuite.') }}{% if managed.px %} {{ _('Un serveur Proxmox coché attend pour redémarrer la fin des mises à jour en cours sur les postes du parc.') }}{% endif %}" data-confirm-ok="{{ _('Mettre à jour') }}">{{ _("Mettre à jour puis redémarrer si nécessaire") }}</button>{% endif %}
             {% if can('fleet.wake') %}<button type="button" class="menu-item" role="menuitem" data-select-submit data-action="{{ url_for('fleet_wake_policy_selected') }}" data-csrf="{{ csrf }}" data-confirm="{{ _('Activer le réveil à distance sur les postes sélectionnés ?') }}" data-confirm-text="{{ _('L’agent active le réveil sur leurs cartes Ethernet à son prochain contact, puis le maintient. Sous Windows, la carte peut redémarrer : quelques secondes de coupure. Il doit aussi être autorisé dans le BIOS.') }}" data-confirm-ok="{{ _('Activer le réveil') }}">{{ _("Activer le réveil à distance…") }}</button>{% endif %}
           </div>
         </details>
         {% endif %}
-        {% if can('fleet.update') %}<button type="button" class="btn sm primary" data-select-submit data-action="{{ url_for('fleet_update_selected') }}" data-csrf="{{ csrf }}" data-confirm="{{ _('Mettre à jour les postes sélectionnés ?') }}" data-confirm-text="{{ _('Système (Windows Update, APT, DNF, Flatpak) et logiciels (catalogue de loco, et winget sous Windows), au prochain contact de chaque poste.') }}" data-confirm-ok="{{ _('Mettre à jour') }}"><span class="spin"></span>{{ _("Mettre à jour") }}</button>{% endif %}
+        {% if can('fleet.update') %}
+        <button type="button" class="btn sm" data-select-submit data-scope="system" data-action="{{ url_for('fleet_update_selected') }}" data-csrf="{{ csrf }}" data-confirm="{{ _('Mettre à jour le système des postes sélectionnés ?') }}" data-confirm-text="{{ _('Windows Update, APT, DNF et Flatpak seulement, sans les logiciels (catalogue de loco, winget), au prochain contact de chaque poste.') }}" data-confirm-ok="{{ _('Mettre à jour') }}"><span class="spin"></span>{{ ui_icon('monitor') }}{{ _("Mettre à jour système") }}</button>
+        <button type="button" class="btn sm" data-select-submit data-scope="software" data-action="{{ url_for('fleet_update_selected') }}" data-csrf="{{ csrf }}" data-confirm="{{ _('Mettre à jour les logiciels des postes sélectionnés ?') }}" data-confirm-text="{{ _('Logiciels des postes Windows seulement (catalogue de loco et winget), sans Windows Update, au prochain contact de chaque poste. Les autres appareils cochés ne sont pas concernés.') }}" data-confirm-ok="{{ _('Mettre à jour') }}"><span class="spin"></span>{{ ui_icon('box') }}{{ _("Mettre à jour logiciels") }}</button>
+        <button type="button" class="btn sm primary" data-select-submit data-action="{{ url_for('fleet_update_selected') }}" data-csrf="{{ csrf }}" data-confirm="{{ _('Mettre à jour les postes sélectionnés ?') }}" data-confirm-text="{{ _('Système (Windows Update, APT, DNF, Flatpak) et logiciels (catalogue de loco, et winget sous Windows), au prochain contact de chaque poste.') }}" data-confirm-ok="{{ _('Mettre à jour') }}"><span class="spin"></span>{{ ui_icon('refresh') }}{{ _("Tout mettre à jour") }}</button>
+        {% endif %}
       </div>
     </div>
     {% endif %}
@@ -147,7 +153,7 @@
             <td class="right nowrap card-action">{% if ha.busy %}<span class="busy-note"><span class="spin"></span>{{ _("en cours") }}</span>{% elif ha.updates and can('homeassistant.update') %}<div class="row-acts">
               <form method="post" action="{{ url_for('homeassistant_fleet_update', host_id=ha.id) }}" data-ajax>
                 <input type="hidden" name="csrf" value="{{ csrf }}">
-                <button class="btn sm"><span class="spin"></span>{{ _("Mettre à jour") }}</button>
+                <button class="btn sm"><span class="spin"></span>{{ ui_icon('refresh') }}{{ _("Mettre à jour") }}</button>
               </form></div>{% endif %}</td>
           </tr>
         {% endfor %}{% endif %}
@@ -169,7 +175,7 @@
               {% if px_update or px_reboot %}<div class="row-acts">
               {% if px_update %}<form method="post" action="{{ url_for('proxmox_fleet_update', host_id=px.id) }}" data-ajax data-confirm="{{ _('Mettre à jour %(name)s ?', name=px.name) }}" data-confirm-text="{{ _('loco relit les dépôts puis installe toutes les mises à jour (apt-get dist-upgrade, comme le bouton « Upgrade » de Proxmox). Les machines virtuelles continuent de tourner ; un nouveau noyau ne servira qu’au prochain redémarrage.') }}" data-confirm-ok="{{ _('Mettre à jour') }}">
                 <input type="hidden" name="csrf" value="{{ csrf }}">
-                <button class="btn sm"><span class="spin"></span>{{ _("Mettre à jour") }}</button>
+                <button class="btn sm"><span class="spin"></span>{{ ui_icon('monitor') }}{{ _("Mettre à jour système") }}</button>
               </form>{% endif %}
               {% if px_reboot %}<form method="post" action="{{ url_for('proxmox_fleet_reboot', host_id=px.id) }}" data-ajax data-confirm="{{ _('Redémarrer %(name)s ?', name=px.name) }}" data-confirm-text="{{ _('Proxmox redémarre dès que les mises à jour en cours sur les postes du parc sont finies (une heure au plus). Toutes ses machines virtuelles s’arrêtent avec lui, loco compris : loco suit son retour.') if px.self else _('Proxmox redémarre dès que les mises à jour en cours sur les postes du parc sont finies (une heure au plus). Toutes ses machines virtuelles s’arrêtent avec lui.') }}" data-confirm-ok="{{ _('Redémarrer') }}">
                 <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -257,23 +263,26 @@
                  laissent « Mettre à jour » (la mise à jour attend alors l'agent à jour, comme sur la fiche). #}
               {% set row_update = can('fleet.update') and r.needs_update and not r.updating and not r.upgrading %}
               {% set row_reboot = can('fleet.reboot') and reboot_needed(d) and d.state == 'active' and not r.rebooting %}
-              {% if r.pending or r.rebooting or row_update or row_reboot or r.wake or (r.lxc and r.lxc.starting) %}
+              {% if r.pending or r.rebooting or row_update or row_reboot or r.start or (r.lxc and r.lxc.starting) %}
               <div class="row-acts">
                 {% if r.pending and r.pending[0].state == 'queued' %}<span class="st warn small" title="{% for c in r.pending %}{{ actions[c.action] }}{{ ', ' if not loop.last }}{% endfor %}">{{ _("%(v)s en attente", v=actions[r.pending[0].action]|lower) }}</span>
                 {% elif r.pending %}<span class="busy-note" title="{% for c in r.pending %}{{ actions[c.action] }}{{ ', ' if not loop.last }}{% endfor %}"><span class="spin"></span>{{ _("%(v)s en cours", v=actions[r.pending[0].action]|lower) }}</span>
                 {% elif r.rebooting %}<span class="busy-note"><span class="spin"></span>{{ _("redémarrage en cours") }}</span>
                 {% elif r.lxc and r.lxc.starting %}<span class="busy-note"><span class="spin"></span>{{ _("démarrage en cours") }}</span>{% endif %}
-                {% if r.wake %}
+                {% if r.start %}
                 <form method="post" action="{{ url_for('fleet_action', dev_id=d.id) }}" data-ajax>
                   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="wake"><input type="hidden" name="return" value="{{ request.full_path }}">
-                  <button class="btn sm"><span class="spin"></span>{{ _("Démarrer") if r.lxc else _("Réveiller") }}</button>
+                  <button class="btn sm"><span class="spin"></span>{{ _("Démarrer") }}</button>
                 </form>
                 {% endif %}
                 {% if row_update %}
-                <form method="post" action="{{ url_for('fleet_action', dev_id=d.id) }}" data-ajax>
-                  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="update">
-                  <button class="btn sm"><span class="spin"></span>{{ _("Mettre à jour") }}</button>
-                </form>
+                {# Système et logiciels en retard : tout, ou l'un des deux ; un seul des deux : le bouton utile seulement. #}
+                {% set has_system = r.system or r.security %}
+                <div class="upd-acts">
+                {% if has_system and r.apps %}{{ update_button(d, '', 'refresh', _("Tout mettre à jour")) }}{% endif %}
+                {% if has_system %}{{ update_button(d, 'system', 'monitor', _("Mettre à jour système")) }}{% endif %}
+                {% if r.apps %}{{ update_button(d, 'software', 'box', _("Mettre à jour logiciels")) }}{% endif %}
+                </div>
                 {% endif %}
                 {% if row_reboot %}
                 <form method="post" action="{{ url_for('fleet_action', dev_id=d.id) }}" data-ajax data-confirm="{{ _('Redémarrer %(name)s ?', name=d.hostname) }}" data-confirm-text="{{ _('Le poste redémarre tout de suite, dès qu\'il reçoit l\'ordre : les applications ouvertes sont fermées sans enregistrer.') }}" data-confirm-ok="{{ _('Redémarrer') }}">
