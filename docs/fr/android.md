@@ -120,10 +120,16 @@ L'application garde le contact écran éteint et appareil verrouillé (applicati
 - **sur secteur**, elle tient le processeur éveillé — l'écran, lui, reste éteint — et le Wi-Fi hors de son économie
   d'énergie : contacts, canal persistant et débogage sans fil continuent comme écran allumé, et une session s'ouvre
   aussitôt ;
-- **sur batterie**, Android la réveille toutes les cinq minutes, même en veille profonde, pour un contact et pour
-  rouvrir le canal : une session peut attendre ce réveil ;
+- **sur batterie**, Android la réveille toutes les cinq minutes, même en veille profonde, pour un signe de vie sur le
+  canal, rouvert s'il est tombé : une session peut attendre ce réveil ;
 - **Toujours joignable** (écran de l'application) la garde éveillée aussi sur batterie, au prix d'une consommation plus
   forte.
+
+L'application ménage la batterie (application et serveur 2.234 ou plus). Sur batterie, son canal persistant reste ouvert
+avec un signe de vie toutes les cinq minutes au lieu de vingt secondes, et loco la réveille par lui dès qu'il a quelque
+chose à lui dire. Écran éteint, le contact complet (batterie, mémoire, stockage, accès) n'a lieu que tous les quarts
+d'heure environ, ou dès qu'une action attend. La liste des applications ne part que si elle a changé, et une fois par
+jour. Hors de portée de loco, l'application espace ses essais et reprend dès que le réseau change.
 
 Avec l'application 2.223 ou plus, l'appareil remonte aussi sa **mémoire** et son **stockage interne** (colonnes RAM
 et Disque de Mon parc, onglet *Supervision*), le débit réseau et la durée depuis son démarrage. Pas la charge du

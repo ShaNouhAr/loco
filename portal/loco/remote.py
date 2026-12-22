@@ -44,6 +44,17 @@ _watched, _crowd = {}, [0.0, 0]              # en mémoire : un seul processus s
 # du téléphone). En mémoire : un portail qui vient de démarrer ne sait rien pendant CHANNEL_GRACE s.
 CHANNEL_SILENT, CHANNEL_GRACE = 60, 90
 _channel, _started = {}, time.time()
+# Appareil sur batterie (application 2.234 et plus) : il annonce à chaque échange (« quiet ») le silence qu'il va garder,
+# jusqu'à QUIET_MAX s, au lieu de se réveiller toutes les 20 s. Le relais garde la connexion d'autant (relay.py) et le
+# canal n'est dit muet qu'au-delà. QUIET_MAX reste sous fleet.ONLINE_SECONDS : ces signes de vie portent aussi la présence.
+QUIET_MAX = 300
+_quiet = {}
+
+
+def quiet_seconds(data):
+    """Silence annoncé par un agent, borné ; 0 pour ceux qui n'annoncent rien (signe de vie toutes les 20 s au plus)."""
+    value = data.get("quiet") if isinstance(data, dict) else None
+    return max(0, min(QUIET_MAX, value)) if isinstance(value, int) and not isinstance(value, bool) else 0
 
 
 def channel(dev):
@@ -53,7 +64,7 @@ def channel(dev):
     if dev["os_family"] != "android" or not fleet.is_online(dev):
         return None
     now, last = time.time(), _channel.get(dev["id"], 0)
-    if now - last < CHANNEL_SILENT:
+    if now - last < CHANNEL_SILENT + _quiet.get(dev["id"], 0):
         return {"state": "ok", "since": last}
     if now - _started < CHANNEL_GRACE:
         return None
@@ -448,6 +459,7 @@ def remote_agent():
     if dev["state"] != "active":
         abort(403)
     _channel[dev["id"]] = time.time()                # canal distant vivant (état montré à part de la présence)
+    _quiet[dev["id"]] = quiet_seconds(data)
     updates = data.get("sessions", [])
     if not isinstance(updates, list) or len(updates) > 8:
         abort(400)
@@ -512,6 +524,8 @@ def remote_agent():
     answer = {"sessions": output, "interval": 0.025 if output else (min(idle, monitoring.LIVE_INTERVAL) if live else idle)}
     if live:
         answer["live"] = monitoring.LIVE_INTERVAL
+    if dev["os_family"] == "android":
+        answer["quiet"] = QUIET_MAX                  # silence accepté d'un appareil sur batterie
     # Une action attend ce poste : par ce canal déjà ouvert (toutes les 5 s), on lui demande un contact principal tout
     # de suite, au lieu d'attendre la minuterie de deux minutes — l'action part ainsi en quelques secondes, sans pour
     # autant multiplier les contacts au repos.

@@ -40,7 +40,9 @@ class LocoService : Service() {
     @Volatile private var projectionMasked = false
     private val work = Executors.newSingleThreadExecutor()     // installations demandées par loco, une à la fois
     private val updating = AtomicBoolean(false)
-    @Volatile private var wake = false                         // réseau ou réglage changé : réévaluer sans attendre
+    private val pace = Object()                                // attente entre deux contacts
+    private var wake = false                                   // contact à faire sans attendre (sous « pace »)
+    @Volatile private var working = false                      // commande ou mise à jour reçue au dernier contact
     private var netWatch: ConnectivityManager.NetworkCallback? = null
 
     override fun onCreate() {
@@ -87,10 +89,12 @@ class LocoService : Service() {
         when (intent?.action) {
             ACTION_SCREEN_ON -> startCapture(intent)
             ACTION_SCREEN_OFF -> stopCapture()
-            ACTION_NETWORKS -> { Networks.invalidate(); wake = true }      // réglage changé dans l'application
-            ACTION_CHECKIN -> wake = true                                 // application ouverte : contact tout de suite
-            ACTION_WAKE -> { wake = true; remote?.poke() }                // réveil programmé : contact et canal rouvert
-            ACTION_AWAKE -> KeepAwake.apply(this)                         // réglage « toujours joignable » changé
+            ACTION_NETWORKS -> { Networks.invalidate(); nudge(true) }     // réglage changé dans l'application
+            ACTION_CHECKIN -> nudge(true)                                 // application ouverte, action en attente : contact tout de suite
+            // Réveil programmé : signe de vie par le canal (rouvert s'il était tombé), contact s'il est dû. Hors ligne,
+            // le contact seul tente sa chance ; il relancera le canal s'il aboutit.
+            ACTION_WAKE -> if (offline) nudge(true) else { remote?.poke(); nudge(false) }
+            ACTION_AWAKE -> { KeepAwake.apply(this); remote?.poke(); nudge(false) }       // réglage « toujours joignable » changé
             ACTION_UPDATE -> installOffered()
         }
         if (!checking && agent.store.enrolled) {
@@ -100,24 +104,50 @@ class LocoService : Service() {
         return START_STICKY
     }
 
+    /** Réveille la boucle des contacts : pour un contact immédiat ([now]), ou pour recalculer son attente (écran allumé,
+     *  alimentation changée, réveil programmé). */
+    private fun nudge(now: Boolean) = synchronized(pace) {
+        if (now) { wake = true; KeepAwake.begin(this, "contact") }
+        pace.notifyAll()
+    }
+
+    /** Secondes entre deux contacts : ce que loco demande ; au repos (sur batterie, écran éteint), un quart d'heure s'il ne
+     *  se passe rien — le canal, lui, donne signe de vie à chaque réveil et rapporte les actions en attente. */
+    private fun spacing(wait: Int, fails: Int): Int {
+        val rest = KeepAwake.resting(this)
+        return when {
+            paused != null -> if (rest) 300 else 30
+            // Hors ligne : on réessaie vite, avec un délai qui croît (5, 10, 20, 40, 60 s) puis plafonne, pour retrouver
+            // le serveur sans attendre l'intervalle complet ni marteler le réseau.
+            fails > 0 -> if (rest) 300 else minOf(wait, 5 * (1 shl minOf(fails - 1, 4)), 60)
+            rest && wait >= 120 -> REST_CONTACT
+            else -> wait
+        }
+    }
+
     private fun checkinLoop() {
         var fails = 0
         while (checking) {
             var wait = 120
-            wake = false
+            synchronized(pace) { wake = false }
+            working = false
+            val before = paused != null
+            KeepAwake.begin(this, "contact")
             val net = Networks.current(this, agent.store)
             if (!net.active) {
                 // Hors réseau de confiance : aucun contact. Le service reste visible et dit pourquoi ; il reprend dès
                 // que le réseau change (watchNetwork) ou que la personne change son réglage.
                 paused = pauseText(net); offline = false; fails = 0
+                if (!before) remote?.poke()          // le canal se ferme tout de suite
                 refresh()
-                wait = 30                   // la localisation rallumée ne prévient pas : relire de temps en temps
             } else try {
                 paused = null
+                if (before) remote?.poke()
                 ControlKeeper.ensure(this, agent.store)     // contrôle à distance coupé par Android : rallumé, ou signalé
                 keepRemote(false)                           // fil du canal des sessions arrêté : relancé
                 val answer = agent.checkin()
                 wait = answer.optInt("interval", 120)
+                if (fails > 0) remote?.poke()        // loco retrouvé : le canal n'attend pas la fin de son délai
                 lastContact = System.currentTimeMillis(); offline = false; fails = 0
                 refresh()
                 handle(answer)
@@ -129,16 +159,26 @@ class LocoService : Service() {
                 offline = true; fails++
                 refresh(getString(R.string.svc_offline))
             }
-            // Hors ligne : on réessaie vite, avec un délai qui croît (5, 10, 20, 40, 60 s) puis plafonne, pour
-            // retrouver le serveur sans attendre l'intervalle complet ni marteler le réseau.
-            if (fails > 0) wait = minOf(wait, 5 * (1 shl minOf(fails - 1, 4)), 60)
-            var slept = 0
-            while (checking && slept < wait && !wake) {
-                try { Thread.sleep(1000) } catch (_: InterruptedException) {}
-                slept++
-                // Réseaux de confiance : l'état peut basculer sans que le réseau change (application qui quitte
-                // l'écran sans l'autorisation « toujours », localisation coupée) — le relire toutes les cinq secondes.
-                if (slept % 5 == 0 && agent.store.netMode != Networks.ALL && onTrustedNetwork() != (paused == null)) break
+            rest(wait, fails)
+        }
+        KeepAwake.end("contact")
+    }
+
+    /** Attend le prochain contact, d'une traite : aucun réveil entre-temps, sauf nudge(). L'horloge continue compte aussi
+     *  la veille de l'appareil, et l'attente est recalculée à chaque réveil (écran allumé, alimentation). */
+    private fun rest(wait: Int, fails: Int) = synchronized(pace) {       // tout sous « pace » : aucun nudge() ne se perd
+        val since = SystemClock.elapsedRealtime()
+        while (checking && !wake) {
+            // Réseaux de confiance : l'état peut basculer sans que le réseau change (application qui quitte l'écran sans
+            // l'autorisation « toujours », localisation coupée) — le relire toutes les cinq secondes, trente écran éteint.
+            val watched = agent.store.netMode != Networks.ALL
+            if (watched && onTrustedNetwork() != (paused == null)) break
+            val left = since + spacing(wait, fails) * 1000L - SystemClock.elapsedRealtime()
+            if (left <= 0) break
+            if (!working) KeepAwake.end("contact")          // installation en cours : le verrou va jusqu'à sa limite
+            try {
+                pace.wait(if (watched) minOf(left, if (KeepAwake.interactive(this)) 5_000L else 30_000L) else left)
+            } catch (_: InterruptedException) {
             }
         }
     }
@@ -146,13 +186,23 @@ class LocoService : Service() {
     // --- Joignable en permanence (voir KeepAwake) ---------------------------
     private var powerWatch: android.content.BroadcastReceiver? = null
 
-    /** Branché ou débranché : le processeur est tenu éveillé, ou relâché, aussitôt. */
+    /** Branché ou débranché : le processeur est tenu éveillé, ou relâché, aussitôt, et loco apprend le nouveau rythme du
+     *  canal. Écran allumé : l'heure affichée est remise à jour, et le contact fait s'il est dû. */
     private fun watchPower() {
         val watch = object : android.content.BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) { KeepAwake.apply(this@LocoService) }
+            override fun onReceive(context: Context, intent: Intent) {
+                if (intent.action == Intent.ACTION_SCREEN_ON) {
+                    refresh()
+                    if (remote?.linked == false) remote?.poke()
+                } else {
+                    remote?.poke()
+                    KeepAwake.apply(this@LocoService)
+                }
+                nudge(false)
+            }
         }
         val filter = android.content.IntentFilter().apply {
-            addAction(Intent.ACTION_POWER_CONNECTED); addAction(Intent.ACTION_POWER_DISCONNECTED)
+            addAction(Intent.ACTION_POWER_CONNECTED); addAction(Intent.ACTION_POWER_DISCONNECTED); addAction(Intent.ACTION_SCREEN_ON)
         }
         try {
             if (Build.VERSION.SDK_INT >= 33) registerReceiver(watch, filter, Context.RECEIVER_NOT_EXPORTED) else registerReceiver(watch, filter)
@@ -175,7 +225,14 @@ class LocoService : Service() {
     /** Changement de réseau : l'agent se met en pause ou reprend tout de suite, sans attendre son prochain contact. */
     private fun watchNetwork() {
         val watch = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) = changed()
+            private var current: Network? = null
+            override fun onAvailable(network: Network) {
+                val other = current != null && current != network
+                current = network
+                if (other) remote?.renew()              // Wi-Fi, données mobiles, VPN : le canal passe sur le nouveau réseau
+                if (offline) nudge(true)
+                changed()
+            }
             override fun onLost(network: Network) = changed()
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = changed()
         }
@@ -190,7 +247,7 @@ class LocoService : Service() {
         if (agent.store.netMode == Networks.ALL) return
         Networks.invalidate()
         // Ne réveiller la boucle que si l'état bascule : ces événements arrivent aussi pour un simple changement de signal.
-        if (Networks.current(this, agent.store).active != (paused == null)) wake = true
+        if (Networks.current(this, agent.store).active != (paused == null)) nudge(true)
     }
 
     /** Commandes reçues (installations, retrait) et mise à jour de l'application proposée par le serveur. */
@@ -205,6 +262,7 @@ class LocoService : Service() {
         if (managed != agent.store.adbManaged) agent.store.adbManaged = managed
         if (keep) AdbProbe.keep(this)
         val commands = answer.optJSONArray("commands") ?: JSONArray()
+        working = commands.length() > 0
         for (i in 0 until commands.length()) {
             val cmd = commands.getJSONObject(i)
             when (cmd.optString("action")) {
@@ -222,6 +280,7 @@ class LocoService : Service() {
         offered = update
         if (update == null) updateProblem = null
         if (update != null && remote?.inUse != true && updating.compareAndSet(false, true)) {
+            working = true
             work.execute {
                 try { Apps(this, agent.store).selfUpdate(update) } finally { updating.set(false) }
             }
@@ -244,6 +303,7 @@ class LocoService : Service() {
     private fun leave(cmd: JSONObject) {
         Apps(this, agent.store).report(cmd.getLong("id"), "success", getString(R.string.apps_left))
         checking = false
+        nudge(false)
         agent.store.clear()
         stopSelf()
     }
@@ -339,6 +399,7 @@ class LocoService : Service() {
     private fun startCapture(intent: Intent) {
         if (capture != null) return
         val code = intent.getIntExtra(EXTRA_CODE, 0)
+        shownText = null                            // la notification est remplacée ci-dessous
         val data = intent.getParcelableExtra<Intent>(EXTRA_DATA) ?: return
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(NOTIF_ID, notification(getString(R.string.svc_screen_on)),
@@ -366,8 +427,11 @@ class LocoService : Service() {
     }
 
     // --- Notification ------------------------------------------------------
+    private var channelReady = false
+
     private fun notification(text: String): Notification {
-        if (Build.VERSION.SDK_INT >= 26) {
+        if (Build.VERSION.SDK_INT >= 26 && !channelReady) {
+            channelReady = true
             val ch = NotificationChannel(CHANNEL, getString(R.string.app_name), NotificationManager.IMPORTANCE_LOW)
             ch.description = getString(R.string.svc_channel_desc)
             manager().createNotificationChannel(ch)
@@ -383,14 +447,32 @@ class LocoService : Service() {
             .build()
     }
 
+    @Volatile private var shownText: String? = null     // texte affiché, et s'il s'agit de l'heure du dernier contact
+    private var shownClock = false
+    private var offlineText: String? = null             // dernière erreur dite : réaffichée telle quelle tant qu'elle dure
+
+    /** Notification du service, refaite seulement si son texte change ; l'heure du dernier contact, que personne ne lit
+     *  écran éteint, attend que l'écran s'allume. */
+    @Synchronized
     private fun refresh(text: String? = null) {
-        val base = text ?: paused ?: if (capture != null) getString(R.string.svc_screen_on)
-        else getString(R.string.svc_connected, clock())
+        if (text != null) offlineText = text
+        val clock = text == null && paused == null && capture == null && !offline && lastContact > 0L
+        val base = text ?: paused ?: when {
+            capture != null -> getString(R.string.svc_screen_on)
+            clock -> getString(R.string.svc_connected, clock())
+            offline -> offlineText ?: getString(R.string.svc_offline)
+            else -> getString(R.string.svc_connecting)
+        }
+        if (base == shownText || clock && shownClock && shownText != null && !KeepAwake.interactive(this)) return
+        shownText = base
+        shownClock = clock
         manager().notify(NOTIF_ID, notification(base))
     }
 
     @Volatile private var piloted = false      // loco pilote l'écran par adb (annoncé à chaque contact)
     @Volatile private var watched = false      // une session d'écran est ouverte par l'agent
+
+    private var controlShown = true            // peut-être affichée par une exécution précédente : retirée une fois
 
     private fun showControl() = Handler(Looper.getMainLooper()).post { controlNotice(piloted || watched) }
 
@@ -416,7 +498,12 @@ class LocoService : Service() {
      *  l'appareil l'affiche, bien en vue. */
     private fun controlNotice(on: Boolean) {
         val nm = manager()
-        if (!on) { nm.cancel(CONTROL_NOTIF); return }
+        if (!on) {
+            if (controlShown) nm.cancel(CONTROL_NOTIF)
+            controlShown = false
+            return
+        }
+        controlShown = true
         if (Build.VERSION.SDK_INT >= 26) {
             val ch = NotificationChannel(CONTROL_CHANNEL, getString(R.string.control_channel), NotificationManager.IMPORTANCE_HIGH)
             nm.createNotificationChannel(ch)
@@ -432,13 +519,15 @@ class LocoService : Service() {
     }
 
     private fun manager() = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-    private fun clock() = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+    private fun clock() = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(lastContact))
 
     override fun onDestroy() {
         alive = false
         powerWatch?.let { try { unregisterReceiver(it) } catch (_: Exception) {} }
         KeepAwake.release()
         checking = false
+        nudge(false)
+        KeepAwake.end("contact")
         paused = null
         netWatch?.let { try { (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(it) } catch (_: Exception) {} }
         remote?.stop()
@@ -453,6 +542,7 @@ class LocoService : Service() {
     companion object {
         private const val CHANNEL = "loco"
         private const val NOTIF_ID = 1
+        private const val REST_CONTACT = 870        // 14 min 30 : le troisième réveil programmé (5 min) fait le contact
         private const val CONTROL_CHANNEL = "control"
         private const val CONTROL_NOTIF = 2
 
@@ -504,8 +594,7 @@ class LocoService : Service() {
             context.startService(Intent(context, LocoService::class.java).setAction(ACTION_SCREEN_OFF))
         }
 
-        /** Application ouverte : un contact tout de suite, pour savoir sans attendre si une mise à jour est proposée. */
-        /** Réveil programmé (KeepAwakeReceiver) : contact tout de suite ; le service repart s'il avait été arrêté. */
+        /** Réveil programmé (KeepAwakeReceiver) : signe de vie, contact s'il est dû ; le service repart s'il avait été arrêté. */
         fun wakeUp(context: Context) {
             val intent = Intent(context, LocoService::class.java).setAction(ACTION_WAKE)
             try {
@@ -521,6 +610,7 @@ class LocoService : Service() {
             try { context.startService(Intent(context, LocoService::class.java).setAction(ACTION_AWAKE)) } catch (_: Exception) {}
         }
 
+        /** Application ouverte, action en attente… : un contact tout de suite. */
         fun checkNow(context: Context) {
             try { context.startService(Intent(context, LocoService::class.java).setAction(ACTION_CHECKIN)) } catch (_: Exception) {}
         }

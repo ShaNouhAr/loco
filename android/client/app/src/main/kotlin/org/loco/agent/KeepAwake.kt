@@ -19,8 +19,9 @@ import org.json.JSONObject
  *  - sur secteur (ou toujours, si la personne l'a choisi), le processeur reste éveillé (verrou partiel, écran éteint) et
  *    le Wi-Fi hors de son économie d'énergie : contacts, canal persistant et débogage sans fil continuent comme écran
  *    allumé ;
- *  - sur batterie, un réveil d'Android toutes les cinq minutes, même en veille profonde, refait un contact et rouvre le
- *    canal (Android en espace les réveils au besoin) ;
+ *  - sur batterie, un réveil d'Android toutes les cinq minutes, même en veille profonde, donne signe de vie par le canal
+ *    (quelques octets) et le rouvre s'il est tombé ; écran éteint, le contact complet n'a lieu qu'un réveil sur trois,
+ *    ou dès que loco signale une action. Le processeur est relâché aussitôt l'échange fini ;
  *  - l'optimisation de la batterie doit être levée pour loco, sinon Android coupe aussi le réseau en veille : demandée
  *    dans l'application, posée par adb sur un appareil appairé.
  */
@@ -44,6 +45,34 @@ object KeepAwake {
             ?: return true
         if (!intent.getBooleanExtra(BatteryManager.EXTRA_PRESENT, true)) return true
         return intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+    }
+
+    /** Écran allumé (l'appareil sert) ? */
+    fun interactive(context: Context): Boolean = try { power(context).isInteractive } catch (_: Exception) { true }
+
+    /** Sur batterie, sans le mode « en permanence » : chaque réveil et chaque échange comptent. */
+    fun onBattery(context: Context): Boolean = !Store(context).awakeAlways && !plugged(context)
+
+    /** Au repos : sur batterie et écran éteint. */
+    fun resting(context: Context): Boolean = !interactive(context) && onBattery(context)
+
+    // Verrous courts, un par travail (« contact », « canal ») : tenus pendant l'échange, rendus dès qu'il est fini ; la
+    // limite ne sert que s'il ne finit pas.
+    private const val TASK_LIMIT = 15_000L
+    private val tasks = HashMap<String, PowerManager.WakeLock>()
+
+    fun begin(context: Context, task: String) = synchronized(tasks) {
+        try {
+            tasks.getOrPut(task) {
+                power(context.applicationContext).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "loco:$task").apply { setReferenceCounted(false) }
+            }.acquire(TASK_LIMIT)
+        } catch (_: Exception) {
+        }
+    }
+
+    fun end(task: String) = synchronized(tasks) {
+        try { tasks[task]?.let { if (it.isHeld) it.release() } } catch (_: Exception) {}
+        Unit
     }
 
     /** Ce que la fiche de l'appareil en montre : optimisation levée, et mode « toujours » ou « sur secteur ». */
@@ -99,15 +128,11 @@ object KeepAwake {
     }
 }
 
-/** Réveil programmé : le processeur reste éveillé quinze secondes, le temps d'un contact et de rouvrir le canal (sur
- *  batterie, sans le garder plus : un message de loco sur le canal le réveille ensuite de lui-même). */
+/** Réveil programmé : le processeur reste éveillé le temps de l'échange (quinze secondes au plus), sans le garder plus :
+ *  un message de loco sur le canal le réveille ensuite de lui-même. */
 class KeepAwakeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        try {
-            (context.getSystemService(Context.POWER_SERVICE) as PowerManager)
-                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "loco:contact").acquire(15_000L)
-        } catch (_: Exception) {
-        }
+        KeepAwake.begin(context, "contact")
         KeepAwake.apply(context)
         LocoService.wakeUp(context)
     }

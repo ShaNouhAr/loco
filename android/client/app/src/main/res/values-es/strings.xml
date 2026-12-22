@@ -72,7 +72,7 @@
     <string name="awake_title">Siempre accesible</string>
     <string name="awake_state_charging">Con corriente; cada 5 min con batería</string>
     <string name="awake_state_always">Siempre, incluso con batería</string>
-    <string name="awake_hint">Con la pantalla apagada y el dispositivo bloqueado, loco mantiene el contacto: conectado a la corriente, el dispositivo no se duerme del todo; con batería, Android lo despierta cada cinco minutos. \u00ab Siempre \u00bb lo mantiene despierto también con batería, a costa de un mayor consumo.</string>
+    <string name="awake_hint">Con la pantalla apagada y el dispositivo bloqueado, loco mantiene el contacto: conectado a la corriente, el dispositivo no se duerme del todo; con batería, Android lo despierta un instante cada cinco minutos, solo para dar señal de vida. \u00ab Siempre \u00bb lo mantiene despierto también con batería, a costa de un mayor consumo.</string>
     <string name="awake_always">Siempre</string>
     <string name="awake_charging">Solo con corriente</string>
 

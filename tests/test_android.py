@@ -1,13 +1,14 @@
 """Gestion des appareils Android : fonctionnalité expérimentale (coupée par défaut), inscription, APK, pages adaptées."""
 import json
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 import test_portal as fixture
 from test_fleet import FleetTest, Agent, device
-from loco import config, features
+from loco import config, features, fleet, remote
 from loco.db import transaction
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -295,6 +296,112 @@ class TestBattery(AndroidTest):
         a.checkin(self.system(battery={"percent": 250, "charging": False}))
         page = self.admin.c.get(f"/fleet/{dev_id}").get_data(as_text=True)
         self.assertIn("100 %", page)
+
+
+class TestLightContact(FleetTest):
+    """Application 2.234 : la liste des applications ne part que si loco ne l'a pas déjà ; l'état de l'appareil, toujours."""
+    APPS = [{"name": "VLC", "version": "3.6", "publisher": "org.videolan.vlc", "code": 36}]
+    SYSTEM = {"sdk": 34, "abis": ["arm64-v8a"], "can_install": True, "battery": {"percent": 72, "charging": False},
+              "power": {"unrestricted": True, "awake": "charging", "held": False}, "control": True, "files": True}
+
+    def setUp(self):
+        super().setUp()
+        AndroidTest.enable_android(self)
+        self.addCleanup(AndroidTest.reset_experimental, self)
+        self.agent = Agent(ANDROID, "192.168.43.70")
+        self.agent.enroll()
+        self.dev_id = device(self.agent.uid)["id"]
+
+    def contact(self, rev="a" * 64, full=False, system=None, **extra):
+        system = dict(self.SYSTEM, **(system or {}))
+        body = dict(ANDROID, inventory_rev=rev, **extra)
+        if full:
+            body["inventory"] = {"updates": [], "apps": self.APPS, "rev": rev, "system": system}
+        else:
+            body["system"] = system
+        return self.agent.post("/agent/api/checkin", body, self.agent.token).get_json()
+
+    def page(self):
+        return self.admin.c.get(f"/fleet/{self.dev_id}").get_data(as_text=True)
+
+    def test_loco_confirms_the_list_it_holds_and_asks_for_the_others(self):
+        self.assertEqual(self.contact()["inventory"], "full")                  # rien reçu encore
+        self.assertEqual(self.contact(full=True)["inventory"], "ok")
+        self.assertEqual(self.contact()["inventory"], "ok")
+        self.assertEqual(self.contact(rev="b" * 64)["inventory"], "full")      # application installée depuis
+
+    def test_an_older_app_is_answered_as_before(self):
+        self.assertNotIn("inventory", self.agent.checkin({"updates": [], "apps": self.APPS, "system": self.SYSTEM}).get_json())
+
+    def test_a_light_contact_keeps_the_apps_and_refreshes_the_state(self):
+        self.contact(full=True)
+        before = device(self.agent.uid)
+        self.contact(system={"battery": {"percent": 41, "charging": False}, "power": {"unrestricted": False}, "control": False})
+        after = device(self.agent.uid)
+        self.assertEqual((before["inventory"], before["last_scan"], before["inv_rev"]),
+                         (after["inventory"], after["last_scan"], after["inv_rev"]))
+        page = self.page()
+        self.assertIn("41 %", page)
+        self.assertIn("VLC", page)
+        self.assertIn("Veille non levée", page)
+
+    def test_a_state_no_longer_announced_goes_away(self):
+        self.contact(full=True)
+        body = dict(ANDROID, inventory_rev="a" * 64, system={"sdk": 34, "abis": ["arm64-v8a"], "can_install": True})
+        self.agent.post("/agent/api/checkin", body, self.agent.token)
+        self.assertNotIn("battery-tag", self.page())
+
+    def test_a_list_changed_by_loco_itself_is_asked_again(self):
+        """Désinstallation par adb : loco retire l'application de sa copie, qui n'est plus celle de l'appareil."""
+        self.contact(full=True)
+        with transaction() as conn:
+            inv = json.loads(device(self.agent.uid)["inventory"])
+            self.assertEqual(inv.pop("rev"), "a" * 64)
+            conn.execute("UPDATE devices SET inventory=? WHERE id=?", (json.dumps(inv), self.dev_id))
+        self.assertEqual(self.contact()["inventory"], "full")
+
+    def test_malformed_announcements_are_harmless(self):
+        self.contact(full=True)
+        for extra in ({"inventory_rev": 12}, {"inventory_rev": ""}, {"system": []}, {"system": {"sdk": "x", "battery": 3, "power": []}}):
+            r = self.agent.post("/agent/api/checkin", dict(ANDROID, **extra), self.agent.token)
+            self.assertEqual(r.status_code, 200, extra)
+        self.assertEqual(self.contact()["inventory"], "ok")
+
+
+class TestQuietChannel(FleetTest):
+    """Appareil sur batterie : il annonce son silence, et son canal n'est pas dit muet pour autant."""
+    def setUp(self):
+        super().setUp()
+        AndroidTest.enable_android(self)
+        self.addCleanup(AndroidTest.reset_experimental, self)
+        self.agent = Agent(ANDROID, "192.168.43.70")
+        self.agent.enroll()
+        self.dev_id = device(self.agent.uid)["id"]
+        self.addCleanup(lambda: (remote._channel.pop(self.dev_id, None), remote._quiet.pop(self.dev_id, None)))
+
+    def state(self, silent_for):
+        remote._channel[self.dev_id] = time.time() - silent_for
+        with fixture.loco.app.test_request_context(), mock.patch.object(remote, "_started", 0):
+            return remote.channel(device(self.agent.uid))["state"]
+
+    def test_the_announced_silence_is_not_a_failure(self):
+        answer = self.agent.post("/agent/api/remote", {"sessions": [], "quiet": 300}, self.agent.token).get_json()
+        self.assertEqual(answer["quiet"], remote.QUIET_MAX)
+        self.assertEqual((self.state(200), self.state(400)), ("ok", "silent"))
+        self.agent.post("/agent/api/remote", {"sessions": []}, self.agent.token)                 # branché : rythme habituel
+        self.assertEqual(self.state(200), "silent")
+
+    def test_the_signs_of_life_keep_the_device_online(self):
+        self.assertLess(remote.QUIET_MAX, fleet.ONLINE_SECONDS)
+        with transaction() as conn:
+            conn.execute("UPDATE devices SET last_seen='2020-01-01 00:00:00' WHERE id=?", (self.dev_id,))
+        self.agent.post("/agent/api/remote", {"sessions": [], "quiet": 300}, self.agent.token)
+        self.assertTrue(fleet.is_online(device(self.agent.uid)))
+
+    def test_what_is_announced_is_bounded(self):
+        for value, kept in ((120, 120), (99999, remote.QUIET_MAX), (-5, 0), (True, 0), ("300", 0), (None, 0)):
+            self.assertEqual(remote.quiet_seconds({"quiet": value}), kept)
+        self.assertEqual(remote.quiet_seconds([]), 0)
 
 
 if __name__ == "__main__":

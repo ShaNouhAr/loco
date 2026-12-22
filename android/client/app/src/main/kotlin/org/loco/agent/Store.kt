@@ -63,6 +63,15 @@ class Store(context: Context) {
         get() = prefs.getBoolean("control_was_on", false)
         set(v) = prefs.edit().putBoolean("control_was_on", v).apply()
 
+    /** Liste d'applications que loco a confirmé avoir : son empreinte et l'instant du dernier envoi complet (voir
+     *  Inventory). Tant qu'elle ne change pas, elle n'est renvoyée qu'une fois par jour. */
+    var inventoryRev: String
+        get() = prefs.getString("inventory_rev", "") ?: ""
+        set(v) = prefs.edit().putString("inventory_rev", v).apply()
+    var inventoryAt: Long
+        get() = prefs.getLong("inventory_at", 0L)
+        set(v) = prefs.edit().putLong("inventory_at", v).apply()
+
     /** Joignable en permanence même sur batterie : processeur tenu éveillé (sinon : seulement sur secteur, et réveil
      *  toutes les cinq minutes sur batterie). Au choix de la personne, dans l'application. */
     var awakeAlways: Boolean
@@ -95,6 +104,6 @@ class Store(context: Context) {
         val edit = prefs.edit()
         val secret = token.substringAfter('.', "")
         if (secret.isNotEmpty()) edit.putString("proof", Apps.sha256(secret.toByteArray()))
-        edit.remove("server").remove("token").remove("ca").remove("keep_adb").apply()
+        edit.remove("server").remove("token").remove("ca").remove("keep_adb").remove("inventory_rev").remove("inventory_at").apply()
     }
 }

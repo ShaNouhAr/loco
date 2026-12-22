@@ -12,6 +12,7 @@ RETENTION = 7 * 86400
 RANGES = {"24h": 86400, "7j": 7 * 86400}
 BUCKETS = 240                       # points par courbe, quelle que soit la période
 STALE = 600                         # relevé plus vieux : poste hors contact, valeurs grisées
+STALE_ANDROID = 1200                # appareil sur batterie, écran éteint : un contact complet toutes les 15 min
 LEVELS = {"cpu": (85, 95), "mem": (85, 95), "disk": (85, 95), "swap": (50, 80)}
 SERIES = ("cpu", "mem", "net_rx", "net_tx")
 
@@ -140,7 +141,7 @@ def latest(dev):
     s["age"] = max(0, int(time.time() - m["at"]))
     s["uptime_text"] = duration(m["uptime"]) if m.get("uptime") else ""
     s["age_text"] = duration(s["age"]) if s["age"] >= 60 else _("à l'instant")
-    s["stale"] = s["age"] > STALE
+    s["stale"] = s["age"] > (STALE_ANDROID if "os_family" in dev.keys() and dev["os_family"] == "android" else STALE)
     if s["stale"]:
         # Poste hors contact : la liste dit de quand datent les valeurs, au lieu de les montrer comme actuelles.
         from .fleet import ago_text

@@ -71,6 +71,7 @@ object ControlKeeper {
     }
 
     private fun notifyOff(context: Context) {
+        shown = true
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= 26) {
             nm.createNotificationChannel(NotificationChannel(CHANNEL, context.getString(R.string.control_off_channel),
@@ -91,7 +92,11 @@ object ControlKeeper {
         }
     }
 
+    private var shown = true          // alerte peut-être affichée (l'application a pu redémarrer depuis) : à retirer une fois
+
     private fun cancel(context: Context) {
+        if (!shown) return
+        shown = false
         try { (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(NOTIF) } catch (_: Exception) {}
     }
 }

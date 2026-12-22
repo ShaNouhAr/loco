@@ -48,7 +48,8 @@ BROWSER_PATH = re.compile(r"^/fleet/session/([0-9a-f]{32})/ws$")
 BEARER = re.compile(r"^Bearer ([0-9a-f]{8,64})\.")
 MAX_MESSAGE = 8 * 1024 * 1024       # un échange d'agent porte au plus quelques paquets de 256 Kio en base64
 BUFFER = 256 * 1024
-SILENCE = 75                        # secondes sans message : connexion fermée (chacun donne signe toutes les 20 s au plus)
+SILENCE = 75                        # secondes sans message : connexion fermée (chacun donne signe toutes les 20 s au plus,
+                                    # sauf un appareil sur batterie, qui annonce son silence : voir silence())
 FIRST = 10                          # premier message attendu après la poignée de main : pas de connexion muette qui s'installe
 RETRY, RETRIES = 2, 30              # port encore tenu par le portail précédent (relance) : nouveaux essais pendant une minute
 MAX_CONNECTIONS = 4096
@@ -65,6 +66,19 @@ class Closed(Exception):
 
 def accept_key(key):
     return base64.b64encode(hashlib.sha1((key + GUID).encode("ascii")).digest()).decode("ascii")
+
+
+def silence(raw):
+    """Secondes sans message tolérées après celui d'un agent. Un appareil Android sur batterie y annonce un silence plus
+    long (« quiet », voir remote.QUIET_MAX) : le double lui est laissé, car en veille profonde Android peut retarder d'un
+    tour le réveil qui porte son signe de vie. Seuls les messages courts sont lus : une session n'en annonce jamais."""
+    if len(raw) > 4096 or b'"quiet"' not in raw:
+        return SILENCE
+    from .remote import quiet_seconds
+    try:
+        return SILENCE + 2 * quiet_seconds(json.loads(raw))
+    except ValueError:
+        return SILENCE
 
 
 def mask(data, key):
@@ -383,8 +397,10 @@ class Relay:
         uid = BEARER.match(link.headers.get("authorization", ""))
         if not uid:
             raise Closed
+        limit = SILENCE
         while True:
-            raw = await asyncio.wait_for(link.peer.recv(), SILENCE if link.seen is not None else FIRST)
+            raw = await asyncio.wait_for(link.peer.recv(), limit if link.seen is not None else FIRST)
+            limit = silence(raw)
             async with link.busy:
                 before, status, body, after = await self._call("/agent/api/remote", link.headers, raw, "application/json")
                 if status == 200 and link.key is None:

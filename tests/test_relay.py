@@ -282,6 +282,28 @@ class TestAgentChannel(RelayTest):
         self.assertEqual(json.loads(item.recv(5)), {"wake": True})
         self.assertTrue(self.ask(item).get("checkin"))
 
+    def test_a_silent_agent_is_let_go_unless_it_announced_its_silence(self):
+        with mock.patch.object(relay, "SILENCE", 0.5):
+            usual, quiet = self.agent_socket(), self.agent_socket()
+            self.ask(usual)
+            quiet.send(b'{"sessions": [], "quiet": 2}')
+            self.assertIn("sessions", json.loads(quiet.recv(5)))
+            with self.assertRaises((ConnectionError, OSError)):
+                usual.recv(3)
+            quiet.send(b'{"sessions": []}')                                    # toujours là, après 0,5 s de silence
+            self.assertIn("sessions", json.loads(quiet.recv(5)))
+            with self.assertRaises((ConnectionError, OSError)):
+                quiet.recv(3)                                                  # plus rien d'annoncé : règle habituelle
+
+    def test_the_tolerated_silence_is_read_from_short_messages_only(self):
+        self.assertEqual(relay.silence(b'{"sessions": []}'), relay.SILENCE)
+        self.assertEqual(relay.silence(b'{"sessions": [], "quiet": 300}'), relay.SILENCE + 600)
+        self.assertEqual(relay.silence(b'{"quiet": 99999}'), relay.SILENCE + 600)
+        for odd in (b'"quiet"', b'{"quiet": "x"', b'{"quiet": 300, "pad": "' + b"a" * 5000 + b'"}'):
+            self.assertEqual(relay.silence(odd), relay.SILENCE)
+        nginx = (ROOT / "conf/nginx-relay-snippet.conf").read_text(encoding="utf-8")
+        self.assertIn("proxy_read_timeout 900s;", nginx)                       # nginx ne devance pas le relais
+
     def test_another_machine_is_left_alone(self):
         other = Agent(dict(LINUX, hostname="voisin"), "192.168.43.71")
         other.enroll()

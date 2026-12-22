@@ -40,7 +40,9 @@ object Inventory {
         return if (context.resources.configuration.smallestScreenWidthDp >= 600) "tablet" else "phone"
     }
 
-    fun full(context: Context): JSONObject = identity(context).apply {
+    /** Contact complet, ou allégé ([light]) quand loco a déjà cette liste d'applications : le reste (batterie, accès,
+     *  mesures) part toujours. */
+    fun report(context: Context, light: Boolean): JSONObject = identity(context).apply {
         put("adb", AdbProbe.snapshot(context))
         // Réseaux de confiance choisis sur l'appareil : loco sait ainsi pourquoi il le voit par intermittence. Le nom
         // des Wi-Fi reste sur l'appareil.
@@ -57,11 +59,41 @@ object Inventory {
         system.put("power", KeepAwake.state(context))
         // Contrôle à distance (accessibilité) en marche et accès aux fichiers : la fiche dit ce qui manque.
         system.put("control", ControlKeeper.enabled(context)).put("files", StorageAccess.granted(context))
-        put("inventory", JSONObject()
+        val (rev, apps) = appList(context)
+        put("inventory_rev", rev)
+        if (light) put("system", system)
+        else put("inventory", JSONObject()
             .put("updates", JSONArray())
-            .put("apps", apps(context))
+            .put("apps", apps)
+            .put("rev", rev)
             .put("system", system))
         put("metrics", metrics(context))
+    }
+
+    /** Empreinte de la liste des applications : la même tant que rien n'est installé, mis à jour ni retiré. */
+    fun revision(context: Context): String = appList(context).first
+
+    private var kept: Pair<String, JSONArray>? = null     // empreinte et liste du dernier relevé
+    private var keptLocale = ""                            // les noms des applications suivent la langue de l'appareil
+    private var sequence = 0                               // point de reprise d'Android (getChangedPackages)
+
+    /** Liste des applications et son empreinte. Android dit si un paquet a changé depuis un point donné : tant que non,
+     *  la liste gardée sert telle quelle, au lieu de relire des centaines d'applications à chaque contact. */
+    @Synchronized
+    private fun appList(context: Context): Pair<String, JSONArray> {
+        val locale = context.resources.configuration.locales.toLanguageTags()
+        var changed = true
+        try {
+            // Point de reprise lu avant la liste : un changement pendant la lecture sera vu au contact suivant.
+            context.packageManager.getChangedPackages(sequence).let {
+                changed = it != null
+                if (it != null) sequence = it.sequenceNumber
+            }
+        } catch (_: Exception) {
+        }
+        kept?.let { if (!changed && locale == keptLocale) return it }
+        val apps = apps(context)
+        return (Apps.sha256(apps.toString().toByteArray()) to apps).also { kept = it; keptLocale = locale }
     }
 
     @Volatile private var lastNet: LongArray? = null      // instant, octets reçus, octets envoyés au contact précédent
@@ -205,7 +237,7 @@ object Inventory {
     private fun apps(context: Context): JSONArray {
         val pm = context.packageManager
         val arr = JSONArray()
-        for (p in pm.getInstalledPackages(0)) {
+        for (p in pm.getInstalledPackages(0).sortedBy { it.packageName }) {      // ordre stable : même liste, même empreinte
             val label = try {
                 pm.getApplicationLabel(p.applicationInfo).toString()
             } catch (_: Exception) {

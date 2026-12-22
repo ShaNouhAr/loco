@@ -2,6 +2,14 @@
 
 # Registro de cambios
 
+## 2.234.0 — 2026-12-23
+
+- **El agente Android consume mucha menos batería.** Con batería, su canal persistente sigue abierto con una señal de vida cada cinco minutos en lugar de cada veinte segundos; loco lo sigue alcanzando de inmediato por ese canal. Con la pantalla apagada, el contacto completo se hace cada quince minutos aproximadamente en lugar de cinco, o en cuanto hay una acción pendiente. El procesador se libera al terminar cada intercambio, en lugar de mantenerse quince segundos en cada despertar.
+- **La lista de aplicaciones ya no se envía en cada contacto.** Solo sale del dispositivo si ha cambiado, si loco la pide, y una vez al día. Un contacto habitual pesa ahora alrededor de 1 KB en lugar de varias decenas.
+- **Fuera del alcance de loco, el agente Android espacia sus intentos.** Antes reintentaba cada tres segundos, sin fin. Con batería, ahora espera cada vez más y continúa en cuanto cambia la red, se enciende la pantalla o loco responde.
+- **La búsqueda del puerto de la depuración inalámbrica se detiene al encontrarlo.** Antes seguía escuchando toda la red mientras la depuración inalámbrica estaba activa.
+- Este ahorro requiere la aplicación y el servidor en 2.234.0. *Siempre accesible* ajustado en *Siempre* sigue manteniendo despierto el dispositivo con batería.
+
 ## 2.233.1 — 2026-12-22
 
 - **Actualizar un equipo desde Mi parque ya no sale de la lista.** Los botones de actualización de una fila abrían la ficha del equipo. Ahora la página y sus filtros se mantienen, y la fila indica que la actualización está en espera.

@@ -88,7 +88,7 @@
     <string name="awake_title">Toujours joignable</string>
     <string name="awake_state_charging">Sur secteur ; toutes les 5 min sur batterie</string>
     <string name="awake_state_always">En permanence, même sur batterie</string>
-    <string name="awake_hint">Écran éteint et appareil verrouillé, loco garde le contact : sur secteur, l\'appareil ne s\'endort pas tout à fait ; sur batterie, Android le réveille toutes les cinq minutes. « En permanence » le garde éveillé aussi sur batterie, au prix d\'une consommation plus forte.</string>
+    <string name="awake_hint">Écran éteint et appareil verrouillé, loco garde le contact : sur secteur, l\'appareil ne s\'endort pas tout à fait ; sur batterie, Android le réveille un instant toutes les cinq minutes, le temps d\'un signe de vie. « En permanence » le garde éveillé aussi sur batterie, au prix d\'une consommation plus forte.</string>
     <string name="awake_always">En permanence</string>
     <string name="awake_charging">Sur secteur seulement</string>
 

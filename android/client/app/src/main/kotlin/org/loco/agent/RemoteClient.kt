@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
@@ -25,28 +26,77 @@ class RemoteClient(private val context: Context, private val store: Store, priva
     private var watching = false     // une session d'écran est ouverte : l'appareil l'affiche (notification)
     private var lastActivity = 0L
     private var lastCheckin = 0L
-    private var failures = 0
+    @Volatile private var failures = 0
     private val stats = Rfb.Stats("échanges")
     // Canal persistant quand loco l'offre (RelaySocket), sinon allers-retours HTTPS comme avant. Canal absent ou rompu :
     // nouvel essai plus tard, de plus en plus rarement (30 s à 10 min).
-    private var relay: RelaySocket? = null
+    @Volatile private var relay: RelaySocket? = null
     private var relayRetryAt = 0L
     private var relayRetryIn = 30_000L
+    private var relaySince = 0L          // canal ouvert depuis (horloge continue, veille comprise)
+    private var lastExchange = 0L        // dernier échange réussi par le canal
+    /** Le canal persistant est ouvert : loco prévient, il n'y a rien à relever. */
+    val linked: Boolean get() = relay?.broken == false
+
+    // Sur batterie, un signe de vie toutes les 20 s réveillait la radio en permanence. loco dit le silence qu'il accepte
+    // (« quiet », 5 min) ; l'appareil l'annonce à chaque échange et se tait d'autant, son canal ouvert. Un équipement du
+    // réseau qui coupe plus tôt les connexions muettes (trois fois de suite) fait revenir aux 20 s pour quelques heures.
+    private var serverQuiet = 0          // secondes, 0 : serveur plus ancien
+    private var announced = 0            // silence annoncé au dernier échange
+    private var cuts = 0
+    private var fragileUntil = 0L
+    @Volatile private var moved = false  // réseau changé : le canal est à refaire
+
     private val wakeLock = Object()
     private var woken = false
 
-    /** Quelque chose à échanger tout de suite : loco prévient, ou une session a écrit. */
-    /** Réveil programmé : l'échange suivant part tout de suite (canal persistant rouvert s'il était tombé). */
-    fun poke() = signal()
+    /** Réveil programmé, alimentation ou réseau changé : l'échange suivant part tout de suite (canal persistant rouvert
+     *  s'il était tombé), sans attendre la fin d'un délai après échec. */
+    fun poke() {
+        failures = 0
+        signal()
+    }
 
+    /** L'appareil a changé de réseau : le canal ouvert sur l'ancien ne sert plus, un neuf le remplace aussitôt. */
+    fun renew() {
+        moved = true
+        poke()
+    }
+
+    /** Quelque chose à échanger tout de suite : loco prévient, ou une session a écrit. Le processeur est tenu jusqu'à la
+     *  fin de l'échange : un message reçu en veille ne le garde éveillé qu'un instant. */
     private fun signal() {
-        synchronized(wakeLock) { woken = true; wakeLock.notifyAll() }
+        synchronized(wakeLock) {
+            woken = true
+            if (!inUse) KeepAwake.begin(context, "canal")
+            wakeLock.notifyAll()
+        }
+    }
+
+    /** Attend [ms], écourté dès que loco prévient ou qu'une session a quelque chose à envoyer. */
+    private fun await(ms: Long) {
+        synchronized(wakeLock) {
+            if (!woken && ms > 0) {
+                if (sessions.isEmpty() && ms >= 1000) KeepAwake.end("canal")
+                try { wakeLock.wait(ms) } catch (_: InterruptedException) {}
+            }
+            woken = false
+        }
     }
 
     private fun dropRelay() {
         relay?.close()
         relay = null
-        relayRetryAt = System.currentTimeMillis() + relayRetryIn
+        // Canal qui tenait depuis un moment : rouvert tout de suite. Refusé ou coupé aussitôt : de plus en plus rarement.
+        val healthy = SystemClock.elapsedRealtime() - relaySince > 60_000
+        relayRetryAt = if (healthy) 0L else System.currentTimeMillis() + relayRetryIn
+    }
+
+    /** Canal coupé pendant un silence annoncé, bien avant sa fin : compté, voir [fragileUntil]. */
+    private fun noteCut() {
+        val now = SystemClock.elapsedRealtime()
+        if (announced == 0 || now - lastExchange !in 25_000 until announced * 1000L) return
+        if (++cuts >= 3) { cuts = 0; fragileUntil = now + 6 * 3_600_000L }
     }
 
     /** Un échange, par le canal persistant s'il est ouvert. Canal rompu : le même échange repart par HTTPS (rien n'est
@@ -54,10 +104,21 @@ class RemoteClient(private val context: Context, private val store: Store, priva
     private fun send(body: String): String {
         val server = store.server
         val token = store.token
-        relay?.let { if (it.broken || it.key != "$server\n$token") dropRelay() }
+        if (moved) {
+            moved = false
+            relay?.close()
+            relay = null
+            relayRetryAt = 0L; relayRetryIn = 30_000L; cuts = 0; fragileUntil = 0L
+        }
+        relay?.let {
+            if (it.broken) noteCut()
+            if (it.broken || it.key != "$server\n$token") dropRelay()
+        }
         if (relay == null && System.currentTimeMillis() >= relayRetryAt) {
             try {
                 relay = RelaySocket(server, token, store.caPem, ::signal)
+                relaySince = SystemClock.elapsedRealtime()
+                lastExchange = relaySince
                 relayRetryIn = 30_000L
             } catch (e: Exception) {
                 relayRetryAt = System.currentTimeMillis() + relayRetryIn
@@ -66,7 +127,11 @@ class RemoteClient(private val context: Context, private val store: Store, priva
         }
         relay?.let { link ->
             try {
-                return link.exchange(body, 15000)
+                return link.exchange(body, 15000).also {
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastExchange > 100_000) cuts = 0          // un long silence a bien tenu
+                    lastExchange = now
+                }
             } catch (e: Net.HttpError) {
                 throw e
             } catch (e: Exception) {
@@ -139,10 +204,15 @@ class RemoteClient(private val context: Context, private val store: Store, priva
         val arr = JSONArray()
         for (s in sessions.values) arr.put(s.payload())
         payload.put("sessions", arr)
+        val battery = sessions.isEmpty() && KeepAwake.onBattery(context)
+        val quiet = if (battery && SystemClock.elapsedRealtime() >= fragileUntil) serverQuiet else 0
+        if (quiet > 0) payload.put("quiet", quiet)
 
         val started = System.currentTimeMillis()
         val body = payload.toString()
         val resp = JSONObject(send(body))
+        announced = quiet
+        serverQuiet = resp.optInt("quiet", 0).coerceIn(0, 600)
         if (sessions.isNotEmpty()) stats.add(body.length, System.currentTimeMillis() - started)
         // Action en attente pour cet appareil (le serveur le dit, comme aux agents Linux et Windows) : contact principal
         // tout de suite, au lieu d'attendre la minuterie (jusqu'à deux minutes).
@@ -203,8 +273,18 @@ class RemoteClient(private val context: Context, private val store: Store, priva
         if (busy || opened || sessions.isNotEmpty() && lastActivity == 0L) lastActivity = now
         // Aucune session : cadence demandée par le serveur — courte quand la fiche de l'appareil est ouverte dans le
         // portail, pour qu'une session s'ouvre sans attendre —, jamais plus lente qu'avant (3 s).
-        if (sessions.isEmpty() && relay?.broken == false) return 20_000        // canal persistant : loco prévient
-        if (sessions.isEmpty()) return (resp.optDouble("interval", 3.0).let { if (it.isNaN()) 3.0 else it } * 1000).toLong().coerceIn(300L, 3000L)
+        if (sessions.isEmpty()) {
+            // Sur batterie : le silence s'annonce avant de se taire (premier échange, session qui vient de se fermer).
+            if (battery && quiet == 0 && serverQuiet > 0 && SystemClock.elapsedRealtime() >= fragileUntil) return 100
+            // Action en attente, pas encore prise : ne pas se taire longtemps.
+            val waiting = resp.optBoolean("checkin")
+            if (linked) return if (quiet > 0 && !waiting) quiet * 1000L else 20_000        // canal persistant : loco prévient
+            val asked = (resp.optDouble("interval", 3.0).let { if (it.isNaN()) 3.0 else it } * 1000).toLong().coerceIn(300L, 3000L)
+            // Sans canal, sur batterie : relevé toutes les 10 s écran allumé, aux seuls réveils programmés écran éteint —
+            // sauf quand quelqu'un regarde la fiche de l'appareil (cadence courte demandée par loco).
+            if (!battery || asked < 3000L) return asked
+            return if (quiet > 0 && !waiting && !KeepAwake.interactive(context)) quiet * 1000L else 10_000
+        }
         // Des octets attendent encore (image plus grosse qu'un envoi) : enchaîner sans pause.
         if (sessions.values.any { it.toBrowser.available() > 0 }) return 0
         // Canal persistant : loco prévient et la sortie d'une session réveille ; il ne reste qu'un signe de vie (loco
@@ -222,8 +302,8 @@ class RemoteClient(private val context: Context, private val store: Store, priva
         while (running) {
             if (!allowed()) {
                 // Hors réseau de confiance : les sessions ouvertes se ferment, et rien n'est demandé à loco.
-                if (sessions.isNotEmpty() || watching) pause()
-                try { Thread.sleep(2000) } catch (_: InterruptedException) {}
+                if (sessions.isNotEmpty() || watching || relay != null) pause()
+                await(30_000)               // réveillé dès que le réseau redevient de confiance (LocoService)
                 continue
             }
             val delay = try {
@@ -231,20 +311,26 @@ class RemoteClient(private val context: Context, private val store: Store, priva
             } catch (e: Net.HttpError) {
                 android.util.Log.e("loco-remote", "HTTP ${e.code} : ${e.body.take(120)}")
                 if (e.code == 401) { stop(); return }
-                2000
+                if (++failures <= 2) 2000 else retryDelay()
             } catch (e: Exception) {
                 android.util.Log.e("loco-remote", "échange", e)
                 // Une connexion gardée a pu être fermée par le serveur : un nouvel essai tout de suite la remplace
                 // (rien n'est rejoué, les paquets sont numérotés). Ensuite seulement, espacer.
-                if (++failures <= 2) 150 else 3000
+                if (++failures <= 2) 150 else retryDelay()
             }
-            // Attente écourtée dès que loco prévient ou qu'une session a quelque chose à envoyer.
-            synchronized(wakeLock) {
-                if (!woken && delay > 0) try { wakeLock.wait(delay) } catch (_: InterruptedException) {}
-                woken = false
-            }
+            await(delay)
         }
         dropRelay()
+        KeepAwake.end("canal")
+    }
+
+    /** loco injoignable : toutes les 3 s sur secteur ou pendant une session ; sur batterie, de plus en plus rarement (une
+     *  minute au plus), et aux seuls réveils programmés écran éteint. Un contact réussi ou un changement de réseau
+     *  relance aussitôt (poke). */
+    private fun retryDelay(): Long {
+        if (sessions.isNotEmpty() || !KeepAwake.onBattery(context)) return 3000
+        if (!KeepAwake.interactive(context)) return 300_000
+        return minOf(60_000L, 3000L shl (failures - 3).coerceIn(0, 5))
     }
 
     fun stop() {

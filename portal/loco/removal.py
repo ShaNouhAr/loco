@@ -303,6 +303,7 @@ def _adb_work(dev_id, cmd_id, package, label):
                     inv = json.loads(row["inventory"] or "{}") if row else {}
                     if isinstance(inv.get("apps"), list):
                         inv["apps"] = [a for a in inv["apps"] if not (isinstance(a, dict) and a.get("publisher") == package)]
+                        inv.pop("rev", None)         # la liste n'est plus celle de l'appareil : il la renverra
                         conn.execute("UPDATE devices SET inventory=?, inv_rev=? WHERE id=?", (json.dumps(inv), time.time_ns(), dev_id))
         except Exception as e:                       # une commande ne reste jamais « en cours » pour toujours
             with conn:

@@ -2,6 +2,14 @@
 
 # Journal des versions
 
+## 2.234.0 — 2026-12-23
+
+- **L’agent Android consomme nettement moins de batterie.** Sur batterie, son canal persistant reste ouvert avec un signe de vie toutes les cinq minutes au lieu de vingt secondes ; loco le joint toujours aussitôt par ce canal. Écran éteint, le contact complet a lieu environ tous les quarts d’heure au lieu de cinq minutes, ou dès qu’une action attend. Le processeur est relâché dès la fin de chaque échange, au lieu d’être tenu quinze secondes à chaque réveil.
+- **La liste des applications n’est plus envoyée à chaque contact.** Elle ne quitte l’appareil que si elle a changé, si loco la demande, et une fois par jour. Un contact ordinaire pèse désormais environ 1 Ko au lieu de plusieurs dizaines.
+- **Hors de portée de loco, l’agent Android espace ses essais.** Il recommençait toutes les trois secondes, sans fin. Sur batterie, il attend maintenant de plus en plus longtemps et reprend dès que le réseau change, que l’écran s’allume ou que loco répond.
+- **La recherche du port du débogage sans fil s’arrête une fois le port trouvé.** Elle restait à l’écoute de tout le réseau tant que le débogage sans fil était actif.
+- Ces économies demandent l’application et le serveur en 2.234.0. *Toujours joignable* réglé sur *En permanence* garde toujours l’appareil éveillé sur batterie.
+
 ## 2.233.1 — 2026-12-22
 
 - **Mettre à jour un poste depuis Mon parc ne quitte plus la liste.** Les boutons de mise à jour d’une ligne ouvraient la fiche du poste. La page et ses filtres restent désormais en place, et la ligne indique que la mise à jour est en attente.

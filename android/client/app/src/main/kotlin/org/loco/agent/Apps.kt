@@ -287,7 +287,7 @@ class Apps(private val context: Context, private val store: Store) {
         val body = JSONObject().put("id", id).put("state", state).put("output", output)
         if (state != "running") body.put("exit_code", if (state == "success") 0 else 1)
         progress?.let { body.put("progress", it) }
-        if (withInventory) body.put("inventory", Inventory.full(context).getJSONObject("inventory"))
+        if (withInventory) body.put("inventory", Inventory.report(context, light = false).getJSONObject("inventory"))
         // Le résultat final compte : quelques essais si le réseau hoquette (l'avancement, lui, peut se perdre).
         repeat(if (state == "running") 1 else 4) { attempt ->
             try {

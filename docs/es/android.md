@@ -120,10 +120,16 @@ La aplicación mantiene el contacto con la pantalla apagada y el dispositivo blo
 - **enchufada**, mantiene el procesador despierto — la pantalla sigue apagada — y el Wi-Fi fuera de su ahorro
   de energía: contactos, canal persistente y depuración inalámbrica continúan como con la pantalla encendida, y una sesión se abre
   de inmediato;
-- **con batería**, Android la despierta cada cinco minutos, incluso en reposo profundo, para un contacto y para
-  reabrir el canal: una sesión puede esperar a ese despertar;
+- **con batería**, Android la despierta cada cinco minutos, incluso en reposo profundo, para dar señal de vida por el
+  canal, reabierto si se ha caído: una sesión puede esperar a ese despertar;
 - **Siempre accesible** (pantalla de la aplicación) la mantiene despierta también con batería, a costa de un consumo
   mayor.
+
+La aplicación cuida la batería (aplicación y servidor 2.234 o posterior). Con batería, su canal persistente sigue abierto
+con una señal de vida cada cinco minutos en lugar de cada veinte segundos, y loco la despierta por él en cuanto tiene algo
+que decirle. Con la pantalla apagada, el contacto completo (batería, memoria, almacenamiento, accesos) solo se hace cada
+quince minutos aproximadamente, o en cuanto hay una acción pendiente. La lista de aplicaciones solo se envía si ha
+cambiado, y una vez al día. Fuera del alcance de loco, la aplicación espacia sus intentos y continúa en cuanto cambia la red.
 
 Con la aplicación 2.223 o posterior, el dispositivo también envía su **memoria** y su **almacenamiento interno**
 (columnas RAM y Disco de Mi parque, pestaña *Supervisión*), el caudal de red y el tiempo desde su arranque. No la

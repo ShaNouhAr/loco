@@ -2,6 +2,14 @@
 
 # Changelog
 
+## 2.234.0 — 2026-12-23
+
+- **The Android agent uses much less battery.** On battery, its persistent channel stays open with one sign of life every five minutes instead of every twenty seconds; loco still reaches it through that channel at once. With the screen off, the full contact happens about every fifteen minutes instead of five, or as soon as an action is waiting. The processor is released as soon as each exchange is over, instead of being held for fifteen seconds at every wake-up.
+- **The list of apps is no longer sent at every contact.** It only leaves the device when it has changed, when loco asks for it, and once a day. A usual contact now weighs about 1 KB instead of several dozen.
+- **Out of loco's reach, the Android agent spaces out its attempts.** It used to retry every three seconds without end. On battery it now waits longer and longer, and starts again as soon as the network changes, the screen turns on or loco answers.
+- **The search for the wireless debugging port stops once the port is found.** It used to keep listening to the whole network for as long as wireless debugging was on.
+- These savings need both the app and the server in 2.234.0. *Always reachable* set to *All the time* still keeps the device awake on battery.
+
 ## 2.233.1 — 2026-12-22
 
 - **Updating a device from My fleet keeps you on the list.** The update buttons of a row used to open the device's page. The page and its filters now stay in place, and the row shows that the update is waiting.

@@ -2,10 +2,14 @@ package org.loco.agent
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.database.ContentObserver
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import org.json.JSONObject
 import java.net.Inet4Address
@@ -50,10 +54,40 @@ object AdbProbe {
         return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
     }
 
+    private const val SEARCH = 30_000L            // recherche du port : trente secondes au plus
+    private const val AGAIN = 30 * 60_000L        // port connu : revérifié toutes les demi-heures
+    private var foundAt = 0L                      // instant où le port a été trouvé (horloge continue), 0 : à chercher
+    private var told = 0                          // port déjà dit à loco
+    private var observing = false
+    private val main = Handler(Looper.getMainLooper())
+
+    /** Débogage sans fil coupé puis rallumé : son port a changé, même si l'état est le même au contact suivant. */
+    private fun observe(context: Context) {
+        if (observing) return
+        observing = true
+        try {
+            context.applicationContext.contentResolver.registerContentObserver(Settings.Global.getUriFor("adb_wifi_enabled"), false,
+                object : ContentObserver(main) {
+                    override fun onChange(self: Boolean) = synchronized(this@AdbProbe) { foundAt = 0L }
+                })
+        } catch (_: Exception) {
+        }
+    }
+
+    /** Toujours celui de l'application : Android en donne un par contexte (service, écran), et une recherche ne s'arrête
+     *  que par celui qui l'a lancée. */
+    private fun manager(context: Context) = context.applicationContext.getSystemService(Context.NSD_SERVICE) as NsdManager
+
+    /** Cherche le port annoncé par cet appareil, le temps de le trouver : une recherche laissée ouverte garde le Wi-Fi à
+     *  l'écoute de tout le réseau, écran éteint compris. */
     @Synchronized private fun start(context: Context) {
+        observe(context)
+        told = port
         if (listener != null) return
-        val nsd = context.getSystemService(Context.NSD_SERVICE) as NsdManager
         val mine = ownAddresses()
+        if (foundAt > 0 && port > 0 && host in mine && SystemClock.elapsedRealtime() - foundAt < AGAIN) return
+        val app = context.applicationContext
+        val nsd = manager(app)
         val l = object : NsdManager.DiscoveryListener {
             override fun onServiceFound(info: NsdServiceInfo) {
                 @Suppress("DEPRECATION")
@@ -61,10 +95,7 @@ object AdbProbe {
                     override fun onServiceResolved(resolved: NsdServiceInfo) {
                         val address = resolved.host?.hostAddress ?: return
                         // Seulement le service de cet appareil : un autre appareil du réseau peut aussi l'annoncer.
-                        if (address in mine || resolved.host?.isLoopbackAddress == true) {
-                            port = resolved.port
-                            if (resolved.host is Inet4Address) host = address
-                        }
+                        if (address in mine || resolved.host?.isLoopbackAddress == true) found(app, resolved.port, address.takeIf { resolved.host is Inet4Address })
                     }
                     override fun onResolveFailed(info: NsdServiceInfo, code: Int) {}
                 })
@@ -78,19 +109,38 @@ object AdbProbe {
         listener = l
         try {
             nsd.discoverServices(SERVICE, NsdManager.PROTOCOL_DNS_SD, l)
+            main.postDelayed({ halt(app, l) }, SEARCH)
         } catch (_: Exception) {
             listener = null
         }
     }
 
-    @Synchronized private fun stop(context: Context) {
-        port = 0; host = ""
-        val l = listener ?: return
+    /** Port trouvé : la recherche s'arrête, et loco l'apprend tout de suite s'il a changé. */
+    private fun found(context: Context, number: Int, address: String?) {
+        val news = synchronized(this) {
+            port = number
+            if (address != null) host = address
+            if (host.isEmpty()) return                       // adresse IPv4 pas encore vue : la recherche continue
+            foundAt = SystemClock.elapsedRealtime()
+            listener?.let { halt(context, it) }
+            (port != told).also { told = port }
+        }
+        if (news) LocoService.checkNow(context)
+    }
+
+    @Synchronized private fun halt(context: Context, l: NsdManager.DiscoveryListener) {
+        if (listener !== l) return                          // déjà arrêtée
         listener = null
         try {
-            (context.getSystemService(Context.NSD_SERVICE) as NsdManager).stopServiceDiscovery(l)
-        } catch (_: Exception) {
+            manager(context).stopServiceDiscovery(l)
+        } catch (e: Exception) {
+            android.util.Log.w("loco", "recherche du port adb non arrêtée : $e")
         }
+    }
+
+    @Synchronized private fun stop(context: Context) {
+        port = 0; host = ""; foundAt = 0L; told = 0
+        listener?.let { halt(context, it) }
     }
 
     internal fun ownAddresses(): Set<String> = try {

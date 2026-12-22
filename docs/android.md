@@ -119,10 +119,16 @@ The app keeps in touch with the screen off and the device locked (app 2.200 or l
 - **on mains power**, it keeps the processor awake — the screen stays off — and Wi-Fi out of its power
   saving: contacts, persistent channel and wireless debugging carry on as with the screen on, and a session opens
   at once;
-- **on battery**, Android wakes it every five minutes, even in deep sleep, for a contact and to
-  reopen the channel: a session may wait for that wake-up;
+- **on battery**, Android wakes it every five minutes, even in deep sleep, for a sign of life on the
+  channel, reopened if it dropped: a session may wait for that wake-up;
 - **Always reachable** (app screen) keeps it awake on battery too, at the cost of higher
   consumption.
+
+The app spares the battery (app and server 2.234 or later). On battery, its persistent channel stays open with a sign
+of life every five minutes instead of every twenty seconds, and loco wakes it through that channel as soon as it has
+something to say. With the screen off, the full contact (battery, memory, storage, access) only happens about every
+fifteen minutes, or as soon as an action is waiting. The list of apps is only sent when it has changed, and once a day.
+Out of loco's reach, the app spaces out its attempts and resumes as soon as the network changes.
 
 With app 2.223 or later, the device also reports its **memory** and **internal storage** (RAM and Disk columns of
 My fleet, *Monitoring* tab), the network throughput and the time since it started. Not the processor load:

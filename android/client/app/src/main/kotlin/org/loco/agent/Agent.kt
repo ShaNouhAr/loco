@@ -31,10 +31,26 @@ class Agent(private val context: Context) {
         store.token = token
     }
 
-    /** Un contact : envoie l'inventaire, renvoie la réponse du serveur (intervalle, commandes…). */
+    /** Un contact : état de l'appareil, et liste de ses applications si loco n'a pas déjà celle-là ; renvoie la réponse
+     *  du serveur (intervalle, commandes…). La liste (une centaine de Ko, chaque application relue) partait à chaque
+     *  contact : elle ne part plus que si elle a changé, si loco la redemande, et au moins une fois par jour. */
     fun checkin(): JSONObject {
-        val resp = Net.postJson("${store.server}/agent/api/checkin", Inventory.full(context).toString(),
-            store.caPem, store.token)
-        return JSONObject(resp)
+        val rev = Inventory.revision(context)
+        val now = System.currentTimeMillis()
+        val light = rev == store.inventoryRev && now - store.inventoryAt in 0 until DAY
+        val answer = JSONObject(Net.postJson("${store.server}/agent/api/checkin", Inventory.report(context, light).toString(),
+            store.caPem, store.token))
+        // Seule la réponse « ok » de loco vaut confirmation : un serveur plus ancien n'en donne pas et reçoit tout.
+        if (answer.optString("inventory") != "ok") {
+            if (store.inventoryRev.isNotEmpty()) store.inventoryRev = ""
+        } else if (!light) {
+            store.inventoryRev = rev
+            store.inventoryAt = now
+        }
+        return answer
+    }
+
+    private companion object {
+        const val DAY = 86_400_000L
     }
 }

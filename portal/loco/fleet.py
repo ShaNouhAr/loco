@@ -946,6 +946,8 @@ def _store_inventory(dev, inv):
         "error": _text(inv.get("error"), 500),
         "warning": _text(inv.get("warning"), 500),
     }
+    if dev["os_family"] == "android" and isinstance(inv.get("rev"), str) and inv["rev"]:
+        clean["rev"] = _text(inv["rev"], 64)        # empreinte de la liste : l'appareil ne la renvoie que si elle change
     release = _clean_release(inv.get("release"))
     if release:
         clean["release"] = release                  # nouvelle version majeure du système (agents 2.171.0 et plus)
@@ -979,6 +981,40 @@ def _store_inventory(dev, inv):
     _store_software(dev, inv)
 
 
+def _android_system(system):
+    """Ce qu'un appareil Android dit de lui-même : niveau d'API, processeurs pris en charge, droit d'installer des
+    applications, batterie, veille et accès accordés. {} pour les autres systèmes."""
+    if not system.get("sdk"):
+        return {}
+    out = {"sdk": _int(system.get("sdk")),
+           "abis": [_text(a, 20) for a in system.get("abis") or [] if isinstance(a, str)][:8],
+           "can_install": bool(system.get("can_install"))}
+    battery, power = system.get("battery"), system.get("power")
+    if isinstance(battery, dict) and isinstance(battery.get("percent"), (int, float)):
+        out["battery"] = {"percent": max(0, min(100, _int(battery.get("percent")))), "charging": bool(battery.get("charging"))}
+    # Application 2.200 et plus : veille d'Android (optimisation de la batterie levée ou non, mode « toujours joignable »,
+    # processeur tenu éveillé en ce moment).
+    if isinstance(power, dict):
+        out["power"] = {"unrestricted": bool(power.get("unrestricted")),
+                        "awake": "always" if power.get("awake") == "always" else "charging", "held": bool(power.get("held"))}
+    # Application 2.223 et plus : contrôle à distance (service d'accessibilité) en marche, accès aux fichiers.
+    out.update({key: bool(system[key]) for key in ("control", "files") if isinstance(system.get(key), bool)})
+    return out
+
+
+def _refresh_android_system(dev, system):
+    """Contact allégé (application 2.234 et plus) : la liste des applications n'a pas changé et n'est pas renvoyée, mais la
+    batterie, la veille et les accès le sont. Rien n'est écrit s'ils sont identiques."""
+    clean = _android_system(system)
+    data = software(dev)
+    if not clean or not isinstance(data.get("system"), dict):
+        return                      # aucun inventaire complet encore reçu : il apportera le tout
+    merged = {k: v for k, v in data["system"].items() if k not in ("battery", "power", "control", "files")} | clean
+    if merged != data["system"]:
+        db().execute("UPDATE device_software SET data=?, updated_at=? WHERE device_id=?",
+                     (json.dumps(dict(data, system=merged)), _now(), dev["id"]))
+
+
 def _store_software(dev, inv):
     """Inventaire détaillé (paquets et Flatpak sous Linux, caractéristiques et matériel sous Linux et Windows) rangé à
     part : la liste du parc relit l'inventaire de chaque appareil et n'a pas à porter des milliers de paquets."""
@@ -1003,22 +1039,7 @@ def _store_software(dev, inv):
             "cores": _int(system.get("cores")), "memory": _int(system.get("memory")),
             "memory_available": _int(system.get("memory_available")), "disk": _int(system.get("disk")),
             "disk_free": _int(system.get("disk_free")), "boot": _int(system.get("boot")),
-            # Android : niveau d'API, processeurs pris en charge, droit d'installer des applications, et batterie.
-            **({"sdk": _int(system.get("sdk")),
-                "abis": [_text(a, 20) for a in system.get("abis") or [] if isinstance(a, str)][:8],
-                "can_install": bool(system.get("can_install")),
-                **({"battery": {"percent": max(0, min(100, _int(system["battery"].get("percent")))),
-                                "charging": bool(system["battery"].get("charging"))}}
-                   if isinstance(system.get("battery"), dict) and isinstance(system["battery"].get("percent"), (int, float)) else {}),
-                # Application 2.200 et plus : veille d'Android (optimisation de la batterie levée ou non, mode « toujours
-                # joignable », processeur tenu éveillé en ce moment).
-                **({"power": {"unrestricted": bool(system["power"].get("unrestricted")),
-                              "awake": "always" if system["power"].get("awake") == "always" else "charging",
-                              "held": bool(system["power"].get("held"))}}
-                   if isinstance(system.get("power"), dict) else {}),
-                # Application 2.223 et plus : contrôle à distance (service d'accessibilité) en marche, accès aux fichiers.
-                **{key: bool(system[key]) for key in ("control", "files") if isinstance(system.get(key), bool)}}
-               if system.get("sdk") else {}),
+            **_android_system(system),
         },
     }
     hw = inv.get("hardware") if isinstance(inv.get("hardware"), dict) else None
@@ -1487,6 +1508,8 @@ def agent_checkin():
         from . import wazuh
         wazuh.record(conn, dev, data["wazuh"])
     if dev["os_family"] == "android":
+        if isinstance(data.get("system"), dict) and not isinstance(data.get("inventory"), dict):
+            _refresh_android_system(dev, data["system"])
         policy = net_policy(data)       # application 2.147.0 et plus : réseaux de confiance choisis sur l'appareil
         if policy is not None and policy != dev["net_policy"]:
             conn.execute("UPDATE devices SET net_policy=? WHERE id=?", (policy, dev["id"]))
@@ -1496,7 +1519,8 @@ def agent_checkin():
     if dev["os_family"] == "android" and isinstance(data.get("adb"), dict):    # application 2.139.0 et plus
         from . import adb
         adb.record_report(conn, dev, data["adb"])
-        power = ((data.get("inventory") or {}).get("system") or {}).get("power") if isinstance(data.get("inventory"), dict) else None
+        system = data["inventory"].get("system") if isinstance(data.get("inventory"), dict) else data.get("system")
+        power = system.get("power") if isinstance(system, dict) else None
         if isinstance(power, dict) and power.get("unrestricted") is False and adb.available():
             adb.battery_soon(dev, adb.link(dev, conn))     # Android peut le mettre en veille : levée par adb si appairé
     expire_commands(db(), dev["id"])
@@ -1576,6 +1600,13 @@ def agent_checkin():
     color, reason = status(dev)
     answer["indicator"] = {"color": color, "reason": reason}
     if dev["os_family"] == "android":
+        if isinstance(data.get("inventory_rev"), str):
+            # Application 2.234 et plus : la liste d'applications qu'elle décrit est-elle celle que loco a gardée ?
+            # « ok » : elle ne la renvoie plus tant qu'elle ne change pas ; « full » (fiche refaite, sauvegarde
+            # restaurée…) : elle la renvoie au contact suivant. Une application face à un serveur plus ancien, sans
+            # cette réponse, envoie tout à chaque contact.
+            known = inventory(dev).get("rev")
+            answer["inventory"] = "ok" if known and known == data["inventory_rev"][:64] else "full"
         # Garde-fou : tant que l'écran est piloté par adb, l'agent l'affiche et contacte loco souvent pour suivre.
         from . import adb
         if adb.under_control(dev["id"]):
