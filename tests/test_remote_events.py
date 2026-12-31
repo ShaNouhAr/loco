@@ -36,6 +36,7 @@ EVENTS = [
 
 class WindowsEventsAgent(threading.Thread):
     """Ce que fait l'agent Windows (RemoteEvents.cs) pour une session « events » : hello, query, detail."""
+    kind = "events"
 
     def __init__(self, agent):
         super().__init__(daemon=True)
@@ -71,7 +72,7 @@ class WindowsEventsAgent(threading.Thread):
                 updates.append(item)
             reply = self.agent.post("/agent/api/remote", {"sessions": updates}, self.agent.token).get_json() or {"sessions": []}
             for d in reply.get("sessions", []):
-                if d["kind"] != "events" or d["state"] not in ("waiting", "active"):
+                if d["kind"] != self.kind or d["state"] not in ("waiting", "active"):
                     continue
                 s = self.state.setdefault(d["id"], {"ack": 0, "seq": 0, "buffer": bytearray(), "out": bytearray()})
                 for p in d.get("packets") or []:

@@ -31,7 +31,7 @@ import zlib
 from flask import g
 from werkzeug.exceptions import HTTPException
 
-from . import config, fleet, remote
+from . import config, fleet, remote, winservices
 from .auth import audit, can
 from .util import counted
 from .db import db
@@ -57,7 +57,7 @@ FILE_READ_MAX = 1024 * 1024
 FILE_CHUNK = 256 * 1024
 SCREEN_WIDTH = 1440                     # au-delà, la capture est réduite d'un facteur entier (lisible par l'assistant)
 POLL = 0.05
-MIN_AGENT = {"terminal": (2, 4), "desktop": (2, 4), "files": (2, 23), "adb": (0,), "events": fleet.EVENTS_AGENT}
+MIN_AGENT = {"terminal": (2, 4), "desktop": (2, 4), "files": (2, 23), "adb": (0,), "events": fleet.EVENTS_AGENT, "services": fleet.SERVICES_AGENT}
 ANSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[P^_][^\x1b]*\x1b\\|\x1b[@-Z\\-_]|[\x00-\x08\x0b-\x1d\x7f]")
 B64_RE = re.compile(r"[^A-Za-z0-9+/=]")
 
@@ -1114,6 +1114,76 @@ def _read_event_log(args):
     return {"device_id": dev["id"], "log": args["log"], "events": events, "more": bool(header.get("more")),
             "next": header.get("next") or None, "scanned": header.get("scanned"),
             "partial": bool(header.get("partial"))}
+
+
+# --------------------------------------------------------------------------- services Windows
+SERVICE = {"type": "string", "minLength": 1, "maxLength": 256, "description": "Service name (not its display name), e.g. Spooler."}
+
+
+def _windows_services(value):
+    dev = _device(value)
+    if dev["os_family"] != "windows":
+        raise ToolError(f"{dev['hostname']} is not a Windows device: use systemctl through terminal_run.")
+    _active(dev)
+    return dev
+
+
+def _service_name(args):
+    if not winservices.NAME.match(args["service"]):
+        raise ToolError("Invalid service name.")
+    return args["service"]
+
+
+@tool("list_services", "remote", "List Windows services", L_("Consulter les services Windows"),
+      L_("Lister les services d'un poste Windows, avec leur état et leur type de démarrage, ou un service en détail."),
+      ("fleet.view", "remote.services"),
+      "List the Windows services of a device: name, display name, state, startup type (auto, delayed, manual, disabled), account, "
+      "whether a trigger starts it (an automatic trigger-start service is normally stopped) and whether loco protects it. "
+      "Filters: `state`, `startup`, `text` (name, display name or description). `service` returns one service in full: "
+      "executable path, process id, last exit code, the services it depends on and those that depend on it.",
+      {"device": DEVICE, "service": SERVICE,
+       "state": {"type": "string", "enum": ["running", "stopped"]},
+       "startup": {"type": "string", "enum": list(winservices.STARTUPS)},
+       "text": {"type": "string", "maxLength": 200}}, ("device",))
+def _list_services(args):
+    dev = _windows_services(args["device"])
+    with Channel(dev, "services") as chan:
+        caller = Files(chan)
+        if args.get("service"):
+            payload = caller.call("detail", timeout=60, service=_service_name(args))[1]
+            return {"device_id": dev["id"], **json.loads(payload.decode("utf-8", "replace"))}
+        header, payload = caller.call("list", timeout=60)
+    services, text = json.loads(payload.decode("utf-8", "replace") or "[]"), args.get("text", "").casefold()
+    services = [s for s in services
+                if (not args.get("state") or s.get("state") == args["state"])
+                and (not args.get("startup") or s.get("startup") == args["startup"])
+                and (not text or any(text in str(s.get(k) or "").casefold() for k in ("name", "display", "description")))]
+    return {"device_id": dev["id"], "count": len(services), "services": services, "partial": bool(header.get("partial"))}
+
+
+@tool("manage_service", "remote", "Manage a Windows service", L_("Gérer les services Windows"),
+      L_("Démarrer, arrêter ou redémarrer un service d'un poste Windows, ou changer son type de démarrage."),
+      ("fleet.view", "remote.services", "remote.services_manage"),
+      "Start, stop or restart a Windows service of a device, or set its startup type (`action`: set_startup, with `startup`). "
+      "Stopping or restarting a service on which running services depend is refused, naming them, unless `stop_dependents` is "
+      "true: they are then stopped too (and started again after a restart). Services required by Windows, by its network or by "
+      "the loco agent are protected and always refused. Returns the service as it is afterwards.",
+      {"device": DEVICE, "service": SERVICE,
+       "action": {"type": "string", "enum": [*winservices.ACTIONS, "set_startup"]},
+       "startup": {"type": "string", "enum": list(winservices.STARTUPS), "description": "New startup type, with set_startup."},
+       "stop_dependents": {"type": "boolean", "description": "Also stop the running services that depend on it (default false)."}},
+      ("device", "service", "action"), read_only=False, destructive=True, idempotent=False)
+def _manage_service(args):
+    dev, name = _windows_services(args["device"]), _service_name(args)
+    if (args["action"] == "set_startup") != bool(args.get("startup")):
+        raise ToolError("`startup` goes with the action set_startup, and only with it.")
+    demand = ({"op": "startup", "service": name, "mode": args["startup"]} if args["action"] == "set_startup" else
+              {"op": "control", "service": name, "action": args["action"], "dependents": args.get("stop_dependents") is True})
+    demand, entry = winservices.clean({"id": 0, **demand})
+    with Channel(dev, "services") as chan:
+        audit(entry[0], f"{dev['hostname']} : {entry[1]}{_via()}")          # avant l'envoi, comme depuis le portail
+        payload = Files(chan).call(demand["op"], timeout=75, **{k: v for k, v in demand.items() if k not in ("id", "op")})[1]
+    return {"device_id": dev["id"], "action": args["action"], **json.loads(payload.decode("utf-8", "replace"))}
 
 
 # --------------------------------------------------------------------------- fichiers par adb (Android, utilisateur shell)

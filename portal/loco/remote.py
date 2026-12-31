@@ -350,10 +350,10 @@ def _origin(row):
 def remote_open(dev_id):
     dev = fleet._get(dev_id)
     kind = request.form.get("kind")
-    if kind not in ("terminal", "desktop", "files", "adb", "events") or dev["state"] != "active":
+    if kind not in ("terminal", "desktop", "files", "adb", "events", "services") or dev["state"] != "active":
         abort(400)
-    if kind == "events" and dev["os_family"] != "windows":
-        abort(400)                                  # observateur d'événements : journaux Windows seulement
+    if kind in ("events", "services") and dev["os_family"] != "windows":
+        abort(400)                                  # observateur d'événements et services : Windows seulement
     require("remote." + kind)
     from . import reservations
     held = reservations.guard(dev, kind)            # poste réservé par un autre compte : son mot de passe d'abord
@@ -371,7 +371,7 @@ def remote_open(dev_id):
             serial = adb.ensure(dev)
         except ValueError as e:
             abort(409, str(e))
-    minimum = (0,) if kind == "adb" else (2, 23) if kind == "files" else EVENTS_AGENT if kind == "events" else (2, 4)
+    minimum = (0,) if kind == "adb" else (2, 23) if kind == "files" else EVENTS_AGENT if kind == "events" else fleet.SERVICES_AGENT if kind == "services" else (2, 4)
     if fleet.version_key(dev["agent_version"]) < minimum:
         abort(409, _("L'agent doit être mis à jour vers la version %(v)s.0.", v='.'.join(map(str, minimum))))
     consent = asks_consent(dev, kind, request.form.get("consent") == "1")
@@ -400,6 +400,9 @@ def remote_open(dev_id):
         adb.start(sid, serial)
     if kind in ("files", "events"):           # onglets intégrés à la fiche du poste : pas de page dédiée (audit a validé)
         return {"sid": sid, "io": url_for("remote_io", sid=sid)}
+    if kind == "services":
+        from . import winservices
+        return {"sid": sid, "io": url_for("remote_io", sid=sid), **winservices.access(dev)}
     return redirect(url_for("remote_session", sid=sid, **({"view": "console"} if request.form.get("view") == "console" else {})))
 
 
@@ -442,7 +445,11 @@ def remote_io(sid):
     if row["state"] in OPEN:
         if row["device_id"] is not None:
             watch(row["device_id"], 60)       # session fermée puis rouverte : la reprise ne fait pas attendre
-        _append(row, "in", request.form.get("seq", 0), request.form.get("data", ""))
+        seq, data = request.form.get("seq", 0), request.form.get("data", "")
+        if row["kind"] == "services":         # seul flux lu avant d'être transmis : droit de gérer et journal
+            from . import winservices
+            data = winservices.check(row, seq, data)
+        _append(row, "in", seq, data)
         cols = _integer(request.form.get("cols", row["cols"]), 20, 500)
         rows = _integer(request.form.get("rows", row["rows"]), 5, 200)
         conn.execute("UPDATE remote_sessions SET browser_seen=?,cols=?,rows=? WHERE id=?", (time.time(), cols, rows, sid))

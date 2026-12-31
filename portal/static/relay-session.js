@@ -16,7 +16,7 @@ export async function openRelaySession({ sessionUrl, csrf, kind, link, hold, onC
     throw new RefusedError((body && body.error) || (response.status === 409 ? tr('Agent trop ancien ou trop de sessions ouvertes.')
       : tr('Ouverture refusée (%(status)s).').split('%(status)s').join(response.status)));
   }
-  const { io } = await response.json();
+  const info = await response.json(), { io } = info;
   let running = true, inputSeq = 0, outputAck = 0, queue = new Uint8Array(0), pending = null, inFlight = false;
   let failures = 0, quiet = 0, timer = null, nextId = 1, inbuf = new Uint8Array(0), channel = null, pushed = [];
   const waiting = new Map();
@@ -87,6 +87,7 @@ export async function openRelaySession({ sessionUrl, csrf, kind, link, hold, onC
   if (link) import(link).then(m => { if (running) channel = m.relayLink(io, d => { pushed.push(d); schedule(); }); }).catch(() => { /* HTTPS seul */ });
   poll();
   return {
+    info,
     get running() { return running; },
     request(op, extra = {}) {
       if (!running) return Promise.reject(new Error(tr('Session fermée.')));

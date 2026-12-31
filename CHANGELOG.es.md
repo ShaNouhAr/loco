@@ -2,6 +2,14 @@
 
 # Registro de cambios
 
+## 2.235.0 — 2026-12-31
+
+- **Servicios de Windows en la ficha del equipo.** Una pestaña *Servicios* lista los servicios de un equipo Windows: estado, tipo de inicio, cuenta, con una búsqueda y un filtro de los servicios automáticos que están detenidos. Se inician, se detienen, se reinician y se cambia su tipo de inicio; el detalle muestra el ejecutable, el proceso y las dependencias.
+- **Protecciones.** Una detención o un reinicio anuncia primero los servicios dependientes afectados. Los servicios indispensables para Windows, para la red del equipo o para el agente loco no se pueden detener ni reconfigurar. Cada acción queda en el registro, y un equipo reservado por otra cuenta queda en solo lectura sin su contraseña.
+- **Dos permisos.** *Consultar los servicios de Windows* (Administrador, Operador, Auditor) y *Gestionar los servicios de Windows* (Administrador).
+- **MCP y API**: `list_services` y `manage_service`, `GET` y `POST /api/v1/devices/{id}/services`.
+- La pestaña aparece cuando el agente del equipo está en 2.235.0, versión que instala por sí solo.
+
 ## 2.234.0 — 2026-12-23
 
 - **El agente Android consume mucha menos batería.** Con batería, su canal persistente sigue abierto con una señal de vida cada cinco minutos en lugar de cada veinte segundos; loco lo sigue alcanzando de inmediato por ese canal. Con la pantalla apagada, el contacto completo se hace cada quince minutos aproximadamente en lugar de cinco, o en cuanto hay una acción pendiente. El procesador se libera al terminar cada intercambio, en lugar de mantenerse quince segundos en cada despertar.

@@ -241,6 +241,7 @@ namespace Loco
         ProcessJob desktopJob;
         FileRelay files;
         EventRelay events;
+        ServiceRelay services;
         Thread readThread, writeThread;
         IntPtr writeNativeThread;
         bool disposed, eof, opening;
@@ -275,6 +276,7 @@ namespace Loco
                 }
                 else if (kind == "files") { files = new FileRelay(); reader = files.Reader; writer = files.Writer; }
                 else if (kind == "events") { events = new EventRelay(); reader = events.Reader; writer = events.Writer; }   // observateur d'événements
+                else if (kind == "services") { services = new ServiceRelay(); reader = services.Reader; writer = services.Writer; }   // services Windows
                 else throw new InvalidDataException(Lang.T("Type de session inconnu", "Unknown session type", "Tipo de sesión desconocido"));
                 StartStreams();
             }
@@ -427,6 +429,7 @@ namespace Loco
             if (terminal != null) { terminal.Dispose(); terminal = null; }
             else if (files != null) { files.Dispose(); files = null; }
             else if (events != null) { events.Dispose(); events = null; }
+            else if (services != null) { services.Dispose(); services = null; }
             else { if (reader != null) reader.Dispose(); if (writer != null && writer != reader) writer.Dispose(); }
             if (readThread != null) readThread.Join(1000);
             if (writeThread != null) writeThread.Join(1000);

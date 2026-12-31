@@ -24,6 +24,8 @@ ROUTES = (
     ("GET", "/devices/{device}", "get_device"),
     ("GET", "/devices/{device}/resources", "get_device_resources"),
     ("GET", "/devices/{device}/events", "read_event_log"),
+    ("GET", "/devices/{device}/services", "list_services"),
+    ("POST", "/devices/{device}/services", "manage_service"),
     ("POST", "/devices/{device}/scan", "scan_device"),
     ("POST", "/devices/{device}/update", "update_device"),
     ("POST", "/devices/{device}/reboot", "reboot_device"),

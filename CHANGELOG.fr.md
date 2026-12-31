@@ -2,6 +2,14 @@
 
 # Journal des versions
 
+## 2.235.0 — 2026-12-31
+
+- **Services Windows sur la fiche du poste.** Un onglet *Services* liste les services d’un poste Windows : état, type de démarrage, compte, avec une recherche et un filtre des services automatiques qui sont arrêtés. On les démarre, les arrête, les redémarre et on change leur type de démarrage ; le détail montre l’exécutable, le processus et les dépendances.
+- **Des garde-fous.** Un arrêt ou un redémarrage annonce d’abord les services dépendants touchés. Les services indispensables à Windows, au réseau du poste ou à l’agent loco ne peuvent être ni arrêtés ni reconfigurés. Chaque action entre au journal, et un poste réservé par un autre compte reste en lecture seule sans son mot de passe.
+- **Deux droits.** *Consulter les services Windows* (Administrateur, Opérateur, Auditeur) et *Gérer les services Windows* (Administrateur).
+- **MCP et API** : `list_services` et `manage_service`, `GET` et `POST /api/v1/devices/{id}/services`.
+- L’onglet apparaît quand l’agent du poste est passé en 2.235.0, ce qu’il fait seul.
+
 ## 2.234.0 — 2026-12-23
 
 - **L’agent Android consomme nettement moins de batterie.** Sur batterie, son canal persistant reste ouvert avec un signe de vie toutes les cinq minutes au lieu de vingt secondes ; loco le joint toujours aussitôt par ce canal. Écran éteint, le contact complet a lieu environ tous les quarts d’heure au lieu de cinq minutes, ou dès qu’une action attend. Le processeur est relâché dès la fin de chaque échange, au lieu d’être tenu quinze secondes à chaque réveil.

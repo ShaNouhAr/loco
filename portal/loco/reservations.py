@@ -101,8 +101,11 @@ def message(row):
 
 def guard(dev, kind):
     """Réservation qui ferme cet accès au compte connecté (None si l'accès est permis)."""
-    if kind not in PROTECTED:
-        return None
+    return locked(dev) if kind in PROTECTED else None
+
+
+def locked(dev):
+    """Réservation d'un autre compte dont le connecté n'a pas ouvert l'accès (None : rien ne l'arrête)."""
     row = get(dev["id"])
     if row is None or row["user_id"] == g.user["id"] or _opened(row) is not None:
         return None

@@ -1924,8 +1924,20 @@ dialog.account-dialog { width: min(760px, calc(100vw - 32px)); }
 .ev-xml pre { max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ev-more { display: flex; justify-content: center; padding: 10px 24px 16px; }
 .ev-more:has(> [hidden]) { display: none; }
+.sv-table td.sv-name { width: 100%; max-width: 0; }
+.sv-table .sv-desc { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sv-table td.sv-account { max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sv-table td.sv-actions { text-align: right; white-space: nowrap; }
+.sv-facts { margin: 4px 0 10px; }
+.sv-startup { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.sv-startup select { width: auto; height: 30px; font-size: 13.5px; }
+.sv-locked { padding: 12px 24px 0; }
+.sv-locked[hidden] { display: none; }
 @media (max-width: 760px) {
   .ev-table td.ev-msg, .ev-table td.ev-src { max-width: none; white-space: normal; }
+  .sv-table td.sv-name, .sv-table td.sv-account { max-width: none; white-space: normal; }
+  .sv-table .sv-desc { white-space: normal; }
+  .sv-table td.sv-actions { text-align: left; padding-top: 8px; }
   .ev-bar select, .ev-bar .search-sm { flex: 1 1 100%; width: 100% !important; }
 }
 .pkg-items { display: flex; flex-wrap: wrap; gap: 5px 18px; max-height: 188px; margin: 8px 0 0; padding: 10px 0 0; overflow: auto; border-top: 1px solid var(--line); list-style: none; scrollbar-width: thin; }

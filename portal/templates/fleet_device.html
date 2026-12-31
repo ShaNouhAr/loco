@@ -209,7 +209,7 @@
   <section class="panel">
     {# Barre d'onglets actualisée en place (compteurs, voyant de la supervision) ; son nom porte la liste des onglets : un
        onglet qui apparaît ou disparaît (son panneau aussi) recharge la page. #}
-    <div class="tabs device-tabs" role="tablist" data-hash data-refresh="tabs-{{ 'm' if not android }}{{ 'l' if inv.apps }}{{ 'p' if soft.packages }}{{ 'f' if soft.flatpaks }}{{ 'n' if soft.snaps }}s{{ 'x' if files_ready and active }}{{ 'e' if events_ready }}">
+    <div class="tabs device-tabs" role="tablist" data-hash data-refresh="tabs-{{ 'm' if not android }}{{ 'l' if inv.apps }}{{ 'p' if soft.packages }}{{ 'f' if soft.flatpaks }}{{ 'n' if soft.snaps }}s{{ 'x' if files_ready and active }}{{ 'e' if events_ready }}{{ 'w' if services_ready }}">
       {% if not android %}<button type="button" data-tab="maj" aria-selected="true">{{ _("Mises à jour") }}{% if summary.updates or summary.apps %} <span class="h-count">{{ summary.updates + summary.apps }}</span>{% endif %}</button>{% endif %}
       {% if inv.apps %}<button type="button" data-tab="logiciels" aria-selected="{{ 'true' if android else 'false' }}">{{ _("Applications installées") if android else _("Logiciels installés") }} <span class="h-count">{{ inv.apps|length }}</span></button>{% endif %}
       {% if soft.packages %}<button type="button" data-tab="paquets" aria-selected="false">{{ _("Paquets installés") }} <span class="h-count">{{ soft.packages|length }}</span></button>{% endif %}
@@ -219,6 +219,7 @@
       <button type="button" data-tab="historique" aria-selected="false">{{ _("Historique") }}{% if history %} <span class="h-count">{{ history|length }}</span>{% endif %}</button>
       {% if files_ready and active %}<button type="button" data-tab="fichiers" aria-selected="false">{{ _("Fichiers") }}</button>{% endif %}
       {% if events_ready %}<button type="button" data-tab="evenements" aria-selected="false">{{ _("Événements") }}</button>{% endif %}
+      {% if services_ready %}<button type="button" data-tab="services" aria-selected="false">{{ _("Services") }}</button>{% endif %}
       <button type="button" data-tab="details" aria-selected="false">{{ _("Détails") }}</button>
     </div>
 
@@ -661,6 +662,30 @@
     </div>
     {% endif %}
 
+    {% if services_ready %}
+    <div class="tab-panel" data-panel="services">
+      <div id="service-manager" class="events" data-session-url="{{ url_for('remote_open', dev_id=dev.id) }}" data-csrf="{{ csrf }}" data-manage="{{ 1 if can('remote.services_manage') else 0 }}"
+           data-link="{{ url_for('static', filename='relay-link.js') ~ '?v=' ~ asset_v }}" data-relay="{{ url_for('static', filename='relay-session.js') ~ '?v=' ~ asset_v }}">
+        <div class="panel-h sub"><h2>{{ _("Services Windows") }}</h2><div class="aside small muted" data-sv-status aria-live="polite">{{ _("Ouverture de la session…") }}</div></div>
+        <p class="hint sv-locked" data-sv-locked hidden><span></span> <button type="button" class="btn sm" data-sv-unlock>{{ _("Saisir le mot de passe") }}</button></p>
+        <div class="ev-bar" data-sv-filters hidden>
+          <div class="seg" role="radiogroup" aria-label="{{ _('Services affichés') }}" data-sv-show>
+            {% for value, label in (("all", _("Tous")), ("running", _("En cours")), ("stopped", _("Arrêtés")), ("missing", _("Automatiques arrêtés"))) %}
+            <label><input type="radio" name="sv-show" value="{{ value }}"{{ ' checked' if loop.first }}><span>{{ label }}</span></label>
+            {% endfor %}
+          </div>
+          <input type="search" class="search-sm" data-sv-text placeholder="{{ _('Nom ou description') }}" aria-label="{{ _('Rechercher un service') }}">
+          <button type="button" class="btn sm" data-sv-refresh>{{ _("Actualiser") }}</button>
+        </div>
+        <div class="table-wrap"><table class="table-cards ev-table sv-table">
+          <thead><tr><th>{{ _("Service") }}</th><th>{{ _("État") }}</th><th>{{ _("Démarrage") }}</th><th>{{ _("Compte") }}</th>{% if can('remote.services_manage') %}<th><span class="visually-hidden">{{ _("Actions") }}</span></th>{% endif %}</tr></thead>
+          <tbody data-sv-rows></tbody>
+        </table></div>
+        <div class="empty" data-sv-empty hidden>{{ _("Aucun service pour ces filtres.") }}</div>
+      </div>
+    </div>
+    {% endif %}
+
     <div class="tab-panel" data-panel="details">
       <div class="refresh-contents" data-refresh="tab-details">
       <dl class="kv">
@@ -1002,6 +1027,7 @@
 {% if reservation and not reservation.mine %}<script src="{{ url_for('static', filename='reserve.js') }}?v={{ asset_v }}"></script>{% endif %}
 {% if files_ready and dev.state == 'active' %}<script type="module" src="{{ url_for('static', filename='files.js') }}?v={{ asset_v }}"></script>{% endif %}
 {% if events_ready %}<script type="module" src="{{ url_for('static', filename='events.js') }}?v={{ asset_v }}"></script>{% endif %}
+{% if services_ready %}<script type="module" src="{{ url_for('static', filename='services.js') }}?v={{ asset_v }}"></script>{% endif %}
 {% if adb_view and adb_view.configured %}<script src="{{ url_for('static', filename='pattern-pad.js') }}?v={{ asset_v }}"></script>
 <script src="{{ url_for('static', filename='adb_unlock.js') }}?v={{ asset_v }}"></script>{% endif %}
 {% if adb_view and adb_view.configured %}<script src="{{ url_for('static', filename='adb_screen.js') }}?v={{ asset_v }}"></script>{% endif %}

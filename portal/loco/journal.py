@@ -8,7 +8,7 @@ from .i18n import L_, _, locale
 # avant les comptes.
 CATEGORIES = {
     "connexions": (L_("Connexions"), ("connexion", "deconnexion", "sso.connexion", "sso.echec")),
-    "distant": (L_("Accès distant"), ("parc.session.", "parc.fichiers.", "parc.bureau.")),
+    "distant": (L_("Accès distant"), ("parc.session.", "parc.fichiers.", "parc.bureau.", "parc.service.")),
     "parc": (L_("Parc"), ("parc.", "groupes.machines", "groupes.appartenance", "deploiement.", "planifications.")),
     "logiciels": (L_("Logiciels Windows"), ("windows.", "groupes.")),
     "linux": (L_("Dépôts Linux"), ("linux.", "rpm.", "flatpak.")),
@@ -94,6 +94,7 @@ LABELS = {
     "mcp.acces.revocation": L_("Clé d'API révoquée"), "mcp.oauth.autorisation": L_("Application autorisée sur le serveur MCP"),
     "mcp.oauth.refus": L_("Application refusée sur le serveur MCP"),
     "parc.session.commande": L_("Commande lancée via MCP"),
+    "parc.service.action": L_("Action sur un service Windows"), "parc.service.demarrage": L_("Type de démarrage d'un service Windows"),
     "parc.fichiers.ecriture": L_("Fichier écrit via MCP"), "parc.fichiers.modification": L_("Fichiers organisés via MCP"),
     "parc.fichiers.suppression": L_("Fichier supprimé via MCP"), "parc.bureau.action": L_("Action sur le bureau via MCP"),
 }

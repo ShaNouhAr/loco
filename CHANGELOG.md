@@ -2,6 +2,14 @@
 
 # Changelog
 
+## 2.235.0 — 2026-12-31
+
+- **Windows services on the device page.** A *Services* tab lists the services of a Windows device: state, startup type, account, with a search and a filter for automatic services that are stopped. You start, stop and restart them and change their startup type; the detail shows the executable, the process and the dependencies.
+- **Safeguards.** A stop or a restart first names the dependent services it affects. Services required by Windows, by the device’s network or by the loco agent can be neither stopped nor reconfigured. Every action is logged, and a device reserved by another account stays read-only without its password.
+- **Two rights.** *View Windows services* (Administrator, Operator, Auditor) and *Manage Windows services* (Administrator).
+- **MCP and API**: `list_services` and `manage_service`, `GET` and `POST /api/v1/devices/{id}/services`.
+- The tab appears once the device’s agent is in 2.235.0, which it installs by itself.
+
 ## 2.234.0 — 2026-12-23
 
 - **The Android agent uses much less battery.** On battery, its persistent channel stays open with one sign of life every five minutes instead of every twenty seconds; loco still reaches it through that channel at once. With the screen off, the full contact happens about every fifteen minutes instead of five, or as soon as an action is waiting. The processor is released as soon as each exchange is over, instead of being held for fifteen seconds at every wake-up.
