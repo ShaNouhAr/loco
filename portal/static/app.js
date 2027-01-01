@@ -920,14 +920,14 @@
 
   /* ---------------------------------------------------------------- confirmation */
 
-  function confirmDialog(title, text, okLabel) {
+  function confirmDialog(title, text, okLabel, risky) {
     return new Promise(function (resolve) {
       var dlg = $("#confirm");
       $("h2", dlg).textContent = title;
       $(".dlg-b p", dlg).textContent = text || "";
       $("[data-ok]", dlg).textContent = okLabel || t("Confirmer");
       // Rouge réservé aux actions destructrices ou perturbantes ; les autres confirmations restent un bouton principal.
-      var danger = /^(Supprimer|Retirer|Vider|Oublier|Abandonner|Annuler|Redémarrer|Réinitialiser|Révoquer|Fermer|Delete|Remove|Empty|Forget|Abandon|Cancel|Restart|Reboot|Reset|Revoke|Close|Vaciar|Eliminar|Quitar|Retirar|Revocar|Cerrar)/.test(okLabel || "");
+      var danger = risky === true || /^(Supprimer|Retirer|Vider|Oublier|Abandonner|Annuler|Redémarrer|Réinitialiser|Révoquer|Fermer|Delete|Remove|Empty|Forget|Abandon|Cancel|Restart|Reboot|Reset|Revoke|Close|Vaciar|Eliminar|Quitar|Retirar|Revocar|Cerrar)/.test(okLabel || "");
       $("[data-ok]", dlg).classList.toggle("danger", danger);
       $("[data-ok]", dlg).classList.toggle("primary", !danger);
       var answered = false;

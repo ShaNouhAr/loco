@@ -2,6 +2,14 @@
 
 # Changelog
 
+## 2.236.0 — 2027-01-01
+
+- **Windows services: everything the Windows console offers.** A click on a service opens its properties, with the same tabs as Windows: *General* (startup type, start parameters), *Log On* (Local System, Local Service, Network Service or another account), *Recovery* (restart the service, run a program or restart the computer after a failure) and *Dependencies*. A service can also be paused and resumed.
+- **New buttons.** Each row has a fixed bar of icons — start, stop, pause, restart, properties — grayed out when they do not apply. The startup type is changed directly in the list, the columns can be sorted and the list exported as CSV.
+- **Safeguards.** The password of a service account is handed to Windows; loco neither keeps nor logs it. Having a program run on failure also requires the *Remote terminal* right, and having the computer restarted the right to reboot devices.
+- **MCP and API**: `manage_service` can also pause and resume a service.
+- The *Services* tab needs the device’s agent in 2.236.0, which it installs by itself.
+
 ## 2.235.0 — 2026-12-31
 
 - **Windows services on the device page.** A *Services* tab lists the services of a Windows device: state, startup type, account, with a search and a filter for automatic services that are stopped. You start, stop and restart them and change their startup type; the detail shows the executable, the process and the dependencies.

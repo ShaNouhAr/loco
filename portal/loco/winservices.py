@@ -16,10 +16,48 @@ from flask import abort
 from . import reservations
 from .auth import audit, can
 
-ACTIONS = {"start": "démarrer", "stop": "arrêter", "restart": "redémarrer"}
+ACTIONS = {"start": "démarrer", "stop": "arrêter", "restart": "redémarrer", "pause": "suspendre", "resume": "reprendre"}
+RECOVERY = {"none": "ne rien faire", "restart": "redémarrer le service", "run": "lancer un programme", "reboot": "redémarrer le poste"}
 STARTUPS = {"auto": "automatique", "delayed": "automatique (début différé)", "manual": "manuel", "disabled": "désactivé"}
 MANAGE = "remote.services_manage"
+# Ce que le gestionnaire des services permettrait de contourner : faire lancer un programme par Windows en SYSTEM vaut un
+# terminal, et lui faire redémarrer le poste vaut le droit de le redémarrer.
+RECOVERY_RIGHTS = {"run": "remote.terminal", "reboot": "fleet.reboot"}
+ACCOUNT = re.compile(r"[^\x00-\x1f\"/\[\]:;|=,+*?<>]{1,256}\Z")
+LINE = re.compile(r"[^\x00-\x1f]*\Z")
 NAME = re.compile(r"[^/\\'\"\x00-\x1f]{1,256}\Z")     # comme l'agent : rien qui sorte de sa requête WMI
+
+
+def _text(header, key, most, pattern=LINE):
+    value = header.get(key, "")
+    if not isinstance(value, str) or len(value) > most or not pattern.match(value):
+        raise ValueError(key)
+    return value
+
+
+def _whole(header, key, least, most):
+    value = header.get(key)
+    if type(value) is not int or not least <= value <= most:
+        raise ValueError(key)
+    return value
+
+
+def _logon(header, out):
+    out.update(account=_text(header, "account", 256, ACCOUNT), password=_text(header, "password", 256),
+               interact=header.get("interact") is True)
+    return out, ("parc.service.compte", f"{out['service']} : {out['account']}"                # jamais le mot de passe
+                 + (", interaction avec le bureau" if out["interact"] else ""))
+
+
+def _recovery(header, out):
+    actions = header.get("actions")
+    if not isinstance(actions, list) or len(actions) != 3 or not all(isinstance(a, str) and a in RECOVERY for a in actions):
+        raise ValueError("actions")
+    out.update(actions=actions, reset=_whole(header, "reset", -1, 2**31 - 1), on_error=header.get("on_error") is True,
+               restart_delay=_whole(header, "restart_delay", 0, 86400), reboot_delay=_whole(header, "reboot_delay", 0, 86400),
+               command=_text(header, "command", 2000), message=_text(header, "message", 1000))
+    return out, ("parc.service.recuperation", f"{out['service']} : " + ", puis ".join(RECOVERY[a] for a in actions)
+                 + (f" ({out['command'][:250]})" if "run" in actions else ""))
 
 
 def clean(header):
@@ -35,12 +73,23 @@ def clean(header):
     if op == "detail":
         return out, None
     if op == "control" and isinstance(header.get("action"), str) and header["action"] in ACTIONS:
+        args = header.get("args") or []
+        if not isinstance(args, list) or len(args) > 32 or (args and header["action"] != "start"):
+            raise ValueError("args")
+        args = [_text({"args": a}, "args", 500) for a in args]
         out.update(action=header["action"], dependents=header.get("dependents") is True)
+        if args:
+            out["args"] = args
         return out, ("parc.service.action", ACTIONS[out["action"]] + " " + name +
-                     (" et les services qui en dépendent" if out["dependents"] and out["action"] != "start" else ""))
+                     (" et les services qui en dépendent" if out["dependents"] and out["action"] in ("stop", "restart") else "") +
+                     (" avec " + " ".join(args) if args else ""))
     if op == "startup" and isinstance(header.get("mode"), str) and header["mode"] in STARTUPS:
         out["mode"] = header["mode"]
         return out, ("parc.service.demarrage", f"{name} en {STARTUPS[out['mode']]}")
+    if op == "logon":
+        return _logon(header, out)
+    if op == "recovery":
+        return _recovery(header, out)
     raise ValueError("opération inconnue")
 
 
@@ -63,9 +112,10 @@ def frames(data):
 
 
 def access(dev):
-    """Ce que la page peut proposer à ce compte : gérer ou non, et qui réserve le poste le cas échéant."""
+    """Ce que la page peut proposer à ce compte : gérer ou non, avec quelles récupérations, et qui réserve le poste."""
     held = reservations.locked(dev) if can(MANAGE) else None
-    return {"manage": can(MANAGE) and held is None, "reserved_by": held["owner"] if held is not None else ""}
+    return {"manage": can(MANAGE) and held is None, "recovery": [a for a in RECOVERY if a not in RECOVERY_RIGHTS or can(RECOVERY_RIGHTS[a])],
+            "reserved_by": held["owner"] if held is not None else ""}
 
 
 def check(row, seq, encoded):
@@ -77,10 +127,11 @@ def check(row, seq, encoded):
         demands = [clean(header) for header in frames(base64.b64decode(encoded, validate=True))]
     except (ValueError, TypeError, binascii.Error):
         abort(400)
-    for _demand, entry in demands:
+    for demand, entry in demands:
         if entry is None:
             continue
-        if not can(MANAGE) or reservations.locked({"id": row["device_id"]}) is not None:
+        needs = [MANAGE, *(RECOVERY_RIGHTS[a] for a in demand.get("actions", ()) if a in RECOVERY_RIGHTS)]
+        if not all(can(right) for right in needs) or reservations.locked({"id": row["device_id"]}) is not None:
             abort(403)
         audit(entry[0], f"{row['hostname']} : {entry[1]}", commit=False)
     data = b""

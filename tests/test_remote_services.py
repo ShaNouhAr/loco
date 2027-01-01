@@ -1,6 +1,6 @@
 """Services des postes Windows : onglet de la fiche (version, système, droit), contrôle par le serveur de chaque demande du
 navigateur (droit de gérer, réservation, journal, réécriture), outils MCP et REST face à un agent simulé (mêmes trames
-que l'agent C#), et garde-fous du code de l'agent (services protégés, requête WMI, dépendants)."""
+que l'agent C#), compte et récupération (droits supplémentaires, mot de passe jamais journalisé), et garde-fous du code de l'agent (services protégés, requête WMI, dépendants)."""
 
 import base64
 import json
@@ -93,9 +93,10 @@ class TestServicesTab(ServicesTest):
         body = self.open().get_json()
         self.assertEqual(body["io"], f"/fleet/session/{body['sid']}/io")
         self.assertEqual((body["manage"], body["reserved_by"]), (True, ""))
+        self.assertEqual(body["recovery"], ["none", "restart", "run", "reboot"])
 
     def test_only_recent_windows_agents_and_only_with_the_right(self):
-        old = Agent(dict(WINDOWS, agent_version="2.234.0", hostname="vieux"), "192.168.43.81")
+        old = Agent(dict(WINDOWS, agent_version="2.235.0", hostname="vieux"), "192.168.43.81")
         old.enroll()
         old_id = device(old.uid)["id"]
         self.assertNotIn('data-tab="services"', self.page(dev_id=old_id))
@@ -131,13 +132,61 @@ class TestServerChecksEveryRequest(ServicesTest):
             ("parc.service.action", "thomas2 : arrêter Spooler et les services qui en dépendent"),
             ("parc.service.demarrage", "thomas2 : Spooler en automatique (début différé)")])
 
+    def test_start_arguments_pause_and_resume(self):
+        info = self.open().get_json()
+        self.send(info, 1, packet({"id": 1, "op": "control", "service": "Spooler", "action": "start", "args": ["-v", "deux mots"]},
+                                  {"id": 2, "op": "control", "service": "Spooler", "action": "pause"},
+                                  {"id": 3, "op": "control", "service": "Spooler", "action": "resume"}))
+        self.assertEqual(self.queued(info)[0]["args"], ["-v", "deux mots"])
+        self.assertEqual([d for _, d in journal()], ["thomas2 : démarrer Spooler avec -v deux mots", "thomas2 : suspendre Spooler", "thomas2 : reprendre Spooler"])
+        for args in (["a"] * 33, ["x\n"], [1], "a", ["x" * 501]):
+            self.assertEqual(self.send(info, 2, packet({"id": 4, "op": "control", "service": "Spooler", "action": "start", "args": args})).status_code, 400, args)
+        self.assertEqual(self.send(info, 2, packet({"id": 4, "op": "control", "service": "Spooler", "action": "stop", "args": ["a"]})).status_code, 400)
+
+    def test_the_account_is_logged_but_never_its_password(self):
+        info = self.open().get_json()
+        demand = {"id": 1, "op": "logon", "service": "Spooler", "account": "SOCIETE\\svc-impression", "password": "S3cret!é", "interact": False}
+        self.assertEqual(self.send(info, 1, packet(dict(demand, intrus="x"))).status_code, 200)
+        self.assertEqual(self.queued(info), [demand])
+        self.assertEqual(journal(), [("parc.service.compte", "thomas2 : Spooler : SOCIETE\\svc-impression")])
+        with transaction() as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM audit WHERE detail LIKE '%S3cret%'").fetchone()[0], 0)
+        for change in ({"account": ""}, {"account": "a\nb"}, {"account": 'a"b'}, {"password": None}, {"password": "x" * 257}, {"password": "a\x00b"}):
+            self.assertEqual(self.send(info, 2, packet({**demand, **change})).status_code, 400, change)
+
+    RECOVERY = {"id": 1, "op": "recovery", "service": "Spooler", "actions": ["restart", "restart", "none"], "reset": 86400, "restart_delay": 60,
+                "reboot_delay": 60, "command": "", "message": "", "on_error": True}
+
+    def test_recovery_is_checked_and_logged(self):
+        info = self.open().get_json()
+        self.assertEqual(self.send(info, 1, packet(self.RECOVERY)).status_code, 200)
+        self.assertEqual(self.queued(info), [self.RECOVERY])
+        self.send(info, 2, packet({**self.RECOVERY, "actions": ["run", "none", "none"], "command": "C:\\x.exe /fail=%1%"}))
+        self.assertEqual(journal(), [
+            ("parc.service.recuperation", "thomas2 : Spooler : redémarrer le service, puis redémarrer le service, puis ne rien faire"),
+            ("parc.service.recuperation", "thomas2 : Spooler : lancer un programme, puis ne rien faire, puis ne rien faire (C:\\x.exe /fail=%1%)")])
+        for change in ({"actions": ["restart"]}, {"actions": ["format"] * 3}, {"actions": [["run"]] * 3}, {"reset": -2}, {"reset": True}, {"restart_delay": 86401},
+                       {"reboot_delay": "60"}, {"command": "a\nb"}, {"message": "x" * 1001}):
+            self.assertEqual(self.send(info, 3, packet({**self.RECOVERY, **change})).status_code, 400, change)
+
+    def test_a_program_needs_the_terminal_and_a_reboot_the_right_to_reboot(self):
+        manager = self.account("gestion", {"fleet.view", "remote.services", "remote.services_manage"})
+        info = self.open(manager, page="/account").get_json()
+        self.assertEqual((info["manage"], info["recovery"]), (True, ["none", "restart"]))
+        self.assertEqual(self.send(info, 1, packet(self.RECOVERY), manager, "/account").status_code, 200)
+        for action in ("run", "reboot"):
+            demand = {**self.RECOVERY, "actions": ["none", "none", action], "command": "cmd.exe"}
+            self.assertEqual(self.send(info, 2, packet(demand), manager, "/account").status_code, 403, action)
+        self.assertEqual(len(journal()), 1)
+
     def test_reading_only_never_changes_anything(self):
         reader = self.account("lecteur", {"fleet.view", "remote.services"})
         self.assertIn('data-manage="0"', self.page(reader))
         info = self.open(reader, page="/account").get_json()
         self.assertFalse(info["manage"])
         self.assertEqual(self.send(info, 1, packet({"id": 1, "op": "list"}, {"id": 2, "op": "detail", "service": "Spooler"}), reader, "/account").status_code, 200)
-        for header in ({"op": "control", "service": "Spooler", "action": "stop"}, {"op": "startup", "service": "Spooler", "mode": "disabled"}):
+        for header in ({"op": "control", "service": "Spooler", "action": "stop"}, {"op": "startup", "service": "Spooler", "mode": "disabled"},
+                       {"op": "logon", "service": "Spooler", "account": "LocalSystem", "password": ""}, self.RECOVERY):
             self.assertEqual(self.send(info, 2, packet({"id": 3, **header}), reader, "/account").status_code, 403)
         self.assertEqual([h["op"] for h in self.queued(info)], ["list", "detail"])
         self.assertEqual(journal(), [])
@@ -150,7 +199,7 @@ class TestServerChecksEveryRequest(ServicesTest):
         self.assertEqual(self.queued(info), [{"id": 1, "op": "list"}])          # clé en double : ce qui a été lu est ce qui part
         bad = [base64.b64encode(whole[:-3]).decode(), base64.b64encode(whole[:5]).decode(), "pas du base64",
                base64.b64encode(frame({"id": 1, "op": "list"}, b"donnees")).decode(),
-               packet({"id": 1, "op": "delete", "service": "Spooler"}), packet({"id": 1, "op": "control", "service": "Spooler", "action": "pause"}),
+               packet({"id": 1, "op": "delete", "service": "Spooler"}), packet({"id": 1, "op": "control", "service": "Spooler", "action": "delete"}),
                packet({"id": 1, "op": "control", "service": "x' OR Name='y", "action": "stop"}),
                packet({"id": 1, "op": "startup", "service": "Spooler", "mode": "boot"}), packet({"id": 1, "op": "detail"}),
                packet({"id": 1, "op": "control", "service": "Spooler", "action": ["stop"]}), packet({"id": {}, "op": "list"})]
@@ -194,6 +243,9 @@ class TestServiceTools(McpTest):
         self.assertEqual(journal(), [])                       # lire ne laisse que l'ouverture de session
 
     def test_manage_is_logged_with_the_key_name(self):
+        self.assertEqual(self.client.data("manage_service", device="thomas2", service="Spooler", action="pause")["name"], "Spooler")
+        with transaction() as conn:
+            conn.execute("DELETE FROM audit WHERE action LIKE 'parc.service.%'")
         self.assertEqual(self.client.data("manage_service", device="thomas2", service="Spooler", action="stop")["state"], "stopped")
         self.assertEqual({k: self.loop.queries[-1][k] for k in ("op", "action", "dependents")}, {"op": "control", "action": "stop", "dependents": False})
         self.assertEqual(self.client.data("manage_service", device="thomas2", service="Spooler", action="set_startup", startup="disabled")["startup"], "disabled")
@@ -248,11 +300,18 @@ class TestAgentSource(unittest.TestCase):
         for forbidden in ("CreateService", "DeleteService", "Process.Start"):
             self.assertNotIn(forbidden, self.src)
 
+    def test_every_change_goes_through_the_protected_list(self):
+        for start in ("byte[] Startup(", "byte[] Logon(", "byte[] Recovery("):
+            body = self.src.split(start, 1)[1].split("\n        }\n", 1)[0]
+            self.assertLess(body.index("Allowed(name);"), body.index("ChangeServiceConfig"), start)
+        control = self.src.split("byte[] Control(", 1)[1].split("\n        }\n", 1)[0]
+        self.assertLess(control.index("Allowed(name);"), control.index("service.Pause();"))
+
     def test_the_agent_serves_the_session(self):
         self.assertIn('else if (kind == "services") { services = new ServiceRelay();', self.control)
         self.assertIn("services.Dispose();", self.control)
         self.assertIn('"$HERE/RemoteServices.cs"', self.build)
-        self.assertEqual(fleet.SERVICES_AGENT, (2, 235))
+        self.assertEqual(fleet.SERVICES_AGENT, (2, 236))
 
 
 if __name__ == "__main__":

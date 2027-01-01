@@ -664,7 +664,7 @@
 
     {% if services_ready %}
     <div class="tab-panel" data-panel="services">
-      <div id="service-manager" class="events" data-session-url="{{ url_for('remote_open', dev_id=dev.id) }}" data-csrf="{{ csrf }}" data-manage="{{ 1 if can('remote.services_manage') else 0 }}"
+      <div id="service-manager" class="events" data-session-url="{{ url_for('remote_open', dev_id=dev.id) }}" data-csrf="{{ csrf }}" data-host="{{ dev.hostname }}" data-manage="{{ 1 if can('remote.services_manage') else 0 }}"
            data-link="{{ url_for('static', filename='relay-link.js') ~ '?v=' ~ asset_v }}" data-relay="{{ url_for('static', filename='relay-session.js') ~ '?v=' ~ asset_v }}">
         <div class="panel-h sub"><h2>{{ _("Services Windows") }}</h2><div class="aside small muted" data-sv-status aria-live="polite">{{ _("Ouverture de la session…") }}</div></div>
         <p class="hint sv-locked" data-sv-locked hidden><span></span> <button type="button" class="btn sm" data-sv-unlock>{{ _("Saisir le mot de passe") }}</button></p>
@@ -675,13 +675,87 @@
             {% endfor %}
           </div>
           <input type="search" class="search-sm" data-sv-text placeholder="{{ _('Nom ou description') }}" aria-label="{{ _('Rechercher un service') }}">
+          <button type="button" class="btn sm" data-sv-export title="{{ _('Enregistrer la liste affichée (CSV)') }}">{{ _("Exporter") }}</button>
           <button type="button" class="btn sm" data-sv-refresh>{{ _("Actualiser") }}</button>
         </div>
         <div class="table-wrap"><table class="table-cards ev-table sv-table">
-          <thead><tr><th>{{ _("Service") }}</th><th>{{ _("État") }}</th><th>{{ _("Démarrage") }}</th><th>{{ _("Compte") }}</th>{% if can('remote.services_manage') %}<th><span class="visually-hidden">{{ _("Actions") }}</span></th>{% endif %}</tr></thead>
+          <thead><tr>{% for key, label in (("display", _("Service")), ("state", _("État")), ("startup", _("Démarrage")), ("account", _("Compte"))) %}<th{{ ' aria-sort="ascending"'|safe if loop.first }}><button type="button" class="sv-sort" data-sv-sort="{{ key }}">{{ label }}</button></th>{% endfor %}<th><span class="visually-hidden">{{ _("Actions") }}</span></th></tr></thead>
           <tbody data-sv-rows></tbody>
         </table></div>
         <div class="empty" data-sv-empty hidden>{{ _("Aucun service pour ces filtres.") }}</div>
+        {% set sv_modes = (("auto", _("Automatique")), ("delayed", _("Automatique (différé)")), ("manual", _("Manuel")), ("disabled", _("Désactivé"))) %}
+        {% set sv_failures = (("none", _("Ne rien faire")), ("restart", _("Redémarrer le service")), ("run", _("Exécuter un programme")), ("reboot", _("Redémarrer l’ordinateur"))) %}
+        <dialog class="wide-dialog sv-props" data-sv-props aria-labelledby="sv-props-title">
+          <form data-sv-form novalidate autocomplete="off">
+            <div class="dlg-h"><div><h2 id="sv-props-title"></h2><p><span class="mono" data-sv-o="name"></span> <span data-sv-o="state"></span></p></div><button type="button" class="dlg-x" data-close aria-label="{{ _('Fermer') }}" title="{{ _('Fermer (Échap)') }}">{{ ui_icon('close') }}</button></div>
+            <div class="dlg-b">
+              <div class="tabs seg-tabs" role="tablist">
+                <button type="button" data-tab="sv-general" aria-selected="true">{{ _("Général") }}</button>
+                <button type="button" data-tab="sv-logon" aria-selected="false">{{ _("Connexion") }}</button>
+                <button type="button" data-tab="sv-recovery" aria-selected="false">{{ _("Récupération") }}</button>
+                <button type="button" data-tab="sv-links" aria-selected="false">{{ _("Dépendances") }}</button>
+              </div>
+              <p class="hint" data-sv-o="notice" hidden></p>
+
+              <div class="tab-panel on" data-panel="sv-general">
+                <div class="dlg-sec">
+                  <p class="sv-about" data-sv-o="description"></p>
+                  <dl class="kv small" data-sv-o="facts"></dl>
+                </div>
+                <div class="dlg-sec"><div class="grid2">
+                  <label class="f"><span>{{ _("Type de démarrage") }}</span><select name="startup" data-sv-part="startup">{% for v, l in sv_modes %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></label>
+                  <label class="f" data-sv-args><span>{{ _("Paramètres de démarrage") }}</span><input type="text" name="args" maxlength="2000" spellcheck="false"><small>{{ _("Pour ce démarrage seulement, sur un service arrêté.") }}</small></label>
+                </div>
+                <div class="sv-run" data-sv-o="run"></div></div>
+              </div>
+
+              <div class="tab-panel" data-panel="sv-logon">
+                <fieldset class="sv-set" data-sv-part="logon">
+                  <label class="f"><span>{{ _("Ouvrir une session en tant que") }}</span><select name="who">
+                    <option value="LocalSystem">{{ _("Système local") }}</option><option value="NT AUTHORITY\LocalService">{{ _("Service local") }}</option>
+                    <option value="NT AUTHORITY\NetworkService">{{ _("Service réseau") }}</option><option value="other">{{ _("Un autre compte…") }}</option></select></label>
+                  <label class="check" data-sv-if="system"><input type="checkbox" name="interact"> {{ _("Autoriser le service à interagir avec le Bureau") }}</label>
+                  <div class="grid2" data-sv-if="other">
+                    <label class="f wide"><span>{{ _("Compte") }}</span><input type="text" name="account" maxlength="256" spellcheck="false" autocomplete="off" placeholder="{{ _('DOMAINE\\compte ou .\\compte') }}"></label>
+                    <label class="f"><span>{{ _("Mot de passe") }}</span><input type="password" name="password" maxlength="256" autocomplete="new-password"></label>
+                    <label class="f"><span>{{ _("Confirmer le mot de passe") }}</span><input type="password" name="confirm" maxlength="256" autocomplete="new-password"></label>
+                    <p class="hint wide">{{ _("Le compte reçoit le droit d’ouvrir une session en tant que service. Le mot de passe est remis à Windows, loco ne le garde pas. Compte de service géré (nom terminé par $) : laissez-le vide.") }}</p>
+                  </div>
+                  <p class="hint">{{ _("Pris en compte au prochain démarrage du service.") }}</p>
+                </fieldset>
+              </div>
+
+              <div class="tab-panel" data-panel="sv-recovery">
+                <fieldset class="sv-set" data-sv-part="recovery">
+                  <div class="sv-three">
+                    {% for label in (_("Première défaillance"), _("Deuxième défaillance"), _("Défaillances suivantes")) %}
+                    <label class="f"><span>{{ label }}</span><select name="fail{{ loop.index0 }}">{% for v, l in sv_failures %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></label>
+                    {% endfor %}
+                  </div>
+                  <div class="grid2">
+                    <label class="f"><span>{{ _("Remettre le compteur à zéro après (jours)") }}</span><input type="number" name="reset" min="0" max="24855" step="any"><small>{{ _("Vide : jamais.") }}</small></label>
+                    <label class="f" data-sv-if="restart"><span>{{ _("Redémarrer le service après (minutes)") }}</span><input type="number" name="restart_delay" min="0" max="1440" step="any"></label>
+                  </div>
+                  <div class="sv-sub" data-sv-if="run">
+                    <label class="f"><span>{{ _("Programme et paramètres") }}</span><input type="text" name="command" maxlength="1980" spellcheck="false" class="mono" placeholder="C:\outils\alerte.exe /service"></label>
+                    <label class="check"><input type="checkbox" name="count"> {{ _("Ajouter le nombre d’échecs à la fin (/fail=%%1%%)") }}</label>
+                  </div>
+                  <div class="grid2" data-sv-if="reboot">
+                    <label class="f"><span>{{ _("Redémarrer l’ordinateur après (minutes)") }}</span><input type="number" name="reboot_delay" min="0" max="1440" step="any"></label>
+                    <label class="f"><span>{{ _("Message envoyé avant le redémarrage") }}</span><input type="text" name="message" maxlength="1000"></label>
+                  </div>
+                  <label class="check"><input type="checkbox" name="on_error"> {{ _("Agir aussi quand le service s’arrête avec une erreur") }}</label>
+                </fieldset>
+              </div>
+
+              <div class="tab-panel" data-panel="sv-links">
+                <div class="dlg-sec"><h3>{{ _("Ce service dépend de") }}</h3><ul class="sv-links" data-sv-o="depends_on"></ul></div>
+                <div class="dlg-sec"><h3>{{ _("Services qui en dépendent") }}</h3><ul class="sv-links" data-sv-o="dependents"></ul></div>
+              </div>
+            </div>
+            <div class="dlg-f"><span class="dlg-f-note small" data-sv-o="note" aria-live="polite"></span><button type="button" class="btn" data-close>{{ _("Fermer") }}</button><button type="submit" class="btn primary" data-sv-save><span class="spin"></span>{{ _("Enregistrer") }}</button></div>
+          </form>
+        </dialog>
       </div>
     </div>
     {% endif %}

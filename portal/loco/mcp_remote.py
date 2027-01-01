@@ -1162,9 +1162,9 @@ def _list_services(args):
 
 
 @tool("manage_service", "remote", "Manage a Windows service", L_("Gérer les services Windows"),
-      L_("Démarrer, arrêter ou redémarrer un service d'un poste Windows, ou changer son type de démarrage."),
+      L_("Démarrer, arrêter, suspendre, reprendre ou redémarrer un service d'un poste Windows, ou changer son type de démarrage."),
       ("fleet.view", "remote.services", "remote.services_manage"),
-      "Start, stop or restart a Windows service of a device, or set its startup type (`action`: set_startup, with `startup`). "
+      "Start, stop, pause, resume or restart a Windows service of a device, or set its startup type (`action`: set_startup, with `startup`). "
       "Stopping or restarting a service on which running services depend is refused, naming them, unless `stop_dependents` is "
       "true: they are then stopped too (and started again after a restart). Services required by Windows, by its network or by "
       "the loco agent are protected and always refused. Returns the service as it is afterwards.",

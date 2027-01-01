@@ -2,6 +2,14 @@
 
 # Journal des versions
 
+## 2.236.0 — 2027-01-01
+
+- **Services Windows : tout ce que propose le gestionnaire de Windows.** Un clic sur un service ouvre ses propriétés, avec les mêmes onglets que Windows : *Général* (type de démarrage, paramètres de démarrage), *Connexion* (Système local, Service local, Service réseau ou un autre compte), *Récupération* (redémarrer le service, exécuter un programme ou redémarrer l’ordinateur après une défaillance) et *Dépendances*. Un service peut aussi être suspendu et repris.
+- **Nouveaux boutons.** Chaque ligne a une barre d’icônes fixe — démarrer, arrêter, suspendre, redémarrer, propriétés —, grisées quand elles ne s’appliquent pas. Le type de démarrage se change directement dans la liste, les colonnes se trient et la liste s’exporte en CSV.
+- **Des garde-fous.** Le mot de passe d’un compte de service est remis à Windows ; loco ne le garde pas et ne l’inscrit pas au journal. Faire exécuter un programme après une défaillance demande aussi le droit *Terminal distant*, et faire redémarrer l’ordinateur le droit de redémarrer les postes.
+- **MCP et API** : `manage_service` sait aussi suspendre et reprendre un service.
+- L’onglet *Services* demande l’agent du poste en 2.236.0, version qu’il installe seul.
+
 ## 2.235.0 — 2026-12-31
 
 - **Services Windows sur la fiche du poste.** Un onglet *Services* liste les services d’un poste Windows : état, type de démarrage, compte, avec une recherche et un filtre des services automatiques qui sont arrêtés. On les démarre, les arrête, les redémarre et on change leur type de démarrage ; le détail montre l’exécutable, le processus et les dépendances.

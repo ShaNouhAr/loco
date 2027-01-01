@@ -2,6 +2,14 @@
 
 # Registro de cambios
 
+## 2.236.0 — 2027-01-01
+
+- **Servicios de Windows: todo lo que ofrece la consola de Windows.** Un clic en un servicio abre sus propiedades, con las mismas pestañas que Windows: *General* (tipo de inicio, parámetros de inicio), *Inicio de sesión* (Sistema local, Servicio local, Servicio de red u otra cuenta), *Recuperación* (reiniciar el servicio, ejecutar un programa o reiniciar el equipo tras un error) y *Dependencias*. Un servicio también se puede pausar y reanudar.
+- **Nuevos botones.** Cada fila tiene una barra de iconos fija — iniciar, detener, pausar, reiniciar, propiedades —, atenuados cuando no se aplican. El tipo de inicio se cambia directamente en la lista, las columnas se ordenan y la lista se exporta en CSV.
+- **Protecciones.** La contraseña de una cuenta de servicio se entrega a Windows; loco no la conserva ni la registra. Ejecutar un programa tras un error requiere además el permiso *Terminal remoto*, y reiniciar el equipo el permiso de reiniciar los equipos.
+- **MCP y API**: `manage_service` también sabe pausar y reanudar un servicio.
+- La pestaña *Servicios* requiere el agente del equipo en 2.236.0, versión que instala por sí solo.
+
 ## 2.235.0 — 2026-12-31
 
 - **Servicios de Windows en la ficha del equipo.** Una pestaña *Servicios* lista los servicios de un equipo Windows: estado, tipo de inicio, cuenta, con una búsqueda y un filtro de los servicios automáticos que están detenidos. Se inician, se detienen, se reinician y se cambia su tipo de inicio; el detalle muestra el ejecutable, el proceso y las dependencias.

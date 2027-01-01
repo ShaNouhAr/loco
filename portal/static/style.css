@@ -1928,9 +1928,44 @@ dialog.account-dialog { width: min(760px, calc(100vw - 32px)); }
 .sv-table .sv-desc { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sv-table td.sv-account { max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sv-table td.sv-actions { text-align: right; white-space: nowrap; }
-.sv-facts { margin: 4px 0 10px; }
-.sv-startup { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 6px; }
-.sv-startup select { width: auto; height: 30px; font-size: 13.5px; }
+/* Commandes d'un service : une barre d'icônes fixe, grisées quand elles ne s'appliquent pas, comme dans Windows. */
+.sv-tools { display: inline-flex; align-items: center; min-width: 163px; height: 32px; padding: 2px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--bg); vertical-align: middle; }
+.sv-tools .busy-note { padding: 0 8px; }
+.sv-tool { display: inline-grid; place-items: center; width: 30px; height: 26px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--text-2); cursor: pointer; transition: background .12s, color .12s; }
+.sv-tool svg { width: 15px; height: 15px; }
+.sv-tool:hover { background: var(--bg-3); color: var(--text); }
+.sv-tool.go:hover { background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--ok); }
+.sv-tool.halt:hover { background: color-mix(in srgb, var(--err) 12%, transparent); color: var(--err); }
+.sv-tool:disabled { background: none; color: var(--text-3); opacity: .35; cursor: default; }
+.sv-tool.more { position: relative; margin-left: auto; }
+.sv-tool:nth-last-child(2) { margin-right: 7px; }
+.sv-tool.more::before { content: ""; position: absolute; left: -4px; top: 5px; bottom: 5px; width: 1px; background: var(--line); }
+.sv-tools.read { min-width: 0; }
+.sv-tools.read .more::before { content: none; }
+.sv-lock { display: inline-block; color: var(--text-3); vertical-align: -2px; }
+.sv-lock svg { width: 13px; height: 13px; }
+/* Type de démarrage dans la ligne : discret tant qu'on ne le vise pas. */
+.sv-table select.sv-mode { width: 168px; height: 30px; margin-left: -9px; padding: 0 28px 0 8px; border-color: transparent; background-color: transparent; background-position: right 8px center; font-size: 13px; }
+.sv-table select.sv-mode:hover, .sv-table select.sv-mode:focus { border-color: var(--line-2); background-color: var(--field); }
+.sv-sort { padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; cursor: pointer; white-space: nowrap; }
+.sv-sort:hover { color: var(--text); }
+th[aria-sort] > .sv-sort::after { content: " ↑"; }
+th[aria-sort="descending"] > .sv-sort::after { content: " ↓"; }
+.sv-props .dlg-h .st { margin-left: 8px; }
+.sv-props .kv dt { padding-left: 0; }
+.sv-props .dlg-b { min-height: min(430px, 60dvh); }
+.sv-props .tabs.seg-tabs { max-width: 100%; margin-bottom: 4px; overflow-x: auto; scrollbar-width: none; }
+.sv-about { color: var(--text-2); font-size: 13.5px; overflow-wrap: anywhere; }
+.sv-about:empty, .sv-props [hidden] { display: none; }
+.sv-set { min-width: 0; margin: 0; padding: 0; border: 0; }
+.sv-set > * + * { margin-top: 16px; }
+.sv-set:disabled { opacity: .7; }
+.sv-sub > * + * { margin-top: 10px; }
+.sv-three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.sv-run { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 32px; }
+.sv-run .btn svg { width: 14px; height: 14px; }
+.sv-links { margin: 0; padding: 0; list-style: none; }
+.sv-links li { padding: 5px 0; font-size: 13.5px; }
 .sv-locked { padding: 12px 24px 0; }
 .sv-locked[hidden] { display: none; }
 @media (max-width: 760px) {
@@ -1938,6 +1973,8 @@ dialog.account-dialog { width: min(760px, calc(100vw - 32px)); }
   .sv-table td.sv-name, .sv-table td.sv-account { max-width: none; white-space: normal; }
   .sv-table .sv-desc { white-space: normal; }
   .sv-table td.sv-actions { text-align: left; padding-top: 8px; }
+  .sv-table select.sv-mode { margin-left: 0; border-color: var(--line-2); }
+  .sv-three { grid-template-columns: 1fr; }
   .ev-bar select, .ev-bar .search-sm { flex: 1 1 100%; width: 100% !important; }
 }
 .pkg-items { display: flex; flex-wrap: wrap; gap: 5px 18px; max-height: 188px; margin: 8px 0 0; padding: 10px 0 0; overflow: auto; border-top: 1px solid var(--line); list-style: none; scrollbar-width: thin; }

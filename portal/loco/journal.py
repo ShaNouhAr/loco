@@ -95,6 +95,7 @@ LABELS = {
     "mcp.oauth.refus": L_("Application refusée sur le serveur MCP"),
     "parc.session.commande": L_("Commande lancée via MCP"),
     "parc.service.action": L_("Action sur un service Windows"), "parc.service.demarrage": L_("Type de démarrage d'un service Windows"),
+    "parc.service.compte": L_("Compte d'un service Windows"), "parc.service.recuperation": L_("Récupération d'un service Windows"),
     "parc.fichiers.ecriture": L_("Fichier écrit via MCP"), "parc.fichiers.modification": L_("Fichiers organisés via MCP"),
     "parc.fichiers.suppression": L_("Fichier supprimé via MCP"), "parc.bureau.action": L_("Action sur le bureau via MCP"),
 }

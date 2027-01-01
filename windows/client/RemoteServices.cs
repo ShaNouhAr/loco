@@ -1,7 +1,6 @@
-// Services Windows de l'agent : liste, détail, démarrage, arrêt, redémarrage et type de démarrage, sur une session du
-// canal distant. Même trame que FileRelay et EventRelay : [u32 longueur en-tête][u32 longueur données] + en-tête JSON +
-// données. Opérations : « list », « detail » (lecture), « control » (start, stop, restart) et « startup » (auto, delayed,
-// manual, disabled). Le serveur contrôle le droit et inscrit chaque action au journal avant de la transmettre ; l'agent,
+// Services Windows de l'agent : ce que propose le gestionnaire de Windows (services.msc), sur une session du canal distant. Même trame que FileRelay et EventRelay : [u32 longueur en-tête][u32 longueur données] + en-tête JSON +
+// données. Opérations : « list », « detail » (lecture), « control » (start, stop, restart, pause, resume), « startup »
+// (auto, delayed, manual, disabled), « logon » (compte du service) et « recovery » (que faire s'il échoue). Le serveur contrôle le droit et inscrit chaque action au journal avant de la transmettre ; l'agent,
 // lui, refuse toujours d'arrêter ou de reconfigurer ce dont dépendent Windows et sa propre liaison avec loco.
 using System;
 using System.Collections.Generic;
@@ -11,6 +10,7 @@ using System.IO;
 using System.IO.Pipes;
 using System.Management;
 using System.Runtime.InteropServices;
+using System.Security.Principal;
 using System.ServiceProcess;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -89,8 +89,10 @@ namespace Loco
             {
                 case "list": return List(reply);
                 case "detail": return Detail(Name(h));
-                case "control": return Control(Name(h), Str(h, "action"), Str(h, "dependents") == "True");
+                case "control": return Control(Name(h), Str(h, "action"), Str(h, "dependents") == "True", Strings(h, "args"));
                 case "startup": return Startup(Name(h), Str(h, "mode"));
+                case "logon": return Logon(Name(h), Str(h, "account"), Str(h, "password"), Str(h, "interact") == "True");
+                case "recovery": return Recovery(Name(h), h);
                 default: throw new InvalidDataException(Lang.T("opération inconnue", "unknown operation", "operación desconocida"));
             }
         }
@@ -132,6 +134,7 @@ namespace Loco
                 { "name", name }, { "display", Text(one, "DisplayName") },
                 { "description", description.Length > descriptionMax ? description.Substring(0, descriptionMax) + "…" : description },
                 { "state", Text(one, "State").ToLowerInvariant().Replace(' ', '_') }, { "startup", startup },
+                { "can_stop", Text(one, "AcceptStop") == "True" }, { "can_pause", Text(one, "AcceptPause") == "True" },
                 { "trigger", Triggered(name) }, { "account", Text(one, "StartName") }, { "protected", Protected.Contains(name) } };
         }
 
@@ -159,6 +162,8 @@ namespace Loco
                 full["path"] = Text(one, "PathName");
                 full["pid"] = Number(one, "ProcessId");
                 full["exit_code"] = Number(one, "ExitCode");
+                full["interact"] = Text(one, "DesktopInteract") == "True";
+                try { full["recovery"] = ReadRecovery(name); } catch (Exception) { }     // illisible : la page ne le propose pas
                 full["depends_on"] = Related(service, false);
                 full["dependents"] = Related(service, true);
                 return Encoding.UTF8.GetBytes(json.Serialize(full));
@@ -188,15 +193,22 @@ namespace Loco
                 throw new InvalidOperationException(Lang.T("service protégé, indispensable à Windows ou à la liaison avec loco : ", "protected service, required by Windows or by the link with loco: ", "servicio protegido, indispensable para Windows o para el enlace con loco: ") + name);
         }
 
-        byte[] Control(string name, string action, bool withDependents)
+        byte[] Control(string name, string action, bool withDependents, string[] args)
         {
-            if (action != "start" && action != "stop" && action != "restart")
+            if (Array.IndexOf(new[] { "start", "stop", "restart", "pause", "resume" }, action) < 0)
                 throw new InvalidDataException(Lang.T("action inconnue", "unknown action", "acción desconocida"));
             using (var one = Find(name)) name = Text(one, "Name");      // nom exact, tel que Windows l'écrit
             var watch = Stopwatch.StartNew();
             using (var service = new ServiceController(name))
             {
-                if (action != "start")
+                if (action == "start") Start(service, watch, args);
+                else if (action == "pause")
+                {
+                    Allowed(name);
+                    if (service.Status != ServiceControllerStatus.Paused) { service.Pause(); Wait(service, ServiceControllerStatus.Paused, watch); }
+                }
+                else if (action == "resume") Start(service, watch);
+                else
                 {
                     Allowed(name);
                     // Windows refuse d'arrêter un service dont d'autres dépendent encore. Ils ne sont arrêtés que si la
@@ -216,7 +228,6 @@ namespace Loco
                         foreach (string other in running) using (var dependent = new ServiceController(other)) Start(dependent, watch);
                     }
                 }
-                else Start(service, watch);
             }
             return Current(name);
         }
@@ -229,12 +240,12 @@ namespace Loco
             Wait(service, ServiceControllerStatus.Stopped, watch);
         }
 
-        static void Start(ServiceController service, Stopwatch watch)
+        static void Start(ServiceController service, Stopwatch watch, string[] args = null)
         {
             service.Refresh();
             if (service.Status == ServiceControllerStatus.Running) return;
             if (service.Status == ServiceControllerStatus.Paused) service.Continue();
-            else if (service.Status != ServiceControllerStatus.StartPending) service.Start();
+            else if (service.Status != ServiceControllerStatus.StartPending) service.Start(args ?? new string[0]);
             Wait(service, ServiceControllerStatus.Running, watch);
         }
 
@@ -260,27 +271,174 @@ namespace Loco
             }
             using (var one = Find(name)) name = Text(one, "Name");
             Allowed(name);
+            Open(name, 0x0002, handle =>                                         // SERVICE_CHANGE_CONFIG
+            {
+                Check(ChangeServiceConfig(handle, NoChange, type, NoChange, null, null, IntPtr.Zero, null, null, null, null));
+                if (type != 2) return;
+                int delayed = mode == "delayed" ? 1 : 0;
+                Check(ChangeServiceConfig2(handle, 3, ref delayed));             // SERVICE_CONFIG_DELAYED_AUTO_START_INFO
+            });
+            return Current(name);
+        }
+
+        static void Open(string name, uint access, Action<IntPtr> work)
+        {
             IntPtr manager = OpenSCManager(null, null, 0x0001);                  // SC_MANAGER_CONNECT
-            if (manager == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());
+            Check(manager != IntPtr.Zero);
             try
             {
-                IntPtr handle = OpenService(manager, name, 0x0002);              // SERVICE_CHANGE_CONFIG
-                if (handle == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());
-                try
-                {
-                    if (!ChangeServiceConfig(handle, NoChange, type, NoChange, null, null, IntPtr.Zero, null, null, null, null))
-                        throw new Win32Exception(Marshal.GetLastWin32Error());
-                    if (type == 2)
-                    {
-                        int delayed = mode == "delayed" ? 1 : 0;
-                        if (!ChangeServiceConfig2(handle, 3, ref delayed))       // SERVICE_CONFIG_DELAYED_AUTO_START_INFO
-                            throw new Win32Exception(Marshal.GetLastWin32Error());
-                    }
-                }
-                finally { CloseServiceHandle(handle); }
+                IntPtr handle = OpenService(manager, name, access);
+                Check(handle != IntPtr.Zero);
+                try { work(handle); } finally { CloseServiceHandle(handle); }
             }
             finally { CloseServiceHandle(manager); }
+        }
+
+        static void Check(bool done) { if (!done) throw new Win32Exception(Marshal.GetLastWin32Error()); }
+
+        // ------------------------------------------------------------------ connexion
+        // Compte sous lequel le service tourne. Le mot de passe va droit au gestionnaire de services de Windows, qui le
+        // garde ; l'agent ne l'écrit nulle part. Comme services.msc, le compte reçoit le droit « ouvrir une session en
+        // tant que service », sans lequel le service ne démarrerait pas.
+        byte[] Logon(string name, string account, string password, bool interact)
+        {
+            uint type;
+            using (var one = Find(name)) name = Text(one, "Name");
+            Allowed(name);
+            using (var service = new ServiceController(name)) type = (uint)service.ServiceType;
+            bool system = string.Equals(account, "LocalSystem", StringComparison.OrdinalIgnoreCase);
+            bool builtin = system || account.StartsWith(@"NT AUTHORITY\", StringComparison.OrdinalIgnoreCase);
+            SecurityIdentifier sid = null;
+            if (!builtin)
+            {
+                if (account.IndexOf('\\') < 0 && account.IndexOf('@') < 0) account = @".\" + account;      // compte du poste
+                string full = account.StartsWith(@".\") ? Environment.MachineName + account.Substring(1) : account;
+                try { sid = (SecurityIdentifier)new NTAccount(full).Translate(typeof(SecurityIdentifier)); }
+                catch (Exception) { throw new InvalidOperationException(Lang.T("compte introuvable : ", "account not found: ", "cuenta no encontrada: ") + account); }
+            }
+            uint wanted = system && interact ? type | 0x100u : type & ~0x100u;       // SERVICE_INTERACTIVE_PROCESS
+            Open(name, 0x0002, handle => Check(ChangeServiceConfig(handle, wanted == type ? NoChange : wanted, NoChange, NoChange, null, null,
+                IntPtr.Zero, null, account, account.EndsWith("$") ? null : password, null)));      // compte de service géré : sans mot de passe
+            if (sid != null) AllowServiceLogon(sid);
             return Current(name);
+        }
+
+        static void AllowServiceLogon(SecurityIdentifier sid)
+        {
+            const string right = "SeServiceLogonRight";
+            var attributes = new LsaAttributes { Length = (uint)Marshal.SizeOf(typeof(LsaAttributes)) };
+            IntPtr policy, text = Marshal.StringToHGlobalUni(right);
+            try
+            {
+                uint status = LsaOpenPolicy(IntPtr.Zero, ref attributes, 0x0810, out policy);      // POLICY_CREATE_ACCOUNT | POLICY_LOOKUP_NAMES
+                if (status != 0) throw new Win32Exception((int)LsaNtStatusToWinError(status));
+                try
+                {
+                    byte[] raw = new byte[sid.BinaryLength];
+                    sid.GetBinaryForm(raw, 0);
+                    var rights = new[] { new LsaString { Length = (ushort)(right.Length * 2), Maximum = (ushort)(right.Length * 2 + 2), Buffer = text } };
+                    status = LsaAddAccountRights(policy, raw, rights, 1);
+                    if (status != 0) throw new Win32Exception((int)LsaNtStatusToWinError(status));
+                }
+                finally { LsaClose(policy); }
+            }
+            finally { Marshal.FreeHGlobal(text); }
+        }
+
+        // ------------------------------------------------------------------ récupération
+        static readonly string[] Kinds = { "none", "restart", "reboot", "run" };     // SC_ACTION_TYPE, dans l'ordre de Windows
+
+        static Dictionary<string, object> ReadRecovery(string name)
+        {
+            var found = new Dictionary<string, object>();
+            Open(name, 0x0001, handle =>                                         // SERVICE_QUERY_CONFIG
+            {
+                uint needed;
+                QueryServiceConfig2(handle, 2, IntPtr.Zero, 0, out needed);      // SERVICE_CONFIG_FAILURE_ACTIONS
+                IntPtr buffer = Marshal.AllocHGlobal((int)Math.Max(needed, 64));
+                try
+                {
+                    Check(QueryServiceConfig2(handle, 2, buffer, Math.Max(needed, 64), out needed));
+                    var info = (FailureActions)Marshal.PtrToStructure(buffer, typeof(FailureActions));
+                    var actions = new List<string>();
+                    long restart = -1, reboot = -1;
+                    for (int i = 0; i < Math.Min((int)info.Count, 3); i++)
+                    {
+                        int kind = Marshal.ReadInt32(info.Actions, i * 8);
+                        long delay = (uint)Marshal.ReadInt32(info.Actions, i * 8 + 4) / 1000;
+                        actions.Add(kind >= 0 && kind < Kinds.Length ? Kinds[kind] : "none");
+                        if (kind == 1 && restart < 0) restart = delay;
+                        if (kind == 2 && reboot < 0) reboot = delay;
+                    }
+                    while (actions.Count < 3) actions.Add(actions.Count == 0 ? "none" : actions[actions.Count - 1]);   // Windows répète la dernière
+                    found["actions"] = actions;
+                    found["reset"] = info.Reset == NoChange ? -1L : (long)info.Reset;
+                    found["restart_delay"] = restart < 0 ? 60 : restart;
+                    found["reboot_delay"] = reboot < 0 ? 60 : reboot;
+                    found["command"] = Marshal.PtrToStringUni(info.Command) ?? "";
+                    found["message"] = Marshal.PtrToStringUni(info.Message) ?? "";
+                    found["on_error"] = QueryServiceConfig2(handle, 4, buffer, 64, out needed) && Marshal.ReadInt32(buffer) != 0;   // arrêts avec erreur
+                }
+                finally { Marshal.FreeHGlobal(buffer); }
+            });
+            return found;
+        }
+
+        byte[] Recovery(string name, Dictionary<string, object> h)
+        {
+            string[] wanted = Strings(h, "actions");
+            if (wanted.Length != 3) throw new InvalidDataException(Lang.T("actions de récupération invalides", "invalid recovery actions", "acciones de recuperación no válidas"));
+            using (var one = Find(name)) name = Text(one, "Name");
+            Allowed(name);
+            IntPtr actions = Marshal.AllocHGlobal(24), message = IntPtr.Zero, command = IntPtr.Zero, info = IntPtr.Zero;
+            try
+            {
+                bool any = false;
+                for (int i = 0; i < 3; i++)
+                {
+                    int kind = Array.IndexOf(Kinds, wanted[i]);
+                    if (kind < 0) throw new InvalidDataException(Lang.T("action de récupération inconnue", "unknown recovery action", "acción de recuperación desconocida"));
+                    any |= kind != 0;
+                    if (kind == 2) AllowShutdown();                              // exigé par Windows pour programmer un redémarrage
+                    long delay = kind == 1 ? Number(h, "restart_delay") : kind == 2 ? Number(h, "reboot_delay") : 0;
+                    Marshal.WriteInt32(actions, i * 8, kind);
+                    Marshal.WriteInt32(actions, i * 8 + 4, (int)(Math.Max(0, Math.Min(delay, 86400)) * 1000));
+                }
+                message = Marshal.StringToHGlobalUni(Str(h, "message"));
+                command = Marshal.StringToHGlobalUni(Str(h, "command"));
+                long reset = Number(h, "reset");
+                var full = new FailureActions { Reset = reset < 0 ? NoChange : (uint)Math.Min(reset, 0x7FFFFFFF), Message = message, Command = command,
+                    Count = any ? 3u : 0u, Actions = actions };
+                info = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(FailureActions)));
+                Marshal.StructureToPtr(full, info, false);
+                int onError = Str(h, "on_error") == "True" ? 1 : 0;
+                Open(name, 0x0012, handle =>                                     // SERVICE_CHANGE_CONFIG | SERVICE_START
+                {
+                    Check(ChangeServiceConfig2(handle, 2, info));
+                    Check(ChangeServiceConfig2(handle, 4, ref onError));
+                });
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(actions);
+                if (message != IntPtr.Zero) Marshal.FreeHGlobal(message);
+                if (command != IntPtr.Zero) Marshal.FreeHGlobal(command);
+                if (info != IntPtr.Zero) Marshal.FreeHGlobal(info);
+            }
+            return Current(name);
+        }
+
+        static void AllowShutdown()
+        {
+            IntPtr token;
+            Check(OpenProcessToken(GetCurrentProcess(), 0x0028, out token));     // TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY
+            try
+            {
+                var privilege = new Privilege { Count = 1, Attributes = 2 };     // SE_PRIVILEGE_ENABLED
+                Check(LookupPrivilegeValue(null, "SeShutdownPrivilege", out privilege.Luid));
+                Check(AdjustTokenPrivileges(token, false, ref privilege, 0, IntPtr.Zero, IntPtr.Zero));
+            }
+            finally { CloseHandle(token); }
         }
 
         byte[] Current(string name) { using (var one = Find(name)) return Encoding.UTF8.GetBytes(json.Serialize(Entry(one, DescriptionMax))); }
@@ -295,6 +453,38 @@ namespace Loco
             string dependencies, string account, string password, string display);
         [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         static extern bool ChangeServiceConfig2(IntPtr service, uint level, ref int info);
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern bool ChangeServiceConfig2(IntPtr service, uint level, IntPtr info);
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern bool QueryServiceConfig2(IntPtr service, uint level, IntPtr buffer, uint size, out uint needed);
+        [StructLayout(LayoutKind.Sequential)]
+        struct FailureActions { public uint Reset; public IntPtr Message, Command; public uint Count; public IntPtr Actions; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct LsaAttributes { public uint Length; public IntPtr Root, Name; public uint Attributes; public IntPtr Descriptor, Quality; }
+        [StructLayout(LayoutKind.Sequential)]
+        struct LsaString { public ushort Length, Maximum; public IntPtr Buffer; }
+        [DllImport("advapi32.dll")]
+        static extern uint LsaOpenPolicy(IntPtr system, ref LsaAttributes attributes, uint access, out IntPtr policy);
+        [DllImport("advapi32.dll")]
+        static extern uint LsaAddAccountRights(IntPtr policy, byte[] sid, LsaString[] rights, uint count);
+        [DllImport("advapi32.dll")]
+        static extern uint LsaClose(IntPtr policy);
+        [DllImport("advapi32.dll")]
+        static extern uint LsaNtStatusToWinError(uint status);
+
+        [StructLayout(LayoutKind.Sequential, Pack = 4)]
+        struct Privilege { public uint Count; public long Luid; public uint Attributes; }
+        [DllImport("kernel32.dll")]
+        static extern IntPtr GetCurrentProcess();
+        [DllImport("kernel32.dll")]
+        static extern bool CloseHandle(IntPtr handle);
+        [DllImport("advapi32.dll", SetLastError = true)]
+        static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern bool LookupPrivilegeValue(string system, string name, out long luid);
+        [DllImport("advapi32.dll", SetLastError = true)]
+        static extern bool AdjustTokenPrivileges(IntPtr token, bool disableAll, ref Privilege state, uint size, IntPtr previous, IntPtr needed);
         [DllImport("advapi32.dll", SetLastError = true)]
         static extern bool CloseServiceHandle(IntPtr handle);
 
@@ -329,6 +519,15 @@ namespace Loco
         static int BE(byte[] b, int at) { return (b[at] << 24) | (b[at + 1] << 16) | (b[at + 2] << 8) | b[at + 3]; }
         static void PutBE(byte[] b, int at, int v) { b[at] = (byte)(v >> 24); b[at + 1] = (byte)(v >> 16); b[at + 2] = (byte)(v >> 8); b[at + 3] = (byte)v; }
         static string Str(Dictionary<string, object> d, string key) { object v; return d.TryGetValue(key, out v) && v != null ? v.ToString() : ""; }
+        static string[] Strings(Dictionary<string, object> d, string key)
+        {
+            object v;
+            var list = new List<string>();
+            if (d.TryGetValue(key, out v) && v is System.Collections.IEnumerable && !(v is string))
+                foreach (object one in (System.Collections.IEnumerable)v) list.Add(Convert.ToString(one) ?? "");
+            return list.ToArray();
+        }
+        static long Number(Dictionary<string, object> d, string key) { long n; return long.TryParse(Str(d, key), out n) ? n : 0; }
         // Propriété absente de cette version de Windows, ou illisible : vide.
         static string Text(ManagementObject one, string key) { try { return Convert.ToString(one[key]) ?? ""; } catch (Exception) { return ""; } }
         static long Number(ManagementObject one, string key) { long n; return long.TryParse(Text(one, key), out n) ? n : 0; }
