@@ -949,9 +949,11 @@ class TestHttpsRepositoriesThroughLoco(unittest.TestCase):
             self.assertIn("// custom", cache.read_text())
             self.assertEqual(agent.apt_proxy_ports() & {"3142"}, {"3142"})
             self.assertEqual(agent._relayed_hosts(), {"example.org"})
+            os.chmod(self.folder, 0o700)
             script.unlink()
             self.detector.chmod(0o644)
             agent.apt_fallback()
+            self.assertEqual(os.stat(self.folder).st_mode & 0o777, 0o755)
             for path in (script, self.detector):
                 self.assertTrue(os.access(path, os.X_OK))
                 self.assertEqual(agent.subprocess.check_output([str(path), "https://other.example/"]), b"DIRECT\n")

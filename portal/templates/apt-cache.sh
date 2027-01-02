@@ -1,5 +1,5 @@
 # Le script de détection d'abord, le réglage d'APT ensuite : APT refuse tout dépôt si le script manque.
-mkdir -p "$(dirname "$DETECT")"
+install -d -m 755 "$(dirname "$DETECT")"
 cat > "$DETECT.new" <<'LOCO_DETECT'
 {{ apt_detect() }}LOCO_DETECT
 chmod 755 "$DETECT.new"
@@ -10,3 +10,4 @@ cat > "$PROXY" <<'CONF'
 Acquire::http::Proxy-Auto-Detect "/usr/local/lib/loco-cache/apt-proxy";
 Acquire::https::Proxy-Auto-Detect "/usr/local/lib/loco-cache/apt-proxy";
 CONF
+chmod 644 "$PROXY"

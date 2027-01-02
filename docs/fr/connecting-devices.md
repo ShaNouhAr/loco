@@ -32,7 +32,7 @@ Si loco ne répond pas, APT et DNF 4 peuvent joindre directement les dépôts pu
 
 Pour Flatpak, l’agent passe Flathub en direct et désactive temporairement le dépôt local lorsqu’il détecte la coupure. Il rétablit les dépôts au prochain contact réussi. La bascule peut donc attendre le prochain passage de l’agent.
 
-L’agent 2.237.0 adapte les postes déjà configurés. Sans agent, relancez le script APT ou RPM pour bénéficier du repli. Les dépôts publics doivent être accessibles depuis le poste.
+L’agent 2.237.1 adapte les postes déjà configurés. Sans agent, relancez le script APT ou RPM pour bénéficier du repli. Les dépôts publics doivent être accessibles depuis le poste.
 
 ```powershell
 # Windows, PowerShell administrateur : installe un ou plusieurs logiciels du catalogue

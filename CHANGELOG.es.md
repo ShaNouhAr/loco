@@ -2,10 +2,10 @@
 
 # Registro de cambios
 
-## 2.237.0 — 2027-01-02
+## 2.237.1 — 2027-01-02
 
 - **Fuera de la red de loco.** Si loco no responde, APT y DNF 4 pueden acceder directamente a los repositorios públicos. Para Flatpak, el agente cambia al acceso directo a Flathub y desactiva temporalmente el repositorio local cuando detecta la interrupción.
-- El agente 2.237.0 adapta las configuraciones existentes. Sin agente, vuelve a ejecutar el script de configuración de APT o RPM para activar esta función. El equipo necesita acceso directo a los repositorios públicos.
+- El agente 2.237.1 adapta las configuraciones existentes. Sin agente, vuelve a ejecutar el script de configuración de APT o RPM para activar esta función. El equipo necesita acceso directo a los repositorios públicos.
 
 ## 2.236.0 — 2027-01-01
 

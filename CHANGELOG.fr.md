@@ -2,10 +2,10 @@
 
 # Journal des versions
 
-## 2.237.0 — 2027-01-02
+## 2.237.1 — 2027-01-02
 
 - **Hors du réseau de loco.** Si loco ne répond pas, APT et DNF 4 peuvent joindre directement les dépôts publics. Pour Flatpak, l’agent passe Flathub en direct et désactive temporairement le dépôt local lorsqu’il détecte la coupure.
-- L’agent 2.237.0 adapte les postes déjà configurés. Sans agent, relancez le script APT ou RPM pour bénéficier du repli. Les dépôts publics doivent être accessibles depuis le poste.
+- L’agent 2.237.1 adapte les postes déjà configurés. Sans agent, relancez le script APT ou RPM pour bénéficier du repli. Les dépôts publics doivent être accessibles depuis le poste.
 
 ## 2.236.0 — 2027-01-01
 

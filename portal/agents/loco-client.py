@@ -1427,6 +1427,12 @@ def _embedded(data):
 
 def place_file(path, text, mode=0o644):
     """Écrit un fichier de loco s'il diffère, par renommage. Vrai s'il a changé."""
+    if path in (APT_CACHE_SCRIPT, APT_RELAY_SCRIPT):
+        # _apt doit pouvoir traverser le dossier même après une installation sous umask 077.
+        folder = os.path.dirname(path)
+        os.makedirs(folder, exist_ok=True)
+        if os.stat(folder).st_mode & 0o777 != 0o755:
+            os.chmod(folder, 0o755)
     if _file_text(path) == text and os.path.isfile(path) and os.stat(path).st_mode & 0o777 == mode:
         return False
     os.makedirs(os.path.dirname(path), exist_ok=True)

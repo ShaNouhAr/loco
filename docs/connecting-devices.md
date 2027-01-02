@@ -32,7 +32,7 @@ If loco does not respond, APT and DNF 4 can contact public repositories directly
 
 For Flatpak, the agent switches to direct Flathub access and temporarily disables the local repository when it detects the outage. It restores the repositories on the next successful check-in. Switching can therefore take until the next agent run.
 
-Agent 2.237.0 updates existing configurations. Without the agent, rerun the APT or RPM setup script to enable fallback. The device needs direct access to public repositories.
+Agent 2.237.1 updates existing configurations. Without the agent, rerun the APT or RPM setup script to enable fallback. The device needs direct access to public repositories.
 
 ```powershell
 # Windows, administrator PowerShell: installs one or more programs from the catalog
