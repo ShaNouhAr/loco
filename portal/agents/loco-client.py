@@ -53,6 +53,9 @@ import zlib
 
 VERSION = "@VERSION@"
 CONSOLE_LIB = "@CONSOLE_LIB@"
+# Fichiers du repli hors du réseau de loco, les mêmes que ceux de setup.sh et rpm/setup.sh (base64, mis par le portail).
+APT_DETECT = "@APT_DETECT@"
+DNF_PLUGIN = "@DNF_PLUGIN@"
 ETC = "/etc/loco-client"
 CONFIG = os.path.join(ETC, "client.json")
 CA = os.path.join(ETC, "ca.crt")
@@ -161,7 +164,8 @@ VPN_NIC = re.compile(r"(tun|tap|wg|tailscale|zt)")      # pas de diffusion possi
 WAKE_MAC_RE = re.compile(r"[0-9a-f]{2}(:[0-9a-f]{2}){5}")
 VIRTUAL_NIC = re.compile(r"(docker|br-|veth|virbr|vboxnet|vmnet|cni|flannel|cali|lxc|lxd|podman)")     # conteneurs et machines virtuelles
 SOURCE_FILES = ("/etc/apt/sources.list.d/loco*.sources", "/etc/apt/sources.list.d/loco*.list", "/etc/yum.repos.d/loco*.repo",
-                "/etc/apt/apt.conf.d/01loco-proxy", "/etc/apt/apt.conf.d/02loco-https-relay")
+                "/etc/apt/apt.conf.d/01loco-proxy", "/etc/apt/apt.conf.d/02loco-https-relay",
+                "/usr/local/lib/loco-cache/apt-proxy", "/usr/local/lib/loco-cache/apt-relay")
 
 
 def known_servers(conf):
@@ -1264,13 +1268,17 @@ def _apt_source(match):
 
 
 APT_PROXY_ERROR = re.compile(r"^(?P<code>50[234])\s.*\[IP: (?P<ip>\S+) (?P<port>\d+)\]$")
-APT_PROXY_SETTING = re.compile(r'^\s*Acquire::http::Proxy\s+"https?://[^"/]*?:(\d+)/?"', re.M | re.I)
+APT_PROXY_SETTING = re.compile(r'^\s*(?:Acquire::http::Proxy\s+|CACHE=)"https?://[^"/]*?:(\d+)/?"', re.M | re.I)
+APT_CACHE_FILE = "/etc/apt/apt.conf.d/01loco-proxy"
+APT_CACHE_SCRIPT = "/usr/local/lib/loco-cache/apt-proxy"
+APT_RELAY_SCRIPT = "/usr/local/lib/loco-cache/apt-relay"
+APT_MARKS = "/var/cache/loco-cache"
 
 
 def apt_proxy_ports():
     """Ports des proxys HTTP déclarés à APT (le cache APT de loco, posé par setup.sh, en fait partie)."""
     ports = set()
-    for path in ["/etc/apt/apt.conf", *sorted(glob.glob("/etc/apt/apt.conf.d/*"))]:
+    for path in ["/etc/apt/apt.conf", *sorted(glob.glob("/etc/apt/apt.conf.d/*")), APT_CACHE_SCRIPT]:
         try:
             with open(path, encoding="utf-8", errors="replace") as f:
                 ports.update(APT_PROXY_SETTING.findall(f.read()))
@@ -1358,19 +1366,36 @@ def apply_https_relay(answer, state):
     state["apt_relay"] = _APT_RELAY["url"] = url
     if not url and os.path.exists(APT_RELAY_FILE):
         try:
-            os.unlink(APT_RELAY_FILE)
+            remove_relay()
             log(t("relais HTTPS des dépôts retiré (plus proposé par loco)", "HTTPS repository relay removed (no longer offered by loco)",
                   "relé HTTPS de los repositorios retirado (loco ya no lo ofrece)"))
         except OSError:
             pass
 
 
-def _relayed_hosts():
+def remove_relay():
+    """Réglage d'APT d'abord, script ensuite : APT refuse tout dépôt quand le script nommé manque."""
+    for path in (APT_RELAY_FILE, APT_RELAY_SCRIPT):
+        if os.path.exists(path):
+            os.unlink(path)
+
+
+def _file_text(path):
     try:
-        with open(APT_RELAY_FILE, encoding="utf-8") as f:
-            return set(re.findall(r'^Acquire::https::Proxy::([^\s"]+)\s', f.read(), re.M))
-    except OSError:
-        return set()
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except (OSError, ValueError):
+        return ""
+
+
+APT_RELAY_LINE = re.compile(r"^// relais (http://\S+) :((?: \S+)*)$", re.M)
+
+
+def _relayed_hosts():
+    text = _file_text(APT_RELAY_FILE)
+    line = APT_RELAY_LINE.search(text)
+    # Agents d'avant la 2.237.0 : une ligne « Proxy::hôte » par dépôt.
+    return set(line.group(2).split() if line else re.findall(r'^Acquire::https::Proxy::([^\s"]+)\s', text, re.M))
 
 
 def _source_host(source):
@@ -1381,15 +1406,218 @@ def _source_host(source):
 
 def remember_relay(hosts, url):
     """Dépôts désormais joints par loco : écrits pour APT (un proxy par hôte), le direct reste la règle pour les autres."""
-    hosts = sorted(set(hosts) | _relayed_hosts())
-    text = ("// loco : dépôts HTTPS injoignables en direct depuis ce poste, relayés par loco (CONNECT, jamais déchiffré).\n"
-            "// Tenu par l'agent loco-client : retiré quand loco ne propose plus le relais.\n"
-            + "".join(f'Acquire::https::Proxy::{h} "{url}";\n' for h in hosts if APT_RELAY_HOST.match(h)))
-    tmp = APT_RELAY_FILE + ".loco-new"
+    hosts = [h for h in sorted(set(hosts) | _relayed_hosts()) if APT_RELAY_HOST.match(h)]
+    if not _embedded(APT_DETECT) or not re.fullmatch(r"http://[A-Za-z0-9.\[\]:-]+:\d+", url):
+        return
+    place_file(APT_RELAY_SCRIPT, _apt_script(relay=url, hosts=hosts), 0o755)
+    place_file(APT_RELAY_FILE,
+               "// loco : dépôts HTTPS injoignables en direct depuis ce poste, relayés par loco (CONNECT, jamais déchiffré) quand\n"
+               "// il répond. Tenu par l'agent loco-client : retiré quand loco ne propose plus le relais.\n"
+               f"// relais {url} : {' '.join(hosts)}\n"
+               f'Acquire::https::Proxy-Auto-Detect "{APT_RELAY_SCRIPT}";\n')
+
+
+# Repli hors du réseau de loco : loco d'abord, toujours ; s'il ne répond pas en 5 secondes, APT, DNF et Flatpak vont
+# aux dépôts officiels. setup.sh et rpm/setup.sh le posent ; l'agent le donne aux postes configurés avant la 2.237.0
+# et répare ce qui manque.
+
+def _embedded(data):
+    return "" if data.startswith("@") else base64.b64decode(data).decode()
+
+
+def place_file(path, text, mode=0o644):
+    """Écrit un fichier de loco s'il diffère, par renommage. Vrai s'il a changé."""
+    if _file_text(path) == text and os.path.isfile(path) and os.stat(path).st_mode & 0o777 == mode:
+        return False
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".loco-new"
     with open(tmp, "w", encoding="utf-8") as f:
         f.write(text)
-    os.chmod(tmp, 0o644)
-    os.replace(tmp, APT_RELAY_FILE)
+    os.chmod(tmp, mode)
+    os.replace(tmp, path)
+    return True
+
+
+def _own_hosts(*urls):
+    return sorted({_url_host(u) for u in [*known_servers(load(CONFIG)), *urls] if u})
+
+
+def _apt_script(cache="", relay="", hosts=()):
+    """Script de détection d'APT, pour le cache (dépôts HTTP) ou pour le relais (dépôts HTTPS listés)."""
+    text = _embedded(APT_DETECT)
+    own = " ".join(f"{scheme}://{h}/" for h in _own_hosts(cache) for scheme in ("http", "https"))
+    for mark, value in (("@CACHE@", cache), ("@RELAY@", relay), ("@RELAY_HOSTS@", " ".join(hosts)), ("@OWN@", own)):
+        text = text.replace(mark, value)
+    return text
+
+
+APT_CACHE_OLD = re.compile(r'^[ \t]*Acquire::http::Proxy\s+"(http://[A-Za-z0-9.\[\]:-]+:\d+)/?";[ \t]*$', re.M)
+APT_CACHE_LINE = re.compile(r"^// loco : cache APT (http://[A-Za-z0-9.\[\]:-]+:\d+) ", re.M)
+
+
+def apt_fallback():
+    """Cache APT et relais HTTPS joints par le script de détection. Un ancien réglage à proxy fixe est converti (ses
+    autres lignes restent) ; un script manquant est remis, sinon APT refuserait tous les dépôts."""
+    if not _embedded(APT_DETECT):
+        return
+    text = _file_text(APT_CACHE_FILE)
+    old = APT_CACHE_OLD.search(text)
+    found = old or APT_CACHE_LINE.search(text)
+    changed = False
+    if found:
+        cache = found.group(1)
+        changed = place_file(APT_CACHE_SCRIPT, _apt_script(cache=cache), 0o755)
+        if old:
+            way = f'Proxy-Auto-Detect "{APT_CACHE_SCRIPT}";'
+            new = (f"// loco : cache APT {cache} quand il répond, accès direct sinon (script ci-dessous).\n"
+                   f"Acquire::http::{way}\nAcquire::https::{way}")
+            text = APT_CACHE_OLD.sub(lambda _m: new, text, count=1)
+            text = text.replace('Acquire::https::Proxy "DIRECT";\n', "")
+            for host in _own_hosts(cache):
+                text = re.sub(r"^Acquire::http::Proxy::" + re.escape(host) + r' "DIRECT";\n', "", text, flags=re.M)
+            changed = place_file(APT_CACHE_FILE, text) or changed
+    relay = APT_RELAY_LINE.search(_file_text(APT_RELAY_FILE))
+    relayed = re.search(r'^Acquire::https::Proxy::\S+ "(http://[^"]+)";', _file_text(APT_RELAY_FILE), re.M)
+    if relay or relayed:
+        remember_relay([], (relay or relayed).group(1))
+    if (found or relay or relayed) and not os.path.isdir(APT_MARKS):
+        os.makedirs(APT_MARKS, mode=0o755)
+        shutil.chown(APT_MARKS, "_apt")                 # le script tourne sous le compte d'APT
+    if changed:
+        log(t("cache APT : accès direct quand loco ne répond pas", "APT cache: direct access when loco does not answer",
+              "caché APT: acceso directo cuando loco no responde"))
+
+
+RPM_CACHE_FILE = "/etc/yum.repos.d/loco-cache.repo"
+RPM_LOCAL_FILE = "/etc/yum.repos.d/loco.repo"
+RPM_OFFICIAL = {"rocky": "https://dl.rockylinux.org/pub/rocky/", "almalinux": "https://repo.almalinux.org/almalinux/",
+                "epel": "https://dl.fedoraproject.org/pub/epel/"}
+DNF_PROGRAM = "/usr/bin/dnf"
+
+
+def _dnf_plugin_path():
+    """Dossier des greffons de dnf 4, demandé à son propre Python ; "" pour dnf 5 (programme compilé)."""
+    try:
+        with open(DNF_PROGRAM, "rb") as f:
+            first = f.readline(200)
+    except OSError:
+        return ""
+    python = re.match(rb"#! *(/\S*python\S*)", first)
+    if not python:
+        return ""
+    code, out = run([python.group(1).decode(), "-c", "import dnf, os; print(os.path.join(os.path.dirname(os.path.dirname(dnf.__file__)), 'dnf-plugins', 'loco.py'))"], timeout=60)
+    path = out.strip()
+    return path if code == 0 and path.startswith("/") and path.endswith("/dnf-plugins/loco.py") and "\n" not in path else ""
+
+
+def rpm_fallback(state):
+    """Dépôts du cache RPM : l'adresse officielle après celle de loco, dépôt local facultatif, greffon DNF en place."""
+    cache, local = _file_text(RPM_CACHE_FILE), _file_text(RPM_LOCAL_FILE)
+    if not (cache or local):
+        return
+    changed = False
+    if cache:
+        changed = place_file(RPM_CACHE_FILE, re.sub(
+            r"^(baseurl=https?://[^/\s]+/rpmcache/(\w+)/(\S+))[ \t]*$",
+            lambda m: f"{m.group(1)} {RPM_OFFICIAL[m.group(2)]}{m.group(3)}" if m.group(2) in RPM_OFFICIAL else m.group(0), cache, flags=re.M))
+    if re.search(r"^\[loco\]", local, re.M):
+        missing = "".join(f"{key}={value}\n" for key, value in (("timeout", 5), ("skip_if_unavailable", 1)) if not re.search(rf"^{key}\s*=", local, re.M))
+        if missing:
+            changed = place_file(RPM_LOCAL_FILE, local.rstrip("\n") + "\n" + missing) or changed
+    plugin = _embedded(DNF_PLUGIN)
+    if plugin:
+        known = state.get("dnf_plugin") or {}
+        path = known.get("path") or ""
+        if known.get("version") != VERSION or (path and not os.path.exists(path)):
+            path = _dnf_plugin_path()
+            state["dnf_plugin"] = {"version": VERSION, "path": path}
+        if path:
+            changed = place_file(path, plugin) or changed
+    if changed:
+        log(t("dépôts RPM : accès direct quand loco ne répond pas", "RPM repositories: direct access when loco does not answer",
+              "repositorios RPM: acceso directo cuando loco no responde"))
+
+
+def ensure_fallback(state):
+    try:
+        if family() == "debian":
+            apt_fallback()
+        else:
+            rpm_fallback(state)
+    except (OSError, LookupError, ValueError, subprocess.SubprocessError) as e:
+        log(t(f"repli hors du réseau de loco non posé : {e}", f"fallback outside loco's network not set up: {e}", f"acceso alternativo fuera de la red de loco no configurado: {e}"))
+
+
+FLATHUB_URL = "https://dl.flathub.org/repo/"
+
+
+def _answers(url, wait=5):
+    parts = urllib.parse.urlsplit(url)
+    try:
+        socket.create_connection((parts.hostname, parts.port or (443 if parts.scheme == "https" else 80)), wait).close()
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def _flatpak_remotes():
+    """{nom: adresse} des dépôts Flatpak actifs du système."""
+    code, out = run(["flatpak", "remotes", "--system", "--columns=name,url"], timeout=60)
+    return {name: url.strip() for name, _, url in (line.partition("\t") for line in out.splitlines()) if url} if code == 0 else {}
+
+
+def _flatpak_modify(name, *options):
+    code, out = run(["flatpak", "remote-modify", "--system", *options, name], timeout=60)
+    if code:
+        log(t(f"dépôt Flatpak {name} non basculé : {out.strip()[:200]}", f"Flatpak remote {name} not switched: {out.strip()[:200]}", f"repositorio Flatpak {name} no cambiado: {out.strip()[:200]}"))
+    return code == 0
+
+
+def flatpak_back(away, server):
+    """Flathub et le dépôt local rendus à loco. Une adresse de Flathub changée à la main entre-temps est gardée."""
+    done = True
+    if away.get("flathub") and _flatpak_remotes().get("flathub", "").rstrip("/") == FLATHUB_URL.rstrip("/"):
+        done = _flatpak_modify("flathub", "--url=" + _moved(away["flathub"], away["server"], server))
+    if away.get("loco"):
+        done = _flatpak_modify("loco", "--enable", "--url=" + _moved(away["loco"], away["server"], server)) and done
+    return done
+
+
+def flatpak_way(conf, state, joined):
+    """Flatpak n'essaie qu'une adresse par dépôt, et attend plusieurs minutes un dépôt muet : quand loco ne répond pas,
+    l'agent passe Flathub en direct et met le dépôt local en pause ; il les rend à loco au premier contact réussi."""
+    away = state.get("flatpak_away")                # {"server", "flathub", "loco"} : adresses d'avant
+    if bool(away) != joined or not shutil.which("flatpak"):
+        return
+    if joined:
+        if not flatpak_back(away, conf["server"]):
+            return                                  # nouvel essai au contact suivant
+        state.pop("flatpak_away", None)
+        log(t("Flatpak de nouveau par loco", "Flatpak through loco again", "Flatpak de nuevo por loco"))
+    else:
+        hosts, ends = _own_hosts(conf["server"]), {"flathub": "/flathub/repo", "loco": "/flatpak/repo"}
+        mine = {name: url for name, url in _flatpak_remotes().items()
+                if name in ends and url.rstrip("/").endswith(ends[name]) and _url_host(url) in hosts}
+        reachable = {}
+        for name, url in list(mine.items()):
+            endpoint = urllib.parse.urlsplit(url)[:2]
+            if endpoint not in reachable:
+                reachable[endpoint] = _answers(url)
+            if reachable[endpoint]:
+                del mine[name]
+        if not mine:
+            return
+        away = {"server": conf["server"]}
+        for name, url in mine.items():
+            option = "--url=" + FLATHUB_URL if name == "flathub" else "--disable"
+            if _flatpak_modify(name, option):
+                away[name] = url
+        if len(away) == 1:
+            return
+        state["flatpak_away"] = away
+        log(t("loco ne répond pas : Flathub en accès direct, dépôt Flatpak local en pause", "loco does not answer: Flathub accessed directly, local Flatpak remote paused",
+              "loco no responde: Flathub en acceso directo, repositorio Flatpak local en pausa"))
+    save(STATE, state)
 
 
 def _relay_failed_sources(code, out):
@@ -1400,7 +1628,7 @@ def _relay_failed_sources(code, out):
     failed = apt_unreachable(out)
     known = _relayed_hosts()
     hosts = sorted({h for source, cause in failed.items() for h in [_source_host(source)]
-                    if h and h not in known and APT_RELAY_HOST.match(h) and APT_RELAYABLE.search(cause or "")})
+                    if h and h not in known and h not in _own_hosts() and APT_RELAY_HOST.match(h) and APT_RELAYABLE.search(cause or "")})
     if not hosts:
         return code, out
     options = [arg for h in hosts for arg in ("-o", f"Acquire::https::Proxy::{h}={url}")]
@@ -3018,6 +3246,9 @@ def relaunch():
 
 def remove_local():
     holds = load(STATE).get("holds")
+    away = load(STATE).get("flatpak_away")
+    if away and shutil.which("flatpak"):        # plus d'agent pour rendre Flatpak à loco : remis comme avant
+        flatpak_back(away, away["server"])
     if holds:
         run(["apt-mark", "unhold", *holds])       # plus d'agent pour les relâcher : rendre les paquets au système
     subprocess.run(["systemctl", "disable", "--now", "loco-client-remote.service"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -3028,8 +3259,7 @@ def remove_local():
     subprocess.run(["systemctl", "daemon-reload"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     for path in (ETC, os.path.dirname(STATE), os.path.dirname(PROGRAM)):
         shutil.rmtree(path, ignore_errors=True)
-    if os.path.exists(APT_RELAY_FILE):
-        os.unlink(APT_RELAY_FILE)               # relais tenu par l'agent : il part avec lui
+    remove_relay()                              # relais tenu par l'agent : il part avec lui
     for link in ("/usr/local/sbin/loco-client",):
         if os.path.islink(link):
             os.unlink(link)
@@ -3256,10 +3486,12 @@ def service():
     ensure_remote_service()
     state = load(STATE)
     reapply_wake(state)
+    if not upgrade_job():
+        ensure_fallback(state)
     # Premier contact d'un poste : peupler sa fiche tout de suite avec la partie locale (paquets, caractéristiques —
     # sans réseau) ; le comptage des mises à jour suit avec l'inventaire complet ci-dessous.
     local = None
-    if state.get("last_scan", 0) == 0 and family() in ("debian", "rhel"):
+    if not state.get("offline") and state.get("last_scan", 0) == 0 and family() in ("debian", "rhel"):
         try:
             local = scan_local()
             first = identity()
@@ -3280,8 +3512,11 @@ def service():
     last = state.get("last_scan", 0)
     # Inventaire refait après un redémarrage (celui d'avant ne reflète plus les mises à jour installées) et après une
     # mise à jour de l'agent (une nouvelle version peut remonter des informations de plus, comme les paquets installés).
-    if not upgrading and (time.time() - last > state.get("scan_hours", 6) * 3600 or state.get("rescan") or booted_since(last)
+    # Jamais tant que loco ne répond pas : il serait refait, dépôts relus, toutes les deux minutes pour rien.
+    if not upgrading and not state.get("offline") and (time.time() - last > state.get("scan_hours", 6) * 3600 or state.get("rescan") or booted_since(last)
                           or state.get("inventory_version") != VERSION):
+        # Une lecture Flatpak peut bloquer dix minutes avant même le premier contact.
+        flatpak_way(conf, state, joined=False)
         data["inventory"] = scan(state, local=local)
         state.update(last_scan=time.time(), rescan=_apt_lock_busy(data["inventory"].get("error") or ""), inventory_version=VERSION)
     try:
@@ -3298,8 +3533,12 @@ def service():
         # Inventaire non transmis : à refaire au prochain contact.
         if "inventory" in data:
             state["rescan"] = True
+        state["offline"] = True
         save(STATE, state)
+        flatpak_way(conf, state, joined=False)
         return 1
+    state.pop("offline", None)                  # l'inventaire laissé de côté part au contact suivant
+    flatpak_way(conf, state, joined=True)
     _apply_answer(answer, state)
     # La mise à jour de l'agent passe d'abord, comme sous Windows : les actions de cette réponse sont faites par le
     # nouveau code. Le serveur renvoie aussitôt celles que le poste relancé ne tient pas (« holding » vide).

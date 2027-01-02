@@ -10,6 +10,24 @@ from . import app, config
 from .db import db
 
 
+def raw_template(name):
+    """Texte d'un fichier posé tel quel sur les postes (aussi embarqué dans l'agent Linux, qui le répare)."""
+    return app.jinja_env.loader.get_source(app.jinja_env, name)[0]
+
+
+def apt_detect(base):
+    """Contexte commun de setup.sh et proxmox.sh : le script qui dit à APT par où passer (loco, sinon en direct)."""
+    def script():
+        own = {urllib.parse.urlsplit(u).hostname or "" for u in (base, config.HTTPS_URL)} | {config.HOST}
+        hosts = sorted(f"[{h}]" if ":" in h else h for h in (o.strip("[]") for o in own) if h)
+        text = raw_template("apt-proxy.sh")
+        for key, value in (("@CACHE@", f"http://{config.HOST}:{config.ACNG_PORT}"), ("@RELAY@", ""), ("@RELAY_HOSTS@", ""),
+                           ("@OWN@", " ".join(f"{scheme}://{h}/" for h in hosts for scheme in ("http", "https")))):
+            text = text.replace(key, value)
+        return text
+    return {"base": base, "https_url": config.HTTPS_URL, "host": config.HOST, "acng_port": config.ACNG_PORT, "apt_detect": script}
+
+
 def client_base():
     """Adresse par laquelle le poste a joint le serveur (HTTP ou HTTPS) : les liens du script la reprennent."""
     return request.host_url.rstrip("/")
@@ -17,15 +35,13 @@ def client_base():
 
 @app.route("/linux/setup.sh")
 def linux_setup():
-    script = render_template("setup.sh", base=client_base(), https_url=config.HTTPS_URL,
-                             host=config.HOST, acng_port=config.ACNG_PORT)
+    script = render_template("setup.sh", **apt_detect(client_base()))
     return Response(script, mimetype="text/x-shellscript")
 
 
 @app.route("/linux/proxmox.sh")
 def linux_proxmox():
-    script = render_template("proxmox.sh", base=client_base(), https_url=config.HTTPS_URL,
-                             host=config.HOST, acng_port=config.ACNG_PORT)
+    script = render_template("proxmox.sh", **apt_detect(client_base()))
     return Response(script, mimetype="text/x-shellscript")
 
 
@@ -93,5 +109,5 @@ def flatpak_repo_file():
 def rpm_setup():
     if not config.RPM_ENABLED:
         abort(404)
-    script = render_template("rpm-setup.sh", base=client_base(), https_url=config.HTTPS_URL)
+    script = render_template("rpm-setup.sh", base=client_base(), https_url=config.HTTPS_URL, upstreams=config.RPM_UPSTREAMS)
     return Response(script, mimetype="text/x-shellscript")

@@ -20,6 +20,7 @@ KEY=/etc/apt/keyrings/loco.gpg
 LIST=/etc/apt/sources.list.d/loco.list
 SOURCE=/etc/apt/sources.list.d/loco.sources
 PROXY=/etc/apt/apt.conf.d/01loco-proxy
+DETECT=/usr/local/lib/loco-cache/apt-proxy
 CA=/usr/local/share/ca-certificates/loco.crt
 USE_PROXY=1 TRUST_CA=0 REMOVE=0 CACHE_ONLY=0 LEGACY=0 FROM_PACKAGE=0 DIST="" SUITE=""
 need() { if [ "$#" -lt 2 ] || [ -z "$2" ]; then echo "{{ sh_t('Une valeur est attendue après %(opt)s.', opt='$1') }}" >&2; exit 1; fi; }
@@ -37,7 +38,9 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 if [ "$REMOVE" = 1 ]; then
-    rm -f "$KEY" "$LIST" "$SOURCE" "$PROXY"
+    rm -f "$KEY" "$LIST" "$SOURCE" "$PROXY" "$DETECT"
+    rm -rf /var/cache/loco-cache
+    rmdir "$(dirname "$DETECT")" 2>/dev/null || true
     if [ -f "$CA" ]; then rm -f "$CA"; update-ca-certificates --fresh >/dev/null 2>&1 || true; fi
     echo "{{ sh_t('Configuration loco retirée.') }}"
     exit 0
@@ -114,13 +117,9 @@ else
     rm -f "$SOURCE" "$LIST" "$KEY"
 fi
 if [ "$USE_PROXY" = 1 ]; then
-    cat > "$PROXY" <<CONF
-Acquire::http::Proxy "http://{{ host }}:{{ acng_port }}";
-Acquire::https::Proxy "DIRECT";
-Acquire::http::Proxy::{{ host }} "DIRECT";
-CONF
+: # {% include "apt-cache.sh" %}
 else
-    rm -f "$PROXY"
+    rm -f "$PROXY" "$DETECT"
 fi
 if [ "$FROM_PACKAGE" = 0 ]; then apt-get update -o APT::Update::Error-Mode=any; fi
 if [ "$CACHE_ONLY" = 1 ]; then echo "{{ sh_t('Cache APT configuré (%(base)s).', base='$BASE') }}"; else echo "{{ sh_t('Poste configuré : dépôt %(repo)s (%(base)s).', repo='$PATH_REPO', base='$BASE') }}"; fi

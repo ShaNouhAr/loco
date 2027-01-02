@@ -2048,6 +2048,10 @@ def _ca_pem():
 def _agent_source(name):
     with open(os.path.join(AGENT_DIR, name), encoding="utf-8") as f:
         source = f.read().replace("@VERSION@", config.VERSION)
+    for mark, template in (("@APT_DETECT@", "apt-proxy.sh"), ("@DNF_PLUGIN@", "dnf-loco.py")):
+        if mark in source:
+            from .clients import raw_template
+            source = source.replace(mark, base64.b64encode(raw_template(template).encode()).decode())
     if "@CONSOLE_LIB@" in source:
         # Un seul fichier autonome à installer/mettre à jour, avec les sources et licences embarquées.
         from pathlib import Path
@@ -2362,9 +2366,9 @@ def _repos_script(kind):
     if not repos_available(kind):
         abort(404)
     if kind == "deb":
-        return render_template("setup.sh", base=config.HTTPS_URL, https_url=config.HTTPS_URL,
-                               host=config.HOST, acng_port=config.ACNG_PORT)
-    return render_template("rpm-setup.sh", base=config.HTTPS_URL, https_url=config.HTTPS_URL)
+        from .clients import apt_detect
+        return render_template("setup.sh", **apt_detect(config.HTTPS_URL))
+    return render_template("rpm-setup.sh", base=config.HTTPS_URL, https_url=config.HTTPS_URL, upstreams=config.RPM_UPSTREAMS)
 
 
 def _agent_package(kind):

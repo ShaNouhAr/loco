@@ -2,6 +2,11 @@
 
 # Journal des versions
 
+## 2.237.0 — 2027-01-02
+
+- **Hors du réseau de loco.** Si loco ne répond pas, APT et DNF 4 peuvent joindre directement les dépôts publics. Pour Flatpak, l’agent passe Flathub en direct et désactive temporairement le dépôt local lorsqu’il détecte la coupure.
+- L’agent 2.237.0 adapte les postes déjà configurés. Sans agent, relancez le script APT ou RPM pour bénéficier du repli. Les dépôts publics doivent être accessibles depuis le poste.
+
 ## 2.236.0 — 2027-01-01
 
 - **Services Windows : tout ce que propose le gestionnaire de Windows.** Un clic sur un service ouvre ses propriétés, avec les mêmes onglets que Windows : *Général* (type de démarrage, paramètres de démarrage), *Connexion* (Système local, Service local, Service réseau ou un autre compte), *Récupération* (redémarrer le service, exécuter un programme ou redémarrer l’ordinateur après une défaillance) et *Dépendances*. Un service peut aussi être suspendu et repris.

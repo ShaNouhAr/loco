@@ -203,14 +203,20 @@ class TestClients(unittest.TestCase):
         self.assertIn('BASE="http://repo.test:8088"', s)
         self.assertIn('HTTPS_BASE="https://repo.test:8443"', s)
         self.assertIn("--trust-ca", s)
-        self.assertIn('Acquire::https::Proxy "DIRECT";', s)
+        for scheme in ("http", "https"):
+            self.assertIn(f'Acquire::{scheme}::Proxy-Auto-Detect "/usr/local/lib/loco-cache/apt-proxy";', s)
+        self.assertIn('CACHE="http://repo.test:3142"', s)
+        self.assertNotIn("@OWN@", s)
         self.assertIn('APT::Update::Error-Mode=any', s)
 
     def test_proxmox_script(self):
         c = loco.app.test_client()
         s = c.get("/linux/proxmox.sh", base_url="http://repo.test:8088").get_data(as_text=True)
         self.assertIn('BASE="http://repo.test:8088"', s)
-        self.assertIn('Acquire::https::Proxy "DIRECT";', s)
+        for scheme in ("http", "https"):
+            self.assertIn(f'Acquire::{scheme}::Proxy-Auto-Detect "/usr/local/lib/loco-cache/apt-proxy";', s)
+        self.assertIn('CACHE="http://repo.test:3142"', s)
+        self.assertNotIn("@OWN@", s)
         self.assertIn('APT::Update::Error-Mode=any', s)
         # Choix de la variante et retrait.
         self.assertIn("--enterprise", s)

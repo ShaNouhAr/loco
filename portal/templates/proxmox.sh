@@ -12,6 +12,7 @@ t() { case "$LOCO_LANG" in fr) printf '%s' "$1" ;; es) printf '%s' "$3" ;; *) pr
 BASE="{{ base }}"
 CA=/usr/local/share/ca-certificates/loco.crt
 PROXY=/etc/apt/apt.conf.d/01loco-proxy
+DETECT=/usr/local/lib/loco-cache/apt-proxy
 MANAGED=/etc/apt/sources.list.d/loco-proxmox.sources
 FLAVOR=no-subscription TRUST_CA=0 REMOVE=0
 while [ "$#" -gt 0 ]; do
@@ -24,7 +25,9 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 if [ "$REMOVE" = 1 ]; then
-    rm -f "$MANAGED" "$PROXY"
+    rm -f "$MANAGED" "$PROXY" "$DETECT"
+    rm -rf /var/cache/loco-cache
+    rmdir "$(dirname "$DETECT")" 2>/dev/null || true
     if [ -f "$CA" ]; then rm -f "$CA"; update-ca-certificates --fresh >/dev/null 2>&1 || true; fi
     echo "{{ sh_t('Configuration Proxmox de loco retirée ; reconfigurez vos dépôts depuis Proxmox.') }}"
     exit 0
@@ -53,12 +56,9 @@ if [ "$TRUST_CA" = 1 ]; then
         echo "{{ sh_t('Autorité importée, empreinte SHA-256 : %(fp)s', fp='$(openssl x509 -in \"$CA\" -noout -fingerprint -sha256 | cut -d= -f2)') }}"
     fi
 fi
-# Cache : tout le trafic APT HTTP (Debian et le dépôt Proxmox sans-abonnement) passe par loco ; HTTPS en direct.
-cat > "$PROXY" <<CONF
-Acquire::http::Proxy "http://{{ host }}:{{ acng_port }}";
-Acquire::https::Proxy "DIRECT";
-Acquire::http::Proxy::{{ host }} "DIRECT";
-CONF
+# Cache : tout le trafic APT HTTP (Debian et le dépôt Proxmox sans-abonnement) passe par loco ; HTTPS en direct. Sans réponse
+# de loco, tout part en direct.
+: # {% include "apt-cache.sh" %}
 # Remplace le dépôt Proxmox VE (quel que soit son emplacement dans sources.list.d) par la variante choisie.
 python3 - "$FLAVOR" "$SUITE" "$MANAGED" <<'PY'
 import sys, os, glob, re

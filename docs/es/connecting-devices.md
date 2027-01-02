@@ -26,6 +26,14 @@ curl -fsSL https://<ip>:8443/rpm/setup.sh | sudo sh
 curl -fsSL https://<ip>:8443/flatpak/setup.sh | sudo sh
 ```
 
+**Fuera de la red de loco**
+
+Si loco no responde, APT y DNF 4 pueden acceder directamente a los repositorios públicos. La comprobación de la conexión puede tardar hasta cinco segundos por dirección. APT puede seguir avisando de que el repositorio local no está disponible. Con DNF 5 o sin el complemento, DNF elige entre las direcciones disponibles.
+
+Para Flatpak, el agente cambia al acceso directo a Flathub y desactiva temporalmente el repositorio local cuando detecta la interrupción. Los restaura en el siguiente contacto correcto. El cambio puede tardar hasta la siguiente ejecución del agente.
+
+El agente 2.237.0 adapta las configuraciones existentes. Sin agente, vuelve a ejecutar el script de configuración de APT o RPM para activar esta función. El equipo necesita acceso directo a los repositorios públicos.
+
 ```powershell
 # Windows, PowerShell de administrador: instala uno o varios programas del catálogo
 irm 'https://<ip>:8443/win/i/7-zip,vlc' | iex

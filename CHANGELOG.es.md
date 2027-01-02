@@ -2,6 +2,11 @@
 
 # Registro de cambios
 
+## 2.237.0 — 2027-01-02
+
+- **Fuera de la red de loco.** Si loco no responde, APT y DNF 4 pueden acceder directamente a los repositorios públicos. Para Flatpak, el agente cambia al acceso directo a Flathub y desactiva temporalmente el repositorio local cuando detecta la interrupción.
+- El agente 2.237.0 adapta las configuraciones existentes. Sin agente, vuelve a ejecutar el script de configuración de APT o RPM para activar esta función. El equipo necesita acceso directo a los repositorios públicos.
+
 ## 2.236.0 — 2027-01-01
 
 - **Servicios de Windows: todo lo que ofrece la consola de Windows.** Un clic en un servicio abre sus propiedades, con las mismas pestañas que Windows: *General* (tipo de inicio, parámetros de inicio), *Inicio de sesión* (Sistema local, Servicio local, Servicio de red u otra cuenta), *Recuperación* (reiniciar el servicio, ejecutar un programa o reiniciar el equipo tras un error) y *Dependencias*. Un servicio también se puede pausar y reanudar.

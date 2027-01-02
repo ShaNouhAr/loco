@@ -26,6 +26,14 @@ curl -fsSL https://<ip>:8443/rpm/setup.sh | sudo sh
 curl -fsSL https://<ip>:8443/flatpak/setup.sh | sudo sh
 ```
 
+**Hors du réseau de loco**
+
+Si loco ne répond pas, APT et DNF 4 peuvent joindre directement les dépôts publics. Le test de connexion peut prendre jusqu’à cinq secondes par adresse. APT peut encore signaler que le dépôt local est inaccessible. Avec DNF 5 ou sans greffon, DNF choisit lui-même parmi les adresses disponibles.
+
+Pour Flatpak, l’agent passe Flathub en direct et désactive temporairement le dépôt local lorsqu’il détecte la coupure. Il rétablit les dépôts au prochain contact réussi. La bascule peut donc attendre le prochain passage de l’agent.
+
+L’agent 2.237.0 adapte les postes déjà configurés. Sans agent, relancez le script APT ou RPM pour bénéficier du repli. Les dépôts publics doivent être accessibles depuis le poste.
+
 ```powershell
 # Windows, PowerShell administrateur : installe un ou plusieurs logiciels du catalogue
 irm 'https://<ip>:8443/win/i/7-zip,vlc' | iex

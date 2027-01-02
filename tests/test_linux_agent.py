@@ -546,7 +546,7 @@ class TestServiceLoop(unittest.TestCase):
              mock.patch.multiple(agent, self_update=lambda conf, wanted: bool(wanted) and wanted != agent.VERSION,
                                  relaunch=lambda: relaunched.append(len(calls)) or 0,
                                  forget_package_key=lambda: False), \
-             mock.patch.multiple(agent, ensure_desktop_backend=lambda s: None, os_upgrade_poll=lambda conf: None,
+             mock.patch.multiple(agent, ensure_fallback=mock.DEFAULT, flatpak_way=mock.DEFAULT, ensure_desktop_backend=lambda s: None, os_upgrade_poll=lambda conf: None,
                                  upgrade_job=lambda: None), \
              mock.patch.object(agent, "_apt_lock_busy", lambda o: False), \
              mock.patch.object(agent, "booted_since", lambda last: False), \
@@ -555,6 +555,11 @@ class TestServiceLoop(unittest.TestCase):
              mock.patch("builtins.open", mock.mock_open()):
             rc = agent.service()
         return rc, calls
+
+    def test_offline_defers_pending_inventory(self):
+        rc, calls = self._run([{"interval": 120, "commands": []}], state={"offline": True, "rescan": True})
+        self.assertEqual((rc, len(calls)), (0, 1))
+        self.assertNotIn("inventory", calls[0])
 
     def test_first_contact_sends_partial_then_full(self):
         rc, calls = self._run([{"interval": 120, "commands": []}, {"interval": 120, "commands": []}], state={})
@@ -892,7 +897,10 @@ class TestHttpsRepositoriesThroughLoco(unittest.TestCase):
         self.folder = tempfile.mkdtemp(prefix="lr-relay-")
         self.addCleanup(__import__("shutil").rmtree, self.folder, True)
         self.file = os.path.join(self.folder, "02loco-https-relay")
-        for name, value in (("APT_RELAY_FILE", self.file), ("_APT_RELAY", {"url": "http://192.168.10.18:3128"})):
+        script = SOURCE.parents[1] / "templates" / "apt-proxy.sh"
+        self.detector = Path(self.folder) / "apt-relay"
+        for name, value in (("APT_DETECT", agent.base64.b64encode(script.read_bytes()).decode()),
+                            ("APT_RELAY_SCRIPT", str(self.detector)), ("APT_RELAY_FILE", self.file), ("_APT_RELAY", {"url": "http://192.168.10.18:3128"})):
             patcher = mock.patch.object(agent, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -919,12 +927,34 @@ class TestHttpsRepositoriesThroughLoco(unittest.TestCase):
         self.assertNotIn("ppa.example.org", options)                     # 404 : le dépôt répond, le relais n'y peut rien
         with open(self.file) as f:
             text = f.read()
-        self.assertIn('Acquire::https::Proxy::brave-browser-apt-release.s3.brave.com "http://192.168.10.18:3128";', text)
-        self.assertIn('Acquire::https::Proxy::deb.termius.com "http://192.168.10.18:3128";', text)
+        self.assertIn(f'Acquire::https::Proxy-Auto-Detect "{self.detector}";', text)
+        self.assertEqual(agent._relayed_hosts(), {"brave-browser-apt-release.s3.brave.com", "deb.termius.com"})
+        self.assertIn('RELAY="http://192.168.10.18:3128"', self.detector.read_text())
+        self.assertTrue(os.access(self.detector, os.X_OK))
         self.assertNotIn("winehq", text)                                 # refusé par le relais aussi : pas gardé
         self.assertEqual(oct(os.stat(self.file).st_mode & 0o777), "0o644")
         failed = agent.apt_unreachable(out)
         self.assertEqual(sorted(failed), ["https://dl.winehq.org/wine-builds/ubuntu noble", "https://ppa.example.org/abandoned noble"])
+
+    def test_migrate_and_repair(self):
+        cache = Path(self.folder) / "01loco-proxy"
+        script = Path(self.folder) / "apt-proxy"
+        cache.write_text('Acquire::http::Proxy "http://repo.test:3142";\nAcquire::https::Proxy "DIRECT";\n'
+                         'Acquire::http::Proxy::repo.test "DIRECT";\n// custom\n')
+        Path(self.file).write_text('Acquire::https::Proxy::example.org "http://repo.test:3128";\n')
+        with mock.patch.multiple(agent, APT_CACHE_FILE=str(cache), APT_CACHE_SCRIPT=str(script), APT_MARKS=self.folder):
+            agent.apt_fallback()
+            self.assertEqual(cache.read_text().count("Proxy-Auto-Detect"), 2)
+            self.assertNotIn("DIRECT", cache.read_text())
+            self.assertIn("// custom", cache.read_text())
+            self.assertEqual(agent.apt_proxy_ports() & {"3142"}, {"3142"})
+            self.assertEqual(agent._relayed_hosts(), {"example.org"})
+            script.unlink()
+            self.detector.chmod(0o644)
+            agent.apt_fallback()
+            for path in (script, self.detector):
+                self.assertTrue(os.access(path, os.X_OK))
+                self.assertEqual(agent.subprocess.check_output([str(path), "https://other.example/"]), b"DIRECT\n")
 
     def test_known_relays_are_not_retried_and_nothing_happens_without_a_relay(self):
         agent.remember_relay(["brave-browser-apt-release.s3.brave.com", "deb.termius.com", "dl.winehq.org"], "http://192.168.10.18:3128")
@@ -956,6 +986,39 @@ class TestHttpsRepositoriesThroughLoco(unittest.TestCase):
         moved = agent._moved('Acquire::https::Proxy::deb.termius.com "http://192.168.10.18:3128";\n',
                              "https://192.168.10.18:8443", "https://192.168.10.40:8443")
         self.assertEqual(moved, 'Acquire::https::Proxy::deb.termius.com "http://192.168.10.40:3128";\n')
+
+
+class TestCacheFallback(unittest.TestCase):
+    def test_rpm_migration_is_idempotent(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            cache, local = Path(folder) / "cache", Path(folder) / "local"
+            cache.write_text("[loco-baseos]\nbaseurl=https://repo.test/rpmcache/rocky/$releasever/BaseOS/$basearch/os/\ngpgcheck=1\n")
+            local.write_text("[loco]\nrepo_gpgcheck=1\n")
+            with mock.patch.multiple(agent, RPM_CACHE_FILE=str(cache), RPM_LOCAL_FILE=str(local)):
+                agent.rpm_fallback({})
+                agent.rpm_fallback({})
+            self.assertEqual(cache.read_text().count("https://dl.rockylinux.org/pub/rocky/$releasever/BaseOS/$basearch/os/"), 1)
+            self.assertIn("gpgcheck=1", cache.read_text())
+            self.assertEqual(local.read_text().count("skip_if_unavailable=1"), 1)
+
+    def test_flatpak_round_trip_preserves_manual_change(self):
+        conf, state = {"server": "https://repo.test"}, {}
+        remotes = {"flathub": "https://repo.test/flathub/repo/", "loco": "https://repo.test/flatpak/repo/"}
+        with mock.patch.object(agent.shutil, "which", return_value="/usr/bin/flatpak"), \
+             mock.patch.object(agent, "_flatpak_remotes", return_value=remotes), \
+             mock.patch.object(agent, "_answers", return_value=False) as probe, \
+             mock.patch.object(agent, "_flatpak_modify", return_value=True) as modify, \
+             mock.patch.object(agent, "save"):
+            agent.flatpak_way(conf, state, False)
+            probe.assert_called_once()
+            modify.assert_any_call("flathub", "--url=" + agent.FLATHUB_URL)
+            modify.assert_any_call("loco", "--disable")
+            modify.reset_mock()
+            remotes["flathub"] = "https://other.example/repo/"
+            agent.flatpak_way({"server": "https://new.test"}, state, True)
+            modify.assert_called_once_with("loco", "--enable", "--url=https://new.test/flatpak/repo/")
+            self.assertNotIn("flatpak_away", state)
 
 
 if __name__ == "__main__":

@@ -78,9 +78,19 @@ restore_system() {
     rm -f "$CACHE"
 }
 
+# Greffon DNF : une seule attente (5 s au plus) quand loco ne répond pas, au lieu d'une par dépôt. Sans lui (dnf 5),
+# DNF essaie quand même les adresses dans l'ordre.
+plugin_file() {
+    python=$(sed -n '1s/^#! *\([^ ]*\).*/\1/p' /usr/bin/dnf 2>/dev/null)
+    case "$python" in */python*|*/platform-python*) "$python" -c 'import dnf, os; print(os.path.join(os.path.dirname(os.path.dirname(dnf.__file__)), "dnf-plugins", "loco.py"))' 2>/dev/null ;; esac
+}
+PLUGIN=$(plugin_file || true)
+case "$PLUGIN" in /*/dnf-plugins/loco.py) ;; *) PLUGIN="" ;; esac
+
 if [ "$REMOVE" = 1 ]; then
     restore_system
     rm -f "$LOCAL"
+    if [ -n "$PLUGIN" ]; then rm -f "$PLUGIN"; fi
     if [ -f "$CA" ]; then rm -f "$CA"; update-ca-trust extract; fi
     [ "$FROM_PACKAGE" = 1 ] || dnf clean all >/dev/null 2>&1 || true
     echo "{{ sh_t('Configuration loco retirée ; dépôts du système rétablis.') }}"
@@ -129,6 +139,8 @@ gpgcheck=0
 repo_gpgcheck=1
 gpgkey=$BASE/rpm/loco.asc
 metadata_expire=5m
+timeout=5
+skip_if_unavailable=1
 EOF
     install -m 644 "$WORK/local" "$LOCAL"
 else
@@ -136,7 +148,8 @@ else
 fi
 
 # Redirige un dépôt du système vers le cache : copie de ses clés GPG, original désactivé et noté.
-redirect() {   # id chemin-amont
+# Deux adresses, essayées dans l'ordre : loco, puis le miroir officiel (poste hors du réseau de loco).
+redirect() {   # id adresse-loco adresse-officielle
     file=$(repo_file "$1") || return 0
     prev=$(awk -v id="$1" '$2 == id { print $3 }' "$STATE" 2>/dev/null || true)
     if [ -z "$prev" ]; then
@@ -149,7 +162,7 @@ redirect() {   # id chemin-amont
     {
         echo "[loco-$1]"
         echo "name=${name:-$1} (via loco)"
-        echo "baseurl=$2"
+        echo "baseurl=$2 $3"
         echo "enabled=$prev"
         echo "gpgcheck=1"
         if [ -n "$key" ]; then echo "gpgkey=$key"; fi
@@ -172,19 +185,28 @@ if [ "$USE_CACHE" = 1 ]; then
     echo "# Géré par loco (rpm/setup.sh) ; « --remove » rétablit les dépôts d'origine." > "$WORK/cache.head"
     if [ -n "$VENDOR" ]; then
         U="$BASE/rpmcache/$VENDOR/\$releasever"
-        redirect baseos "$U/BaseOS/\$basearch/os/"
-        redirect appstream "$U/AppStream/\$basearch/os/"
-        redirect extras "$U/extras/\$basearch/os/"
-        redirect crb "$U/CRB/\$basearch/os/"
-        redirect powertools "$U/PowerTools/\$basearch/os/"
+        case "$VENDOR" in rocky) O="{{ upstreams.rocky[1] }}\$releasever" ;; *) O="{{ upstreams.almalinux[1] }}\$releasever" ;; esac
+        redirect baseos "$U/BaseOS/\$basearch/os/" "$O/BaseOS/\$basearch/os/"
+        redirect appstream "$U/AppStream/\$basearch/os/" "$O/AppStream/\$basearch/os/"
+        redirect extras "$U/extras/\$basearch/os/" "$O/extras/\$basearch/os/"
+        redirect crb "$U/CRB/\$basearch/os/" "$O/CRB/\$basearch/os/"
+        redirect powertools "$U/PowerTools/\$basearch/os/" "$O/PowerTools/\$basearch/os/"
     fi
-    redirect epel "$BASE/rpmcache/epel/\$releasever/Everything/\$basearch/"
+    redirect epel "$BASE/rpmcache/epel/\$releasever/Everything/\$basearch/" "{{ upstreams.epel[1] }}\$releasever/Everything/\$basearch/"
     if [ -s "$WORK/cache" ]; then
         cat "$WORK/cache.head" "$WORK/cache" > "$CACHE"
         chmod 644 "$CACHE"
     fi
 else
     restore_system
+fi
+
+if [ -n "$PLUGIN" ] && { [ -f "$CACHE" ] || [ -f "$LOCAL" ]; }; then
+    mkdir -p "$(dirname "$PLUGIN")"
+    cat > "$PLUGIN" <<'LOCO_PLUGIN'
+{% include "dnf-loco.py" %}
+LOCO_PLUGIN
+    chmod 644 "$PLUGIN"
 fi
 
 if [ "$FROM_PACKAGE" = 1 ]; then
