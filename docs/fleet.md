@@ -50,7 +50,10 @@ handed out; deleting the group does too.
 - The agent contacts loco every two minutes when idle — and every ten seconds while an action is
   pending or has just run, so that it starts almost at once — and sends the inventory of the updates
   (Windows Update with the security fixes, APT, DNF, Flatpak), searched for again every 6 hours and after each
-  action; *Check for updates* (device page, or the checked devices of My fleet) has it done at once. The inventory of the installed software is also
+  action; *Check for updates* (device page, or the checked devices of My fleet) has it done at once.
+  As soon as a device reports a version nobody had seen yet, loco also has the search redone by the devices it may
+  concern (every Windows device for Windows Update; those with an older version of the software or package for winget,
+  APT and DNF); each one confirms with its own sources. The inventory of the installed software is also
   reported, on Windows (installed programs) as on Linux (APT/RPM packages with version, architecture and size,
   Flatpak applications); it is shown on the device page in My fleet. On Linux as on Windows, the
   *Specifications* section (*Details* tab) also shows the processor (physical cores and logical processors), the

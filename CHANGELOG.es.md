@@ -2,6 +2,11 @@
 
 # Registro de cambios
 
+## 2.238.0 — 2027-01-02
+
+- **Una nueva versión vista en un equipo se busca enseguida en los demás.** Cada equipo solo rehacía su inventario cada 6 horas: una actualización mostrada en uno podía faltar durante horas en los otros. En cuanto un equipo declara una versión, loco pide una búsqueda a los equipos a los que puede afectar: todos los equipos Windows para Windows Update y Defender, y los que tienen el programa o el paquete en una versión anterior para winget, APT y DNF (misma distribución y misma versión).
+- **Cada equipo confirma con sus propias fuentes.** Una versión ausente de sus repositorios, o que Windows Update o winget no le ofrece, no se muestra. No se instala nada automáticamente. Un equipo apagado hace la búsqueda a su regreso.
+
 ## 2.237.1 — 2027-01-02
 
 - **Fuera de la red de loco.** Si loco no responde, APT y DNF 4 pueden acceder directamente a los repositorios públicos. Para Flatpak, el agente cambia al acceso directo a Flathub y desactiva temporalmente el repositorio local cuando detecta la interrupción.

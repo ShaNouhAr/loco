@@ -1152,6 +1152,17 @@ MIGRATIONS = [
     """
     UPDATE proxmox_hosts SET lxc_auto = 1;
     """,
+    # 70 : versions déjà déclarées par un poste du parc, et recherche à refaire sur les autres (voir sightings.py).
+    """
+    CREATE TABLE update_sightings (
+        scope   TEXT NOT NULL,
+        name    TEXT NOT NULL,
+        version TEXT NOT NULL,
+        seen_at TEXT NOT NULL,
+        PRIMARY KEY (scope, name, version)
+    );
+    ALTER TABLE devices ADD COLUMN recheck TEXT NOT NULL DEFAULT '';
+    """,
 ]
 
 

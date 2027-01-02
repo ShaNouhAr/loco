@@ -927,7 +927,7 @@ def _store_inventory(dev, inv):
         # Premier contact d'un poste : peupler tout de suite la fiche (paquets, caractéristiques) sans fixer last_scan
         # ni le comptage — le voyant reste « inventaire en cours » jusqu'à l'inventaire complet qui suit.
         _store_software(dev, inv)
-        return
+        return []
     updates = [u for u in (inv.get("updates") or []) if isinstance(u, dict)][:500]
     apps = [a for a in (inv.get("apps") or []) if isinstance(a, dict)][:2000]
     clean = {
@@ -980,6 +980,8 @@ def _store_inventory(dev, inv):
                  (json.dumps(clean), time.time_ns(), _now(), total, security, blocked + soft_blocked, soft,
                   int(bool(inv.get("reboot_required"))), dev["id"]))
     _store_software(dev, inv)
+    from . import sightings
+    return sightings.note(db(), dev, clean)
 
 
 def _android_system(system):
@@ -1024,7 +1026,10 @@ def _store_software(dev, inv):
     system = inv.get("system") if isinstance(inv.get("system"), dict) else {}
     from . import removal
     snaps = removal.clean_snaps(inv.get("snaps"), _text)
-    if not packages and not flatpaks and not snaps and not system:
+    # Logiciels relevés par winget (Windows) : gardés pour savoir quels postes une nouvelle version concerne. Un relevé
+    # rapide ne les porte pas : les précédents restent.
+    winget_list = inv.get("software") if dev["os_family"] == "windows" and isinstance(inv.get("software"), list) else None
+    if not packages and not flatpaks and not snaps and not system and winget_list is None:
         return
     clean = {
         "packages": [{"name": _text(p.get("name"), 120), "version": _text(p.get("version"), 80),
@@ -1043,6 +1048,11 @@ def _store_software(dev, inv):
             **_android_system(system),
         },
     }
+    if winget_list is not None:
+        clean["winget"] = {_text(s.get("id"), 128): _text(s.get("version"), 60)
+                           for s in winget_list[:3000] if isinstance(s, dict) and s.get("id")}
+    elif dev["os_family"] == "windows" and software(dev).get("winget"):
+        clean["winget"] = software(dev)["winget"]
     hw = inv.get("hardware") if isinstance(inv.get("hardware"), dict) else None
     if hw:
         bios, board, cpu = (hw.get(k) if isinstance(hw.get(k), dict) else {} for k in ("bios", "board", "cpu"))
@@ -1476,6 +1486,7 @@ def _payload(dev, cmd):
 
 @app.route("/agent/api/checkin", methods=["POST"])
 def agent_checkin():
+    from . import sightings
     dev = _device()
     data = _json()
     ident = _identity(data)
@@ -1501,13 +1512,15 @@ def agent_checkin():
     reported_trust = data.get("trust") if isinstance(data.get("trust"), str) else None
     if reported_trust is not None:  # agents 2.84.0 et plus : empreinte du faisceau d'autorités épinglé
         conn.execute("UPDATE devices SET trust_sha256=? WHERE id=?", (reported_trust[:64].lower(), dev["id"]))
+    fresh = []
     if isinstance(data.get("inventory"), dict):
-        _store_inventory(dev, data["inventory"])
+        fresh = _store_inventory(dev, data["inventory"])
         if data["inventory"].get("partial"):
             # Premier contact : la fiche est peuplée (paquets, caractéristiques). L'agent refait tout de suite un contact
             # complet qui prendra les commandes ; on n'en envoie pas ici (il ignore cette réponse) et on reste vif.
             conn.commit()
             return {"interval": ACTIVE_INTERVAL, "scan_hours": SCAN_HOURS, "agent_version": config.VERSION, "commands": []}
+        sightings.inventoried(conn, dev)
     if isinstance(data.get("metrics"), dict):           # agents 2.71.0 et plus : supervision
         from . import monitoring
         monitoring.record(conn, dev["id"], data["metrics"])
@@ -1542,10 +1555,12 @@ def agent_checkin():
     # arrêt brutal ne doit ni la perdre ni la faire exécuter deux fois). Sans commande ni planification due, rien n'est
     # écrit et cette seconde validation ne coûte rien.
     conn.commit()
+    sightings.share(conn, dev, fresh)   # versions que personne n'avait encore déclarées : les autres postes cherchent aussi
     durable(conn)
     dev = conn.execute("SELECT * FROM devices WHERE id=?", (dev["id"],)).fetchone()
     from . import schedules
     schedules.materialize(conn)       # planifications dues : commandes créées, occurrence suivante
+    sightings.request(conn, dev)
     from . import update_blocks
     commands = []
     # Poste qui redémarre (action en cours ou redémarrage annoncé) : ses autres actions attendent son retour.
@@ -1562,6 +1577,8 @@ def agent_checkin():
         grants = permissions.role_permissions(conn, actor["role"]) if actor and not actor["disabled"] and not actor["pending"] and not actor["must_change"] else frozenset()
         required = permissions.ACTION_PERMISSIONS.get(c["action"])
         params = json.loads(c["params"] or "{}")
+        if c["action"] == "scan" and not c["created_by"]:
+            grants = {required}     # recherche demandée par loco lui-même (voir sightings.py)
         if (required not in grants or params.get("reboot") and "fleet.reboot" not in grants
                 or params.get("bulk_install") and "fleet.bulk_install" not in grants):
             conn.execute("UPDATE device_commands SET state='cancelled',finished_at=?,output=? WHERE id=?",
@@ -1932,6 +1949,7 @@ def failed_updates_count():
 
 @app.route("/agent/api/result", methods=["POST"])
 def agent_result():
+    from . import sightings
     dev = _device()
     data = _json()
     try:
@@ -1990,8 +2008,7 @@ def agent_result():
             # espace les essais et fait récupérer l'installeur par loco (voir software_failures).
             from . import software_failures
             software_failures.record(conn, dev, output)
-    if isinstance(data.get("inventory"), dict):
-        _store_inventory(dev, data["inventory"])
+    fresh = _store_inventory(dev, data["inventory"]) if isinstance(data.get("inventory"), dict) else []
     if state == "success" and (cmd["action"] in ("reboot", "os-upgrade") or cmd["action"] == "update" and json.loads(cmd["params"] or "{}").get("reboot")
                                and isinstance(data.get("inventory"), dict) and data["inventory"].get("reboot_required")):
         # L'agent redémarre le poste (tout de suite pour « Redémarrer », une minute après une mise à jour) : ses autres
@@ -2011,6 +2028,7 @@ def agent_result():
         cleanup_artifacts(conn)
     record_contact(dev, conn)
     conn.commit()
+    sightings.share(conn, dev, fresh)
     if unenroll:
         wazuh.unenroll_soon(unenroll)
     dev = conn.execute("SELECT * FROM devices WHERE id=?", (dev["id"],)).fetchone()

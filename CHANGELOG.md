@@ -2,6 +2,11 @@
 
 # Changelog
 
+## 2.238.0 — 2027-01-02
+
+- **A new version seen on one device is looked for on the others at once.** Each device only refreshed its inventory every 6 hours, so an update shown on one could be missing from the others for hours. As soon as a device reports a version, loco asks the devices it may concern to check: every Windows device for Windows Update and Defender, those with an older version of the software or package for winget, APT and DNF (same distribution and release).
+- **Each device confirms with its own sources.** A version missing from its repositories, or not offered to it by Windows Update or winget, is not shown. Nothing is installed automatically. A device that is switched off checks when it comes back.
+
 ## 2.237.1 — 2027-01-02
 
 - **Outside the loco network.** If loco does not respond, APT and DNF 4 can contact public repositories directly. For Flatpak, the agent switches to direct Flathub access and temporarily disables the local repository when it detects the outage.

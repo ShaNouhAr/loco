@@ -2,6 +2,11 @@
 
 # Journal des versions
 
+## 2.238.0 — 2027-01-02
+
+- **Une nouvelle version vue sur un poste est recherchée aussitôt sur les autres.** Chaque poste ne refaisait son inventaire que toutes les 6 heures : une mise à jour affichée sur l’un pouvait manquer des heures aux autres. Dès qu’un poste déclare une version, loco demande une recherche aux postes qu’elle peut concerner : tous les postes Windows pour Windows Update et Defender, ceux qui ont le logiciel ou le paquet dans une version plus ancienne pour winget, APT et DNF (même distribution et même version).
+- **Chaque poste confirme avec ses propres sources.** Une version absente de ses dépôts, ou que Windows Update ou winget ne lui propose pas, n’est pas affichée. Rien n’est installé automatiquement. Un poste éteint fait la recherche à son retour.
+
 ## 2.237.1 — 2027-01-02
 
 - **Hors du réseau de loco.** Si loco ne répond pas, APT et DNF 4 peuvent joindre directement les dépôts publics. Pour Flatpak, l’agent passe Flathub en direct et désactive temporairement le dépôt local lorsqu’il détecte la coupure.

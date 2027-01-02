@@ -985,9 +985,9 @@ class TestContainers(ProxmoxSystemTest):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory, "portal.db")
             with sqlite3.connect(path) as conn:
-                for script in db.MIGRATIONS[:-1]:
+                for script in db.MIGRATIONS[:68]:
                     conn.executescript(script)
-                conn.execute(f"PRAGMA user_version={len(db.MIGRATIONS) - 1}")
+                conn.execute("PRAGMA user_version=68")
                 conn.execute("INSERT INTO proxmox_hosts (name, host, port, token_id, secret, created_at) VALUES ('pve', '192.0.2.10', 8006, 'x', 'x', '')")
             with mock.patch.object(config, "DB_PATH", str(path)), mock.patch.object(config, "STATE", directory):
                 self.assertEqual(db.migrate(), len(db.MIGRATIONS))
